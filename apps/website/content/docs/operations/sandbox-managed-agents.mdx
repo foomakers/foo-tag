@@ -56,7 +56,7 @@ Try it: ask for a code change, send `tune` and look at the locked panel. Then se
 
 ## Network
 
-When the thread's environment has [network rules](/docs/operations/configuration#network-rules), the service creates one Anthropic cloud environment for it, named `foo-tag <environment id>`, and updates it when the rules change. The session opens there.
+When the thread's environment has [network rules](/docs/operations/configuration#network-rules), the service creates an Anthropic cloud environment for it, named `foo-tag <environment id>`. If the rules change, the next session uses a new cloud environment. Sessions already starting keep their original rules.
 
 | Rete | Networking of the cloud environment |
 | --- | --- |

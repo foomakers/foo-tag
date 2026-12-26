@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Esegui ogni job in una sessione cloud gestita da Anthropic, senza infrastruttura sandbox da gestire.'
-sourceRevision: ec8bfd08c74c
+sourceRevision: 67e4e2241549
 ---
 
 Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#ambienti) del suo thread ha l’agent **Managed Agents**. Ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
@@ -54,7 +54,7 @@ Prova: chiedi una modifica al codice, invia `tune` e guarda il pannello bloccato
 
 ## Rete
 
-Quando l’ambiente del thread ha [regole di rete](/docs/operations/configuration#regole-di-rete), il servizio crea per lui un ambiente cloud Anthropic, chiamato `foo-tag <environment id>`, e lo aggiorna quando le regole cambiano. La sessione si apre lì.
+Quando l’ambiente del thread ha [regole di rete](/docs/operations/configuration#regole-di-rete), il servizio crea per lui un ambiente cloud Anthropic, chiamato `foo-tag <environment id>`. Se le regole cambiano, la sessione successiva usa un nuovo ambiente cloud. Le sessioni già in avvio mantengono le regole iniziali.
 
 | Rete | Rete dell’ambiente cloud |
 | --- | --- |

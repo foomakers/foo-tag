@@ -15,7 +15,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 ## Options Considered
 
 - **pi**: a Docker network with host firewall rules, or a host-side proxy on a Unix socket. Chosen: the proxy. The container keeps `--network none` and the rules are the same on macOS and Linux.
-- **Managed Agents**: environments created by hand with their ids pasted in the console, or provisioned by the service. Chosen: provisioned, one per environment.
+- **Managed Agents**: environments created by hand with their ids pasted in the console, or provisioned by the service. Chosen: provisioned, one current cloud id per environment.
 - **`none` on pi**: no socket, or a socket that refuses everything. Chosen: the socket, so attempts are recorded and every level has one container profile.
 
 ## Decision
@@ -25,7 +25,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - **pi**: a job with rules gets a third read-only socket, `/run/egress-proxy.sock`. The launcher exposes it on loopback and sets the proxy variables for the setup script and pi. The proxy checks level, domain and port (80, 443), then resolves the name itself, requires every address to be public and connects to the one it checked. Private, loopback, link-local and metadata addresses are always refused.
 - **Claude Code** shares the Docker provider ([ADR-024](./adr-024-agents-plugin-model.md)). It receives no egress socket or Connector grant, even if the start snapshot carries pi rules. Selecting Claude Code in the console resets the network to `none`.
 - **Denials on pi**: 403, a log line and an `egressDenials` record with run, host, port and reason. Never path, headers or body. Allowed calls are not recorded.
-- **Managed Agents**: `none` and `allowlist` map to `limited` networking (package managers off, MCP servers on), `open` to `unrestricted`. A remote update can succeed even if storing the rules fails. Each start reapplies the snapshot to the saved environment and requires the API to confirm its id and exact rules before opening a session. Anthropic enforces them and reports no blocked call, so the service logs the rules applied to each session (`sandbox.network.applied`).
+- **Managed Agents**: `none` and `allowlist` map to `limited` networking (package managers off, MCP servers on), `open` to `unrestricted`. Each start reuses the saved cloud id only for identical rules. Different rules require a fresh id because another worker may still be opening a session with the previous id. The API must confirm the id and exact rules before a session opens. Anthropic enforces them and reports no blocked call, so the service logs the rules applied to each session (`sandbox.network.applied`).
 - **Fail-closed**: proxy, socket or cloud environment unavailable ⇒ nothing starts. The self-test also checks, inside the container, that the egress proxy refuses.
 - **Not affected**: model proxy and Connectors.
 
@@ -35,7 +35,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - pi supports HTTP and HTTPS clients through the proxy. The proxy restricts [`CONNECT` tunnels](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) to allowed hosts at public addresses on ports 80 and 443. It forwards bytes without inspecting the protocol inside the tunnel.
 - The launcher confirms startup over IPC only after setup succeeds and pi spawns. A failed setup, a missing executable or no confirmation within 60 seconds leaves both thread locks unset on a first start.
 - GitHub and package registries are not implicit in `allowlist`.
-- Two sessions of one environment starting while its rules change share one cloud environment: the last update wins for containers created after it.
+- Concurrent starts or a failed store write can leave extra cloud environments. The store tracks only the latest id and rules. Each start uses the id it confirmed.
 - Cloud environments are never deleted by the service.
 - Rollback: set `Rete` to `Senza regole (come prima)`. Before going back to an older version do it for every environment: that version cannot read the field.
 - Real Anthropic environments and AWS are unverified.

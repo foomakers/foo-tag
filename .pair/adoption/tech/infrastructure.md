@@ -23,7 +23,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 - With `docker-pi`, the service runs as a Node.js process on the host and starts **one Docker container per job** ([ADR-003](./adr/adr-003-sandbox-isolation.md)). The service verifies the running container against its configured SQLite file (`DB_PATH`) and workspace boundary before launching pi or Claude Code.
 - Container profile: `--network none`, non-root user, read-only root filesystem, only the job workspace (with the repository clone) writable, `--cap-drop ALL`, `no-new-privileges`, CPU/memory/PID limits.
 - The credential proxy and the model proxy are reachable from a container **only through mounted Unix sockets**, both opened by the service for one job. A pi environment with network rules adds a third one, the egress proxy: the container still has no network, and the service connects on its behalf to public addresses on ports 80 and 443 that the rules allow ([ADR-025](./adr/adr-025-sandbox-network-rules.md)). The Docker socket is never mounted into a container.
-- With `managed-agents`, an environment with network rules gets its own cloud environment, created and updated by the service; the others use `ANTHROPIC_ENVIRONMENT_ID`.
+- With `managed-agents`, the service provisions a new cloud environment when network rules change. Without rules it uses `ANTHROPIC_ENVIRONMENT_ID`.
 - Fail-closed: if Docker is unavailable or the isolation profile fails its tests, no job starts.
 
 ## Storage
