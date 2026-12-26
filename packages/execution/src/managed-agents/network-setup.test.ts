@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { planSandboxStart } from '../environment/start-plan.js'
@@ -20,7 +21,7 @@ const request = {
     variables: [{ name: 'MODE', value: 'dev' }],
   },
 } satisfies StartJobRequest
-const command = "export MODE='dev'\nbash -e -c 'curl -f https://example.com'"
+const command = "export MODE='dev'\nbash -e -o pipefail -c 'curl -f https://example.com'"
 const call = { type: 'agent.tool_use', id: 'cmd', name: 'bash', input: { command } }
 const result = { type: 'agent.tool_result', id: 'r', tool_use_id: 'cmd', is_error: false }
 const idle = { type: 'session.status_idle', id: 'ready', stop_reason: { type: 'end_turn' } }
@@ -75,6 +76,31 @@ describe.each(['live', 'continuation'])('network setup (%s)', mode => {
     })
     return { provider, sent, environments, audit }
   }
+
+  it.each([
+    ['exit 22 | true', 22],
+    ['exit 22 | true || true', 0],
+  ] as const)('propagates unhandled pipeline failures in %s', async (setupScript, expected) => {
+    const snapshot = { ...request.snapshot, setupScript }
+    const pipeline = command.replace(request.snapshot.setupScript, snapshot.setupScript)
+    const { status } = spawnSync('/bin/bash', ['-c', pipeline])
+    expect(status).toBe(expected)
+    const { provider, sent } = setup([
+      { ...call, input: { command: pipeline } },
+      { ...result, is_error: status !== 0 },
+      idle,
+    ])
+    const start = provider.startJob({ ...request, snapshot })
+    if (expected) {
+      await expect(start).rejects.toThrow(/setup/)
+      expect(provider.has('s1')).toBe(false)
+      expect(sent).toEqual([expect.stringContaining(pipeline), 'user.interrupt'])
+    } else {
+      const { jobId } = await start
+      await Array.fromAsync(provider.events(jobId))
+      expect(sent[1]).toContain(request.prompt)
+    }
+  })
 
   it('still verifies setup and logs isolation for a locked thread after switching to Claude Code', async () => {
     const { model, provider, setupScript, variables } = request.snapshot

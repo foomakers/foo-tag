@@ -74,7 +74,7 @@ async function converse(setupScript: string, installPi = true) {
   return { saved: await threads.getThreadSettings(thread), denials: await denials.rows(), provider }
 }
 
-it.each(['', '\necho setup-complete'])(
+it.each(['', '\necho setup-complete', ' | /usr/bin/sort > "$HOME/manifest"'])(
   'a blocked setup command prevents work and both locks with suffix %j',
   async suffix => {
     const { saved, denials, provider } = await converse(
@@ -85,6 +85,14 @@ it.each(['', '\necho setup-complete'])(
     await expect(provider.result('fake-container-1')).rejects.toBeInstanceOf(UnknownJobError)
   },
 )
+
+it('allows an explicit fallback after a blocked pipeline', async () => {
+  const { saved, denials } = await converse(
+    '/usr/bin/curl -f http://blocked.invalid | /usr/bin/sort || true',
+  )
+  expect(denials).toMatchObject([{ host: 'blocked.invalid', reason: 'network-none' }])
+  expect(saved).toMatchObject({ repoLocked: true, lockedAgent: 'pi' })
+})
 
 it('leaves both locks unset when setup succeeds but pi cannot spawn', async () => {
   const { saved } = await converse('true', false)

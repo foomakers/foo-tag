@@ -143,7 +143,7 @@ describe('egress of a job', () => {
   })
 
   it('without rules keeps the last command status and sets no proxy', async () => {
-    const { run } = await launch(undefined, 'false\ntrue')
+    const { run } = await launch(undefined, 'false\nexit 22 | true')
     expect(JSON.parse((await run).stdout)).toEqual({ model: 200, env: {}, offline: false })
   })
 })
