@@ -213,13 +213,14 @@ export class DynamoPendingInputs implements PendingInputs {
     const texts: string[] = []
     // Discard can touch the link, input, history, index and claim.
     const batchSize = Math.floor(ATOMIC_WRITE_LIMIT / 5)
-    for (let attempt = 0; attempt < 50; attempt++) {
+    let conflicts = 0
+    while (conflicts < 50) {
       const rows = (await pendingRows(this.t, jobId)).slice(0, batchSize)
       const batch = this.plan(rows, prepare)
       if (batch.ops.length === 0 || (await this.t.transact(batch.ops))) {
         texts.push(...batch.texts)
         if (rows.length < batchSize) break
-      }
+      } else conflicts++
     }
     await this.dropSettled(jobId)
     return texts
@@ -261,9 +262,9 @@ export class DynamoPendingInputs implements PendingInputs {
   /** Queue links of this job whose input is no longer live (consumed, revoked or gone). */
   private async dropSettled(jobId: string): Promise<void> {
     for (const p of (await this.t.query(P.pending)).filter(p => p['jobId'] === jobId)) {
+      if (p['inputId'] === undefined) continue
       const { input } = await join(this.t, p)
-      if (p['inputId'] === undefined ? true : !input || !live(input))
-        await this.t.delete(p.pk, p.sk)
+      if (!input || !live(input)) await this.t.delete(p.pk, p.sk)
     }
   }
 
