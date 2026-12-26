@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed in [#170](https://github.com/foomakers/foo-tag/issues/170). Amends [ADR-005](./adr-005-pi-model-transport.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md). **OpenCode Go stays disabled. Live verification is deferred.**
+Proposed in [#170](https://github.com/foomakers/foo-tag/issues/170). Amends [ADR-005](./adr-005-pi-model-transport.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md). **OpenCode Go stays disabled. Live verification is deferred to [#216](https://github.com/foomakers/foo-tag/issues/216).**
 
 ## Date
 
@@ -19,6 +19,8 @@ An org admin needs one subscription for the team's internal coding work. Chat mo
 - A separate environment entry can reuse the host's Messages gate, run capability, usage settlement and audit. This keeps the key on the host.
 
 ## Decision
+
+**Owner decision, 2026-12-26:** accept the delivery scope of #170 as the disabled implementation, subject to normal quality gates and review of offline contract and security evidence. The real-provider acceptance is moved to #216, not deemed passed. A controlled non-production live trial requires a separately authorized eligible existing workspace account, current terms and verified **Use balance** off; no activation or billing change is authorized by this decision.
 
 Use the environment entry. The shared-use list in execution contains only `opencode-go`. The [story](https://github.com/foomakers/foo-tag/issues/170) records the owner's internal-use decision and the 2026-12-23 review of the [Go plan](https://opencode.ai/docs/console/go/) and [terms](https://opencode.ai/legal/terms-of-service). The recorded scope is a Go or Go Plus workspace service account for the organization's own work. Go Teams service accounts, personal Claude Free, Pro and Max, Codex through ChatGPT and all unlisted subscriptions are excluded. A key check cannot prove plan eligibility. The operator must confirm the terms, plan and **Use balance** off separately. None was checked live for this delivery.
 

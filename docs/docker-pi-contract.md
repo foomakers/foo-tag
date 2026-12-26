@@ -79,7 +79,7 @@ PI_ISOLATION_INTEGRATION=1 PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 \
 
 ## OpenCode Go for pi (#170)
 
-**Offline contract, 2026-12-25. Live test deferred. OpenCode Go remains disabled.**
+**Offline contract, 2026-12-25. OpenCode Go remains disabled.** Owner decision 2026-12-26: the disabled implementation is evaluated separately; the real run is deferred to [#216](https://github.com/foomakers/foo-tag/issues/216), not passed or authorized.
 Run `pnpm --filter @learnn/execution test opencode-go.contract.test.ts`.
 The pinned pi 1.4.0 runs with an empty home and offline mode. Its temporary
 provider entry selects `anthropic-messages` and the fixture model `minimax-m3`.

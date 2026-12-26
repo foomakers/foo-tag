@@ -557,7 +557,7 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 
 #### OpenCode Go subscriptions
 
-**Disabled in this release.** No credential or deployment change is needed. The console lists Go read-only. Production has no Go transport, so a stored row or a direct request cannot turn it on. The [pi contract](./docker-pi-contract.md#opencode-go-for-pi-170) uses local fixtures. The live provider test is deferred. The probe, headers, provider limits, billing and terms remain unverified.
+**Disabled in this release.** No credential or deployment change is needed. The console lists Go read-only. Production has no Go transport, so a stored row or a direct request cannot turn it on. The [pi contract](./docker-pi-contract.md#opencode-go-for-pi-170) uses local fixtures. The owner decision of 2026-12-26 accepts the disabled delivery scope of #170 and defers real-provider acceptance to [#216](https://github.com/foomakers/foo-tag/issues/216). The probe, headers, provider limits, billing and terms remain unverified; no live test or activation is authorized by this decision.
 
 [ADR-028](../.pair/adoption/tech/adr/adr-028-environment-subscriptions.md) limits the design to a Go or Go Plus workspace service account for the organization's own work. Exclude Go Teams service accounts. The operator must verify the plan, terms and **Use balance** off separately. The key check cannot establish them. FooTag refuses Claude Free, Pro and Max, Claude subscription tokens, Codex via ChatGPT and unlisted providers.
 
