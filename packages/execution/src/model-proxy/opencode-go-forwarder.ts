@@ -3,6 +3,13 @@ import { isRecord, type Upstream } from './api.js'
 
 const base = 'https://opencode.ai/inference/go/v1'
 const userAgent = 'FooTag'
+// Bound retained decoded response text, not the total length of a streaming reply.
+const maxBufferedChars = 4 * 1024 * 1024
+const maxBufferedEvents = 16_384
+const assertBuffer = (chars: number, events = 0) => {
+  if (chars > maxBufferedChars || events > maxBufferedEvents)
+    throw new Error('invalid model response')
+}
 const usable = (key: string) => !!key && !/\s/.test(key) && checkSubscription('opencode-go', key).ok
 const mediaType = (response: Response) =>
   response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
@@ -86,6 +93,7 @@ function decodeEvent(frame: string, key: string) {
       const part = event['delta'] ?? event['content_block']
       return {
         type: event['type'],
+        size: frame.length,
         index: event['index'],
         part: isRecord(part) ? part : {},
         render: () => [...headers, 'data: ' + JSON.stringify(redactJson(event, key))].join('\n'),
@@ -94,7 +102,7 @@ function decodeEvent(frame: string, key: string) {
   } catch {
     // Comments, keep-alives and non-JSON frames still pass through the raw guard.
   }
-  return { type: undefined, index: undefined, part: {}, render: () => frame }
+  return { type: undefined, size: frame.length, index: undefined, part: {}, render: () => frame }
 }
 
 type Frame = ReturnType<typeof decodeEvent>
@@ -147,22 +155,29 @@ function redactEvents(key: string) {
   const held: Held = new Map()
   const inputs = new Map<number, Frame[]>()
   const queue: Frame[] = []
+  let queuedChars = 0
   function accept(raw: string, controller: TransformStreamDefaultController<string>) {
+    assertBuffer(queuedChars + raw.length, queue.length + 1)
     const frame = decodeEvent(raw, key)
     queue.push(frame)
+    queuedChars += frame.size
     redactDelta(frame, held, key)
     redactToolInput(frame, inputs, key)
     if (frame.type === 'message_delta' || frame.type === 'message_stop') held.clear()
     const pending = new Set([...held.values()].map(value => value.frame))
     for (const fragments of inputs.values()) pending.add(fragments[0]!)
-    while (queue.length && !pending.has(queue[0]!))
-      controller.enqueue(queue.shift()!.render() + '\n\n')
+    while (queue.length && !pending.has(queue[0]!)) {
+      const next = queue.shift()!
+      queuedChars -= next.size
+      controller.enqueue(next.render() + '\n\n')
+    }
   }
   return new TransformStream<string, string>({
     transform(chunk, controller) {
       const frames = (buffer + chunk).split(/\r?\n\r?\n|\r\r/)
       buffer = frames.pop()!
       for (const frame of frames) accept(frame, controller)
+      assertBuffer(queuedChars + buffer.length, queue.length)
     },
     flush(controller) {
       if (buffer) accept(buffer, controller)
@@ -170,6 +185,24 @@ function redactEvents(key: string) {
       for (const frame of queue) controller.enqueue(frame.render() + '\n\n')
     },
   })
+}
+
+async function readBoundedJson(body: ReadableStream<Uint8Array<ArrayBuffer>>) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return text
+      assertBuffer(text.length + value.length)
+      text += value
+    }
+  } catch {
+    await reader.cancel().catch(() => {})
+    throw new Error('invalid model response')
+  } finally {
+    reader.releaseLock()
+  }
 }
 
 async function sanitized(response: Response, key: string): Promise<Response> {
@@ -180,7 +213,7 @@ async function sanitized(response: Response, key: string): Promise<Response> {
     return new Response(null, { status: response.ok ? 502 : status })
   }
   if (type === 'application/json') {
-    const safe = sanitizeJson(await response.text(), key)
+    const safe = sanitizeJson(await readBoundedJson(body), key)
     return new Response(safe, { status, headers: { 'content-type': type } })
   }
   const stream = body
