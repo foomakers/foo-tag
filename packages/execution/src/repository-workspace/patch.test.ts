@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,6 +17,7 @@ import { afterEach, assert, beforeEach, expect, it, onTestFinished } from 'vites
 import { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
 import { DockerPiSandboxProvider } from '../docker-pi/provider.js'
 import { gitWorkspace } from '../docker-pi/workspace.js'
+import { captureCommand } from '../managed-agents/patch.js'
 import { FakeDockerRuntime, fakeProviderProxies } from '../test-utils/index.js'
 import { savePatch } from './save-patch.js'
 
@@ -49,6 +58,38 @@ async function capture() {
   const { capturePatch } = await import('./patch.js')
   return capturePatch({ workspace, gitDir: join(base, '.git'), baseCommit })
 }
+
+async function captureWith(provider: string) {
+  if (provider === 'docker') return capture()
+  const command = captureCommand(baseCommit, 'changes.patch', 4096)
+  execFileSync('/bin/bash', ['-c', command.replace('/mnt/session/outputs', root)], {
+    cwd: workspace,
+    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  })
+  const path = join(root, 'changes.patch')
+  return existsSync(path) ? readFileSync(path, 'utf8') : null
+}
+
+it.each(['docker', 'managed'])(
+  'honors local excludes for tracked and new files (%s)',
+  async provider => {
+    writeFileSync(join(workspace, '.git/info/exclude'), 'local.txt\na.txt\n')
+    for (const name of ['local.txt', 'a.txt']) writeFileSync(join(workspace, name), 'private')
+    expect(await captureWith(provider)).toBeNull()
+    writeFileSync(join(workspace, 'keep'), 'public')
+    const patch = await captureWith(provider)
+    expect(patch).toContain('b/keep')
+    expect(patch).not.toMatch(/local\.txt|a\.txt/)
+  },
+)
+
+it.each(['docker', 'managed'])('refuses linked local excludes (%s)', async provider => {
+  const exclude = join(workspace, '.git/info/exclude')
+  rmSync(exclude, { force: true })
+  symlinkSync(join(workspace, '.gitignore'), exclude)
+  writeFileSync(join(workspace, 'local.txt'), 'private')
+  await expect(captureWith(provider)).rejects.toThrow()
+})
 
 async function restore(fault?: string) {
   writeFileSync(join(workspace, 'a.txt'), 'unsaved')
