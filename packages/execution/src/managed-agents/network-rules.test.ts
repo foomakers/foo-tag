@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { FakeManagedAgentsSdk } from '../test-utils/index.js'
 import { ManagedAgentsSandboxProvider, type Continuation } from './provider.js'
+import { ManagedAgentsSessionError } from './sdk.js'
 
 const base: SandboxSnapshot = {
   ...{ environmentId: 'e1', agent: 'managed-agents', provider: 'anthropic', model: 'claude-x' },
@@ -92,6 +93,34 @@ describe.each([
     expect(sdk.opened).toHaveLength(2)
     expect(logs).toHaveLength(2)
     expect(logs.at(-1)?.[0]).toMatchObject({ sessionId: jobId, cloudId: 'env_1', network: none })
+  })
+
+  it('replaces a deleted cloud id when the same rules return after rollback', async () => {
+    const { sdk, provider, logs, store } = setup()
+    const job = { ...request, snapshot: { ...base, network } }
+    await provider.startJob(job)
+    await provider.startJob({ ...request, snapshot: base })
+    const provision = vi.spyOn(sdk, 'provisionEnvironment')
+    provision.mockRejectedValueOnce(new ManagedAgentsSessionError('missing', 404))
+    const { jobId } = await provider.startJob(job)
+    const fresh = { name: 'foo-tag e1', network }
+    expect(provision.mock.calls).toEqual([[{ ...fresh, cloudId: 'env_1' }], [fresh]])
+    expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_2', network })
+    expect(sdk.opened.at(-1)?.environment.cloudId).toBe('env_2')
+    expect(logs.at(-1)?.[0]).toMatchObject({ sessionId: jobId, cloudId: 'env_2', network })
+  })
+
+  it.each([403, 404, 503])('stops if cloud provisioning keeps failing with %i', async status => {
+    const { sdk, provider, logs, store } = setup()
+    const job = { ...request, snapshot: { ...base, network } }
+    await provider.startJob(job)
+    const provision = vi.spyOn(sdk, 'provisionEnvironment')
+    provision.mockRejectedValue(new ManagedAgentsSessionError('failed', status))
+    await expect(provider.startJob(job)).rejects.toMatchObject({ status })
+    expect(provision).toHaveBeenCalledTimes(status === 404 ? 2 : 1)
+    expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_1', network })
+    expect(sdk.opened).toHaveLength(1)
+    expect(logs).toHaveLength(1)
   })
 
   it('opens and logs no second session if cached rules cannot be confirmed', async () => {
