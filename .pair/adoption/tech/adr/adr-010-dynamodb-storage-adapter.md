@@ -40,6 +40,14 @@ Accepted (decision taken in story #132; human approval at PR review, risk:red)
 
 Per-partition `Query` filtered in code is O(collection) and acceptable at POC volume; revisit with a GSI only off the read-your-write paths. Aggregate admin reads report `unavailable` until a counter item is added. SQLite remains the default.
 
+### Open rollback decision for [#181](https://github.com/foomakers/foo-tag/issues/181) (PR201-07)
+
+The [previous worker](https://github.com/foomakers/foo-tag/blob/c5ce90bbdb9631be42fd613f2c1b75a73ffd7dc9/packages/storage-dynamodb/src/collab-inputs.ts#L309-L323) tests only the canonical input for a lease. In an offline test with both adapters, its `lease(E1)` succeeded between the new worker's read and transaction. The transaction also returned E1. Reversing the writes gave the same two winners. After a separate lease, consume and complete, the previous reader counted two inputs and emitted a `closed` trace without an event ID.
+
+Excluding that writer requires changing each canonical item in the atomic claim. The 100 × 78,000-byte fixture contains 7,800,000 bytes of text alone, beyond the 4 MiB transaction limit. Removing text would break legacy reads. Deleting closed markers would let stale conditional puts succeed.
+
+**Decision pending.** The owner must resolve the conflict between a revert to the unchanged worker and the full-size atomic batch. Options include a marker-aware rollback target or a byte-bounded batch with revised acceptance criteria. Neither is adopted. Mixed versions and a plain revert remain unsafe.
+
 ## Adoption Impact
 
 architecture.md, tech-stack.md, `.env.example`, docs/runbook-deploy.md.
