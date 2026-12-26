@@ -41,7 +41,7 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
      on its PATH. The service runs `pi --mode rpc` inside that image.
      The setting is checked at startup.
-   - The service opens two sockets per job and mounts them read-only: `/run/model-proxy.sock` for
+   - The service opens two sockets per container and mounts them read-only: `/run/model-proxy.sock` for
      the model, `/run/credential-proxy.sock` for the channel's Connectors. Remove
      `PI_CREDENTIAL_PROXY_SOCKET` from older settings: it is ignored.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /

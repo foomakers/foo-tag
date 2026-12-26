@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi aus, auf deinem eigenen Host.'
-sourceRevision: de40f9e28462
+sourceRevision: 28a4499f63f4
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **pi** hat. Dabei führt jeder Job `pi --mode rpc` im Container der Sandbox aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
@@ -117,7 +117,7 @@ Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-D
 | --- | --- |
 | Der Dienst scheitert beim Start und nennt `PI_IMAGE` | Leer, mit Leerzeichen oder beginnt mit `-`. Nutze eine einfache Image-Referenz. |
 | Der Agent hat keine Firmen-Tools | Der Kanal hat keinen Connector, oder die Auswahl des Threads lässt ihn weg: Prüfe die Kanäle des Connectors und `tune`. Die Tools werden beim Start der Sandbox gelesen. |
-| Ein Tool antwortet `connector request refused`, oder im temporären Verzeichnis bleibt ein Ordner `conn-*` zurück | Der Socket gehört zu einem beendeten Lauf, oder seine 24-Stunden-Capability ist abgelaufen: Starte einen neuen Lauf. Nach einem Absturz des Dienstes kann der Ordner zurückbleiben: Lösche ihn, wenn kein Lauf aktiv ist. |
+| Ein Tool antwortet `connector request refused`, oder im temporären Verzeichnis bleibt ein Ordner `conn-*` zurück | Der Socket lehnt Aufrufe ab, solange die Sandbox wartet oder wenn das 24 Stunden gültige Token abgelaufen ist. Starte einen neuen Lauf für ein neues Token. Lösche nach einem Absturz übrig gebliebene Ordner erst, wenn alle Container gestoppt sind, auch die inaktiven. |
 | Job mit einer Ressourcenmeldung abgelehnt | Freier Speicherplatz oder Arbeitsspeicher liegt unter `ADMISSION_MIN_DISK_BYTES` oder `ADMISSION_MIN_MEMORY_BYTES`, oder 4 Läufe sind aktiv (der Job wird eingereiht). |
 | `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Sockets). Prüfe `PI_IMAGE` erneut. Ist es gültig, behandle es als Bug und melde ihn. |
 | `checkpoint_failed` | `S3_*` fehlt oder der Bucket existiert nicht. Siehe [Konfiguration](/docs/operations/configuration). |

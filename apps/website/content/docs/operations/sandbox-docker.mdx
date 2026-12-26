@@ -116,7 +116,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | --- | --- |
 | Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
 | The agent has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
-| A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket belongs to a run that ended, or its 24-hour capability expired: start a new run. A service crash can leave the folder behind: delete it when no run is active. |
+| A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket refuses calls while the sandbox waits or after the run’s 24-hour token expires. Start a new run for a fresh token. After a crash, remove leftover folders only when all containers have stopped, including idle ones. |
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
 | `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, sockets). Re-check `PI_IMAGE`. If it is valid, treat it as a bug and report it. |
 | `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |

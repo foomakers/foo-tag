@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi, sur votre propre hôte.'
-sourceRevision: de40f9e28462
+sourceRevision: 28a4499f63f4
 ---
 
 Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans le conteneur du sandbox, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
@@ -117,7 +117,7 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 | --- | --- |
 | Le service échoue au démarrage en nommant `PI_IMAGE` | Vide, avec des espaces ou commençant par `-`. Utilisez une référence d’image simple. |
 | L’agent n’a aucun outil de l’entreprise | Le canal n’a aucun Connector, ou la sélection du fil l’exclut : vérifiez les canaux du Connector et `tune`. Les outils sont lus au démarrage du sandbox. |
-| Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket est celui d’un run terminé, ou sa capability de 24 heures a expiré : lancez un nouveau run. Un plantage du service peut laisser le dossier : supprimez-le quand aucun run n’est actif. |
+| Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket refuse les appels quand le sandbox est inactif ou quand le jeton de 24 heures expire. Lancez une nouvelle exécution pour obtenir un nouveau jeton. Après un plantage, ne supprimez les dossiers résiduels qu’une fois tous les conteneurs arrêtés, y compris ceux qui étaient inactifs. |
 | Job refusé avec un message de ressources | Le disque ou la mémoire libre est sous `ADMISSION_MIN_DISK_BYTES` ou `ADMISSION_MIN_MEMORY_BYTES`, ou 4 runs sont actifs (il est mis en file). |
 | `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, sockets). Revérifiez `PI_IMAGE`. Si elle est valide, considérez-le comme un bug et signalez-le. |
 | `checkpoint_failed` | `S3_*` manquantes ou le bucket n’existe pas. Voir la [configuration](/docs/operations/configuration). |

@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Ejecuta cada job en un contenedor Docker restringido con pi, en tu propio host.'
-sourceRevision: de40f9e28462
+sourceRevision: 28a4499f63f4
 ---
 
 Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en el contenedor del sandbox, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
@@ -117,7 +117,7 @@ Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, tod
 | --- | --- |
 | El servicio falla al arrancar nombrando `PI_IMAGE` | Vacía, con espacios o que empieza por `-`. Usa una referencia de imagen simple. |
 | El agente no tiene herramientas de empresa | El canal no tiene ningún Connector, o la selección del hilo lo excluye: revisa los canales del Connector y `tune`. Las herramientas se leen al arrancar el sandbox. |
-| Una herramienta responde `connector request refused`, o queda una carpeta `conn-*` en el directorio temporal | El socket es de una ejecución terminada, o su capability de 24 horas ha caducado: inicia una nueva ejecución. Un fallo del servicio puede dejar la carpeta: bórrala cuando no haya ejecuciones activas. |
+| Una herramienta responde `connector request refused`, o queda una carpeta `conn-*` en el directorio temporal | El socket rechaza llamadas mientras el sandbox está inactivo o cuando caduca el token de 24 horas. Inicia otra ejecución para obtener un token nuevo. Tras un fallo, borra las carpetas residuales solo cuando se hayan detenido todos los contenedores, incluidos los inactivos. |
 | Job rechazado con un mensaje de recursos | El disco o la memoria libres están por debajo de `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, o hay 4 ejecuciones activas (queda en cola). |
 | `unsafe-spec` o rechazo por aislamiento | La especificación del contenedor no pasó el perfil de aislamiento (imagen, sockets). Revisa `PI_IMAGE`. Si es válida, trátalo como un bug e infórmalo. |
 | `checkpoint_failed` | Faltan `S3_*` o el bucket no existe. Consulta la [configuración](/docs/operations/configuration). |

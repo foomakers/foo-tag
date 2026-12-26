@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
-sourceRevision: de40f9e28462
+sourceRevision: 28a4499f63f4
 ---
 
 Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#ambienti) del suo thread ha l’agent **pi**. Ogni job esegue `pi --mode rpc` nel container della sandbox, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
@@ -117,7 +117,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 | --- | --- |
 | Il servizio non parte e cita `PI_IMAGE` | Vuota, con spazi o che inizia con `-`. Usa un riferimento a immagine semplice. |
 | L'agent non ha strumenti aziendali | Il canale non ha Connector, o la selezione del thread lo esclude: controlla i canali del Connector e `tune`. Gli strumenti si leggono all'avvio della sandbox. |
-| Uno strumento risponde `connector request refused`, o nella directory temporanea resta una cartella `conn-*` | Il socket è di un'esecuzione terminata, o la sua capability di 24 ore è scaduta: avvia una nuova esecuzione. Un crash del servizio può lasciare la cartella: eliminala quando non ci sono esecuzioni attive. |
+| Uno strumento risponde `connector request refused`, o nella directory temporanea resta una cartella `conn-*` | Il socket rifiuta le chiamate quando la sandbox è inattiva o quando scade il token di 24 ore. Avvia una nuova esecuzione per ottenere un nuovo token. Dopo un crash, elimina le cartelle residue solo quando tutti i container sono fermi, compresi quelli inattivi. |
 | Job rifiutato con messaggio sulle risorse | Disco o memoria liberi sotto `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, oppure 4 esecuzioni attive (il job si accoda). |
 | `unsafe-spec` o rifiuto dell'isolamento | La specifica del container non ha superato il profilo di isolamento (immagine, socket). Ricontrolla `PI_IMAGE`. Se è valida, trattalo come bug e segnalalo. |
 | `checkpoint_failed` | `S3_*` mancanti o bucket inesistente. Vedi [configurazione](/docs/operations/configuration). |
