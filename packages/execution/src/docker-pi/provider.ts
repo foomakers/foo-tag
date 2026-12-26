@@ -4,7 +4,7 @@ import { constants } from 'node:os'
 import { join } from 'node:path'
 import { createLogger, type Logger } from '@learnn/shared'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
-import type { MountResolver } from '../managed-agents/provider.js'
+import type { MountResolver, SessionMount } from '../managed-agents/provider.js'
 import { modelCommand } from '../model-proxy/command.js'
 import type { ModelLease, RunGeneration, RunModelProxy } from '../model-proxy/run.js'
 import type {
@@ -17,9 +17,12 @@ import type {
 } from '../sandbox-provider.js'
 import type { ConnectorLease, RunConnectorProxy } from '../sandbox-connectors/socket.js'
 import { UnknownJobError } from '../sandbox-provider.js'
-import type { DockerLifecycle } from './docker-lifecycle.js'
+import { ISOLATION_PROFILE, type ContainerSpec, type DockerLifecycle } from './docker-lifecycle.js'
+import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
+import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
+import { pluginSkillPath, type CopyPlugins } from './plugin-copy.js'
 
 /** Checks the repository out at the service-recorded commit; returns a per-job host dir the provider removes when the job ends. */
 export type PrepareWorkspace = (repo: string, commit: string) => Promise<string>
@@ -31,6 +34,9 @@ export interface DockerPiProviderDeps {
   /** Commit and skills are pinned by our service, never by the container. */
   readonly resolveMount: MountResolver
   readonly prepareWorkspace: PrepareWorkspace
+  /** Copies the channel's plugin skills to a per-job host dir. */
+  readonly copyPlugins?: CopyPlugins
+  readonly onLeftOut?: ReportLeftOut | undefined
   readonly image: string
   readonly modelProxy: RunModelProxy
   readonly logger?: LeaseLogger
@@ -47,6 +53,7 @@ interface JobState {
   readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
+  readonly disposePlugins: () => Promise<void>
   readonly adapter: PiRpcAdapter
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
@@ -70,37 +77,22 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
-    const mount = await this.deps.resolveMount(request.repo)
-    const workspaceDir = await this.deps.prepareWorkspace(request.repo, mount.commit)
+    const mount = await this.deps.resolveMount(request.repo, request)
+    const plugins = await this.mountPlugins(request, mount)
+    const workspaceDir = await this.prepare(request, mount, plugins.dispose)
     const dispose = () => disposeWorkspace(workspaceDir)
-    let lease: ReturnType<typeof bindLease> | undefined
-    let uncertain: JobState['uncertain']
-    let container: Awaited<ReturnType<DockerLifecycle['start']>>
-    try {
-      const modelLease = await this.deps.modelProxy.open(request.snapshot)
-      lease = bindLease(modelLease, this.logger, request)
-      const connectorLease = await this.deps.connectorProxy.open(request.requester)
-      uncertain = connectorLease.uncertain
-      lease = withConnectors(lease, connectorLease, this.logger)
-      container = await this.deps.lifecycle.start(
-        {
-          image: this.deps.image,
-          workspaceDir,
-          sockets: [connectorLease.socket, modelLease.socket],
-          command: modelCommand(modelLease, mount.skills, request.snapshot, connectorLease),
-        },
-        lease.activate,
-      )
-    } catch (e) {
-      await lease?.close()
-      await dispose()
+    const own = mount.skills.map(skill => `${ISOLATION_PROFILE.workspaceMount}/${skill}`)
+    const spec = { workspaceDir, pluginsDir: plugins.dir, skills: [...own, ...plugins.skills] }
+    const { container, ...leases } = await this.launch(request, spec).catch(async e => {
+      await Promise.all([dispose(), plugins.dispose()])
       throw e
-    }
+    })
     const jobId = container.id
     const state: JobState = {
-      ...{ uncertain, closeLease: lease.close },
+      ...leases,
       containerId: container.id,
       dispose,
+      disposePlugins: plugins.dispose,
       adapter: new PiRpcAdapter(container.stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
@@ -118,6 +110,63 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     this.jobs.set(jobId, state)
     state.done = this.pump(jobId, state)
     return { jobId }
+  }
+
+  /** The container with its leases; a failed start leaves none open. */
+  private async launch(
+    { snapshot, requester, ...request }: StartJobRequest,
+    { skills, ...dirs }: Pick<ContainerSpec, 'workspaceDir' | 'pluginsDir'> & { skills: string[] },
+  ) {
+    let lease: ReturnType<typeof bindLease> | undefined
+    try {
+      const modelLease = await this.deps.modelProxy.open(snapshot)
+      lease = bindLease(modelLease, this.logger, request)
+      const connectorLease = await this.deps.connectorProxy.open(requester)
+      lease = withConnectors(lease, connectorLease, this.logger)
+      const container = await this.deps.lifecycle.start(
+        {
+          ...{ image: this.deps.image, ...dirs },
+          sockets: [connectorLease.socket, modelLease.socket],
+          command: modelCommand(modelLease, skills, snapshot, connectorLease),
+        },
+        lease.activate,
+      )
+      return { container, uncertain: connectorLease.uncertain, closeLease: lease.close }
+    } catch (e) {
+      await lease?.close()
+      throw e
+    }
+  }
+
+  private async prepare(
+    { repo }: StartJobRequest,
+    { commit }: SessionMount,
+    onFailure: () => Promise<void>,
+  ): Promise<string> {
+    try {
+      return await this.deps.prepareWorkspace(repo, commit)
+    } catch (e) {
+      await onFailure()
+      throw e
+    }
+  }
+
+  /** The channel's plugin skills on this host, and where the container finds them. */
+  private async mountPlugins(request: StartJobRequest, { plugins = [] }: SessionMount) {
+    const copy = plugins.length ? await this.deps.copyPlugins?.(plugins) : undefined
+    const { dir, ready = [], leftOut = plugins } = copy ?? {}
+    const dispose = async () => {
+      if (dir) await disposeWorkspace(dir)
+    }
+    try {
+      await checkPluginSkills(request, { ready, leftOut }, this.deps.onLeftOut)
+    } catch (e) {
+      await dispose()
+      throw e
+    }
+    const { pluginsMount } = ISOLATION_PROFILE
+    const skills = ready.map(s => `${pluginsMount}/${pluginSkillPath(s)}/${SKILL_MANIFEST}`)
+    return { dir: ready.length ? dir : undefined, skills, dispose }
   }
 
   /** Whether this instance runs, or ran, the job. */
@@ -210,7 +259,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     try {
       await this.deps.lifecycle.stop(state.containerId)
     } finally {
-      await Promise.all([state.closeLease(), release()])
+      await Promise.all([state.closeLease(), release(), state.disposePlugins()])
     }
   }
 

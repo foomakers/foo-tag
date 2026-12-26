@@ -50,6 +50,7 @@ export const ISOLATION_PROFILE = {
   memoryBytes: 1024 * 1024 * 1024,
   pidsLimit: 256,
   workspaceMount: '/workspace',
+  pluginsMount: '/plugins',
   home: '/tmp',
   idleCommand: ['-e', 'setInterval(() => {}, 60000)'],
 } as const
@@ -63,6 +64,8 @@ export interface ContainerSpec {
   readonly image: string
   /** Host dir with the repository clone; the ONLY writable path. */
   readonly workspaceDir: string
+  /** Host dir with the plugin skills, mounted read-only (ADR-023). */
+  readonly pluginsDir?: string | undefined
   /** Proxy Unix sockets (credential/model proxy) — the only other mounts. */
   readonly sockets: readonly SocketMount[]
   /** Command run in the container (e.g. `pi --mode rpc …`). */
@@ -90,15 +93,18 @@ const SANDBOX_HOME = `HOME=${ISOLATION_PROFILE.home}`
 // Moby v28.0.0, oci/defaults.go: the default Linux executable search path.
 const DOCKER_PATH = 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
+const pluginsOf = ({ pluginsDir }: ContainerSpec) => (pluginsDir === undefined ? [] : [pluginsDir])
+
 function expectedBinds(spec: ContainerSpec): string[] {
   return [
     `${spec.workspaceDir}:${ISOLATION_PROFILE.workspaceMount}:rw`,
+    ...pluginsOf(spec).map(dir => `${dir}:${ISOLATION_PROFILE.pluginsMount}:ro`),
     ...spec.sockets.map(s => `${s.hostPath}:${s.containerPath}:ro`),
   ]
 }
 
 function validateSpec(spec: ContainerSpec): void {
-  const sources = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
+  const sources = [spec.workspaceDir, ...pluginsOf(spec), ...spec.sockets.map(s => s.hostPath)]
   const invalidPath = sources.some(
     path =>
       !posix.isAbsolute(path) ||
@@ -160,6 +166,10 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     p.workspaceMount,
     '--mount',
     `type=bind,src=${spec.workspaceDir},dst=${p.workspaceMount},bind-recursive=disabled`,
+    ...pluginsOf(spec).flatMap(dir => [
+      '--mount',
+      `type=bind,src=${dir},dst=${p.pluginsMount},readonly,bind-recursive=disabled`,
+    ]),
     ...spec.sockets.flatMap(s => [
       '--mount',
       `type=bind,src=${s.hostPath},dst=${s.containerPath},readonly`,

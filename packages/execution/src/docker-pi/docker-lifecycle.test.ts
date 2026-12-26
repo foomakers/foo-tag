@@ -41,6 +41,23 @@ describe('DockerLifecycle', () => {
     ])
   })
 
+  it('adds the plugin copy read-only, and fails closed when it is writable', async () => {
+    const withPlugins = { ...spec, pluginsDir: '/data/plugins/j1' }
+    expect(buildCreateArgs(withPlugins)).toContain(
+      'type=bind,src=/data/plugins/j1,dst=/plugins,readonly,bind-recursive=disabled',
+    )
+    const runtime = new FakeDockerRuntime()
+    runtime.tamper = real => ({
+      ...real,
+      binds: real.binds.map(b => b.replace('/plugins:ro', '/plugins:rw')),
+    })
+    await expect(new DockerLifecycle(runtime).start(withPlugins)).rejects.toMatchObject({
+      reason: 'self-test-failed',
+    })
+    for (const pluginsDir of ['relative', spec.workspaceDir, '/var/run/docker.sock'])
+      expect(() => buildCreateArgs({ ...spec, pluginsDir })).toThrow('unsafe-spec')
+  })
+
   it('fails closed when Docker is unavailable: nothing created', async () => {
     const runtime = new FakeDockerRuntime()
     runtime.pingError = new Error('daemon down')
