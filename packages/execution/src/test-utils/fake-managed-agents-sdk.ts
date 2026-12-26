@@ -87,6 +87,11 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     return this.require(sessionId).queue
   }
 
+  async capturePatch(sessionId: string): Promise<string | null> {
+    this.require(sessionId)
+    return null
+  }
+
   async closeSession(sessionId: string): Promise<void> {
     const session = this.require(sessionId)
     if (session.closed) return

@@ -2,6 +2,7 @@ import { Stack, type StackProps } from 'aws-cdk-lib'
 import * as ec2 from 'aws-cdk-lib/aws-ec2'
 import * as iam from 'aws-cdk-lib/aws-iam'
 import type { Construct } from 'constructs'
+import { createArchive } from './archive.js'
 import type { TagConfig } from './config.js'
 
 const hostCommands = (config: TagConfig, region: string): string[] => [
@@ -55,6 +56,7 @@ export class TagStack extends Stack {
     this.node.setContext('@aws-cdk/aws-ec2:uniqueImdsv2TemplateName', true)
     const { provider, instanceType, volumeGib } = props.config
 
+    createArchive(this)
     const vpc = new ec2.Vpc(this, 'Vpc', {
       maxAzs: 1,
       natGateways: 0,

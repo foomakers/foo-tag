@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo in Slack'
 description: 'Menziona il bot, continua nel thread, guida il job con i comandi.'
-sourceRevision: 50bfd812bd01
+sourceRevision: b9de3fadfa34
 ---
 
 ## Menzione, poi thread
@@ -67,6 +67,7 @@ Scrivili nel thread (o dopo una menzione):
 | `status`                   | Mostra lo stato del job, la sandbox e l'avanzamento |
 | `stop`                     | Ferma il job in esecuzione, o la sandbox inattiva |
 | `resume`                   | Riprende un job fermato                        |
+| `restore <name>`         | Avvia una nuova sandbox da una patch salvata |
 | `redo`                     | Ripete l'ultimo passo                          |
 | `close` / `reopen`         | Chiude il job del thread, o lo riapre          |
 | `model` / `effort`         | Mostra o cambia cosa risponde nel thread       |
@@ -142,7 +143,20 @@ FooTag  Session resumed, with its files and history.
         Added login.test.ts. Run complete.
 ```
 
-`stop` tra un’esecuzione e l’altra termina la sandbox inattiva e le sue modifiche non salvate. Non blocca nulla: la prossima richiesta che ha bisogno del codice ne avvia una nuova.
+### Ripristinare le modifiche della sandbox
+
+1. Chiedi a FooTag di modificare un file di prova. Tra due esecuzioni un operatore può inviare `stop` per terminare la sandbox inattiva senza bloccare la richiesta successiva. Anche la conferma di `close`, il timeout di inattività o il limite di esecuzione possono terminarla. Attendi il nome della patch e la scadenza in UTC. Se non ci sono modifiche, non arriva alcun avviso di patch.
+2. Copia `restore <name>` dall’avviso. Menziona FooTag con quel comando in un nuovo thread dello **stesso canale**. Ogni membro il cui ID utente è nella lista degli autorizzati del canale può ripristinare la patch finché il repository è consentito.
+3. Verifica il nome della patch e il commit di base nella risposta. La nuova sandbox include modifiche, aggiunte, eliminazioni e commit locali in un unico diff. Sono esclusi i file ignorati da Git e tutti i percorsi `.env*`. Nessun push. `resume` rimuove un arresto manuale e non applica mai una patch.
+
+In questa simulazione Ada arresta la sandbox e Bea ripristina la patch. Ada riprova dopo la scadenza.
+
+![Thread Slack con una patch salvata fino al 1° dicembre, ripristinata sul commit d86e3a5 e rifiutata il 2 dicembre](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Controlla il nome e torna nel canale che ha ricevuto l’avviso.
+- **This patch has expired.** Verifica la scadenza UTC nell’avviso. La durata predefinita è di 30 giorni.
+- Se la sandbox è attiva o in attesa, o il thread usa un altro repository, apri un nuovo thread. Se il commit di base non è disponibile o la patch è in conflitto, l’avvio fallisce e la patch resta disponibile fino alla scadenza.
+- Se FooTag risponde “not saved”, chiedi all’operatore di controllare lo spazio di archiviazione e il limite di dimensione (5 MB di default). pi conserva la directory di lavoro per il recupero. Managed Agents non ha una copia locale.
 
 ## Collega il tuo account Google
 

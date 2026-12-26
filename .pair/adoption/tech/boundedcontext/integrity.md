@@ -11,6 +11,8 @@
 
 Owns the record of every external effect and the ability to recover: operations table, uncertain-state reconciliation, result save with manifest, replication and restore.
 
+Provides the object store and operation ledger for patch saves. A `save_patch` operation starts uncertain before PUT. The caller verifies the read-back hash and records the patch before resolving the operation as verified. A known failure resolves as failed. An unavailable ledger can leave an uncertain row. See [ADR-027](../adr/adr-027-named-sandbox-patches.md).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **External Operations Integrity** — operations, reconciliation, manifest, backup/restore

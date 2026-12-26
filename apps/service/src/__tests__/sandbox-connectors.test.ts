@@ -189,8 +189,15 @@ async function fakeDocker() {
   const runtime = new FakeDockerRuntime()
   const started = Promise.withResolvers<Lease>()
   docker.wrap = deps => {
-    const { connectorProxy, settle: _archive, ...rest } = deps as DockerPiProviderDeps
+    // This fixture has no checkout or object store.
+    const {
+      connectorProxy,
+      settle: _archive,
+      patches: _patches,
+      ...rest
+    } = deps as DockerPiProviderDeps
     void _archive
+    void _patches
     return {
       ...rest,
       lifecycle: new DockerLifecycle(runtime),

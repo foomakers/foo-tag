@@ -31,19 +31,34 @@ export class GitCommandError extends Error {
   }
 }
 
-/** Real git runner over `node:child_process`. */
-export const nodeGitRunner: GitRunner = (args, cwd, env) =>
-  new Promise<GitResult>(resolve => {
-    execFile('git', args, { cwd, env, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const exitCode =
-        error && typeof (error as { code?: unknown }).code === 'number'
-          ? ((error as { code: number }).code ?? 1)
-          : error
-            ? 1
-            : 0
-      resolve({ exitCode, stdout: String(stdout), stderr: String(stderr) })
+function runGit(args: string[], cwd?: string, env?: NodeJS.ProcessEnv, input?: Buffer) {
+  return new Promise<{ exitCode: number; stdout: Buffer; stderr: string }>(resolve => {
+    const options = { cwd, env, maxBuffer: 64 * 1024 * 1024, encoding: 'buffer' as const }
+    const child = execFile('git', args, options, (error, stdout, stderr) => {
+      const exitCode = error ? (typeof error.code === 'number' ? error.code : 1) : 0
+      resolve({ exitCode, stdout, stderr: stderr.toString() })
     })
+    child.stdin?.on('error', () => child.kill()).end(input)
   })
+}
+
+/** Real git runner over `node:child_process`. */
+export const nodeGitRunner: GitRunner = async (args, cwd, env) => {
+  const result = await runGit(args, cwd, env)
+  return { ...result, stdout: result.stdout.toString() }
+}
+
+/** Preserve raw path lists and patch bytes, including trailing newlines. */
+export async function gitBytes(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  input?: Buffer,
+) {
+  const result = await runGit(args, cwd, env, input)
+  if (result.exitCode !== 0) throw new GitCommandError(args, result.exitCode, result.stderr)
+  return result.stdout
+}
 
 /** Run git, raising `GitCommandError` on a non-zero exit; returns trimmed stdout. */
 export async function git(runner: GitRunner, args: string[], cwd?: string): Promise<string> {

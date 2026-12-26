@@ -16,6 +16,8 @@ Also plans every sandbox start from the thread's environment, or refuses it with
 
 Decides where each later run of a thread works: in the sandbox that waits for it, or in a new one that is told the thread context ([ADR-025](../adr/adr-025-sandbox-outlives-its-run.md)).
 
+Routes `restore <name>` after channel authorization. Checks expiry, repository access, thread choice, sandbox state and job blocks. Passes only the name and base commit through the start plan and runner. A restore always starts fresh. Keeps ordinary resume independent. Supplies the original thread and base when a different worker ends a session. See [ADR-027](../adr/adr-027-named-sandbox-patches.md).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Agent Session** — triage, job and run lifecycle, resume

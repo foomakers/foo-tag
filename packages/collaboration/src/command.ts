@@ -16,6 +16,11 @@ export function parseThreadCommand(text: string): ThreadCommand | null {
   return null
 }
 
+/** Keep the name's original case. A sentence starting with "restore" is still a request. */
+export function parseRestoreCommand(text: string): string | null {
+  return /^restore\s+(\S+)$/i.exec(text.trim())?.[1] ?? null
+}
+
 /**
  * Authorize a command by user ID against the channel allowlist — never by
  * name or message text (collaboration.md Security).

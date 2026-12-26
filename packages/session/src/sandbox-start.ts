@@ -85,6 +85,7 @@ export interface ConversationRun {
   thread: ThreadKey
   repo: string
   prompt: string
+  patch?: StartJobRequest['patch']
   /** The member who asked; absent ⇒ no Connector tools. */
   userId?: string
   snapshot?: SandboxSnapshot | undefined
@@ -115,10 +116,26 @@ export interface ConversationDeps {
   logger: Logger
 }
 
+function startRequest(
+  { thread, repo, prompt, userId, snapshot, plugins, patch }: ConversationRun,
+  proposeMemory?: ProposeMemory,
+): StartJobRequest {
+  return {
+    channelId: thread.channelId,
+    repo,
+    prompt,
+    ...(patch && { patch }),
+    ...(userId && { requester: { ...thread, userId } }),
+    ...(plugins && { plugins }),
+    ...(snapshot && { snapshot }),
+    ...(proposeMemory && { proposeMemory }),
+  }
+}
+
 /** Opens or continues the thread's sandbox, locks the thread once it started, and waits for its end. */
 export async function runConversation(
   { sandbox, threads, sandboxes, logger }: ConversationDeps,
-  { thread, repo, prompt, userId, snapshot, context, plugins }: ConversationRun,
+  run: ConversationRun,
   {
     reaction,
     proposeMemory,
@@ -127,21 +144,14 @@ export async function runConversation(
     proposeMemory?: ProposeMemory | undefined
   } = {},
 ): Promise<void> {
+  const { thread, repo, snapshot, context } = run
   const conversation = jobKey(thread)
   const kept = sandboxes && threadSandboxRun(sandboxes, { conversation, snapshot, context, logger })
   let result: SandboxResult | undefined
   try {
     const opened = await openSandboxConversation(
       { ...sandbox, ...kept },
-      {
-        channelId: thread.channelId,
-        repo,
-        prompt,
-        ...(userId && { requester: { ...thread, userId } }),
-        ...(plugins && { plugins }),
-        ...(snapshot && { snapshot }),
-        ...(proposeMemory && { proposeMemory }),
-      },
+      startRequest(run, proposeMemory),
       thread,
       reaction,
     )

@@ -50,6 +50,75 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
    starting the service with this release. A channel with no grants refuses every mention and command.
 
+### Named sandbox patches
+
+Configure the same private archive on the service, Lambda worker and Docker runner. Use the host
+`.env`, EC2 provider SecureString (§6) or serverless environment SecureString (§7) as appropriate.
+Keep keys out of agent environments. Set these values before accepting jobs and restart the processes
+after changes.
+
+| Setting                                                                | Default            | Purpose                                                                                                |
+| ---------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------ |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Required for saves | Use the run archive with permission to put and get `patches/*` in addition to existing run permissions |
+| `S3_REGION`                                                            | `us-east-1`        | Signing region for the service archive. On AWS match the bucket and regional endpoint                  |
+| `PATCH_RETENTION_DAYS`                                                 | `30`               | Positive whole days from save. Match the bucket rule below                                             |
+| `PATCH_MAX_BYTES`                                                      | `5000000`          | Positive whole bytes for the complete encoded diff (5 MB by default)                                   |
+
+**AWS.** Each host stack and the serverless stack provision a retained private archive bucket.
+Use the `ArchiveBucket` stack output as `S3_BUCKET` for a new archive. For an existing archive
+keep its settings and add the same rule there. Never use the console bucket. Deploy with
+`-c patchRetentionDays=30` or your chosen value. Verify the rule on the bucket the service actually uses.
+
+```bash
+aws s3api get-bucket-lifecycle-configuration --bucket "$S3_BUCKET" --region "${S3_REGION:-us-east-1}"
+```
+
+Look for an enabled expiration rule with prefix `patches/` and the configured number of days.
+Preserve all other rules, including those for backups. For a versioned archive also expire noncurrent
+patch versions. [S3 rounds expiration to UTC midnight](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html).
+The service refuses restore at the recorded expiry even if storage cleanup runs later.
+
+**MinIO.** On the operator's configured `local` alias, inspect the rules first. If the patch rule is
+absent, [add it once](https://docs.min.io/aistor/reference/cli/mc-ilm-rule/mc-ilm-rule-add/).
+Use the same prefix on an existing bucket. Never apply this expiration to the whole bucket.
+
+```bash
+mc ilm rule ls "local/$S3_BUCKET"
+mc ilm rule add --prefix "patches/" --expire-days "${PATCH_RETENTION_DAYS:-30}" "local/$S3_BUCKET"
+mc ilm rule ls "local/$S3_BUCKET"
+```
+
+**Verify and recover.** On each deployed agent, edit a harmless file and stop the sandbox.
+The service records `save_patch` before putting a patch, reads it back, verifies SHA-256 and
+stores its name, base and expiry. Check for a verified operation and the matching thread notice.
+From another thread in the same channel, send `restore <name>` as an allowed member.
+Confirm the commit and file. Check refusal in a different channel and with an expired test record.
+A clean tree produces no patch notice.
+
+With an effective idle timeout of zero, the restore sandbox stops immediately after the run. Send a code request
+in the same thread before the patch expires. That request reapplies the patch once in a fresh
+container. An unchanged restore produces no duplicate patch notice.
+
+If the thread reports “not saved”, check the operation status, archive permissions, object size
+and temporary disk space. Nested Git repositories and submodules fail capture. On Docker, preserve
+the UUID workspace in the service's temporary directory on the host or runner before cleanup.
+Treat its contents as untrusted. Recover files in isolation without running its Git hooks or scripts.
+Managed Agents needs an extra turn and [session file access](https://platform.claude.com/docs/en/managed-agents/files).
+Check provider availability and the turn result. The provider controls the lifetime of session files.
+Restore uploads request a one-hour expiry. There is no retained host copy for that agent.
+A `capture_patch` operation reserves the name before capture, and a separate `patch_notice`
+operation records the notification delivery. If a notice is confirmed unsent, retry the stop or
+continuation; the archive is reused. If delivery is uncertain, do not resend automatically.
+Inspect the capture operation's reserved name and verified patch record, check the original chat
+thread for the notice, and reconcile with an authorized channel member before clearing the pending
+operation. The archive is retained for its normal expiry.
+
+**Rollback.** Drain queued restores before reverting worker, service and runner together.
+Older builds cannot restore patches. Leave the bucket and prefix rule in place for remaining
+objects, including any unverified upload. The SQLite `patches` table and DynamoDB `PATCHES` records
+can stay. Metadata distinguishes expired names from unknown ones. Before shortening a lifecycle,
+let patches with longer promised retention expire.
+
 ### Pilot configuration
 
 - `SLACK_THREAD_FOLLOW_HOURS` defaults to 24 hours after the latest authorized Slack mention. Set a positive number of hours to change the window or `off` to restore author-specific reply routing.
@@ -100,7 +169,7 @@ Verify: confirm the bot answers from the new build.
 
 An **org admin** manages the Docker catalogue. pi 1.4.0 is the default agent.
 The first Docker start records `PI_IMAGE` once. Keep that image on the host.
-The org default *environment* is a separate choice. Managed Agents runs as
+The org default _environment_ is a separate choice. Managed Agents runs as
 a hosted service and needs no install.
 
 - **Serverless** — Deploy the console, worker and [EC2 runner](#71-docker-pi-runner-adr-012)
@@ -144,7 +213,7 @@ const handle = createConsoleHandler(
 
 ![The org admin sees the Claude Code build failure and Riprova alongside the active pi default](../apps/website/public/images/console/agents-failed.png)
 
-*This test installation rejected an invalid Dockerfile. The account is fictional.*
+_This test installation rejected an invalid Dockerfile. The account is fictional._
 
 3. Choose **Ambienti → Nuovo ambiente**. Enter **Web**, choose **Claude Code**,
    **Anthropic** and an allowed model. Choose **Salva**. Select **Web** in
@@ -152,7 +221,7 @@ const handle = createConsoleHandler(
 
 ![The org admin selects Claude Code with Anthropic and claude-sonnet-4-6 in Web](../apps/website/public/images/console/agent-environment.png)
 
-*Only active Docker agents are available.*
+_Only active Docker agents are available._
 
 4. To roll back, choose **Disattiva** under **Agents installati**. Existing
    runs finish and the image stays on disk. The next start is refused,
@@ -162,7 +231,7 @@ const handle = createConsoleHandler(
 
 ![Web is invalid after Claude Code is switched off and pi remains the org default](../apps/website/public/images/console/agent-disabled.png)
 
-*FooTag preserves the selection without silently switching to pi.*
+_FooTag preserves the selection without silently switching to pi._
 
 **Verify on a disposable Linux Docker host** with workspace dependencies built.
 
@@ -304,7 +373,8 @@ One stack per provider: `FooTag-docker-pi`, `FooTag-managed-agents`. No inbound 
 pnpm --filter @learnn/infra synth -c instanceType=t4g.large -c volumeGib=50 -c ref=v1.2.3
 ```
 
-Context keys: `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref`.
+Context keys include `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref` and
+[`patchRetentionDays`](#named-sandbox-patches).
 
 1. Before deploy, create the SecureStrings `/foo-tag/<provider>/env` (full `.env` content, § 1.5;
    `SANDBOX_PROVIDER` is appended by the host) and `/foo-tag/<provider>/clone-token` (read-only
@@ -353,14 +423,15 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
 1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY`, `PI_IMAGE` and the Connector keys named by `keyRef`; for Managed Agents `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
 2. Two independent idle timers ([ADR-025](../.pair/adoption/tech/adr/adr-025-sandbox-outlives-its-run.md)):
 
-   | Timer | Where | Default | Starts | Ends |
-   | --- | --- | --- | --- | --- |
-   | Auto-stop | Each pi environment, **Ambienti** → **Auto-stop (minuti)**, 0–240; applies to sandboxes created later | 30 | When a run of the thread ends | The container and its unsaved files |
-   | `idleStopMinutes` | CDK context | 5 | When the last container stopped and the queue is empty | The runner instance |
+   | Timer             | Where                                                                                                 | Default | Starts                                                 | Ends                                |
+   | ----------------- | ----------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------ | ----------------------------------- |
+   | Auto-stop         | Each pi environment, **Ambienti** → **Auto-stop (minuti)**, 0–240; applies to sandboxes created later | 30      | When a run of the thread ends                          | The container and its unsaved files |
+   | `idleStopMinutes` | CDK context                                                                                           | 5       | When the last container stopped and the queue is empty | The runner instance                 |
 
    With the defaults the instance powers off about 35 minutes after the last run. Auto-stop 0, or no environment, ends the container with its run. Between runs a container has no process and no valid capability. At four containers a new start stops the one idle for longest. A restart of `runner.service` removes the containers recorded before it.
 
    Other optional CDK context: `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
+
 3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` without containers. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
 5. On the instance, build the image named by `PI_IMAGE` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without it every pi run answers that the sandbox is unavailable (unverified).

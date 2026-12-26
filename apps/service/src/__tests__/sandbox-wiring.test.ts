@@ -8,7 +8,7 @@ import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import type { DockerPiProviderDeps, SandboxSnapshot } from '@learnn/execution'
 import { recordingLogger } from '@learnn/session/test-utils'
 import type { NetworkRules } from '@learnn/shared'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import { FakeConversationPublisher, makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { sandboxStarts } from '../sandbox-wiring.js'
 
@@ -26,8 +26,44 @@ vi.mock('@learnn/execution', async importOriginal => {
 })
 
 afterEach(() => {
+  built.length = 0
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+it('wires patch storage and reports each save outcome only in its original thread', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(close)
+  const publisher = new FakeConversationPublisher()
+  const { provider } = sandboxStarts(
+    { config: makeTestConfig({ channels: [] }), logger: recordingLogger().logger },
+    ports,
+    {
+      isAllowed: async () => true,
+      checkout: async () => ({ commit: 'a'.repeat(40), skills: { runnable: [], errors: [] } }),
+      cloneUrl: async () => '',
+    },
+    {
+      env: { PI_IMAGE: 'learnn/pi:1.4.0', PATCH_RETENTION_DAYS: '7', PATCH_MAX_BYTES: '1234' },
+      githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
+      tell: reply => publisher.publishInThread(reply),
+    },
+  )
+  provider('C1', 'docker-pi')
+  const { patches } = built[0]!
+  expect(patches).toMatchObject({ retentionDays: 7, maxBytes: 1234 })
+  expect(patches?.patches).toBe(ports.execution.patches)
+  expect(patches?.integrity).toBe(ports.integrity)
+  const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.2' }
+  const name = 'app-20261225-123456abcdef'
+  await patches!.report(thread, { status: 'saved', name, expiresAt: Date.UTC(2027, 0, 1) })
+  await patches!.report({ ...thread, threadTs: '2.2' }, { status: 'failed' })
+  expect(publisher.replies).toMatchObject([
+    { channelId: 'C1', threadTs: '1.2', text: expect.stringContaining(name) },
+    { channelId: 'C1', threadTs: '2.2', text: expect.stringMatching(/not saved/i) },
+  ])
+  expect(publisher.replies[0]!.text).toContain('2027-01-01')
+  expect(publisher.replies.every(reply => !reply.broadcast)).toBe(true)
 })
 
 it('mounts a repository other than the local checkout from its own clone, unless unbound', async () => {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { type ProgressTarget } from '@learnn/collaboration'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readPilotActivity, readTimings } from '@learnn/session'
@@ -122,17 +123,37 @@ function sessionResponse(url: string, init: RequestInit = {}) {
     failingRoute = ''
     return Response.json({ error: 'private' }, { status: 503 })
   }
-  return respondToSession(route, path, url, init)
+  if (init.method === 'GET' && path.endsWith('/events')) {
+    if (url.includes('/events?')) return Response.json({ data: history, next_page: null })
+    return cleanCapture(messages.at(-1)!)
+  }
+  return respondToSession(route, path, init)
 }
 
-function respondToSession(route: string, path: string, url: string, init: RequestInit) {
+function cleanCapture(prompt: string) {
+  const command = prompt.slice(prompt.indexOf('\n\n') + 2)
+  const digest = createHash('sha256').digest('hex')
+  return Response.json({
+    data: [
+      { type: 'user.message', content: [{ type: 'text', text: prompt }] },
+      { type: 'agent.tool_use', id: 'capture', name: 'bash', input: { command } },
+      {
+        type: 'agent.tool_result',
+        tool_use_id: 'capture',
+        is_error: false,
+        content: [{ type: 'text', text: digest }],
+      },
+      { type: 'session.status_idle', id: 'done', stop_reason: { type: 'end_turn' } },
+    ],
+  })
+}
+
+function respondToSession(route: string, path: string, init: RequestInit) {
   if (route === 'POST /v1/sessions') {
     sessions.push(JSON.parse(String(init?.body)))
     return Response.json({ id: 'job-' + sessions.length })
   }
   if (path.endsWith('/events/stream')) return eventStream()
-  if (init.method === 'GET' && url.includes('/events?'))
-    return Response.json({ data: history, next_page: null })
   if (init.method === 'POST' && path.endsWith('/events')) {
     const [event] = JSON.parse(String(init.body)).events
     if (event.type === 'user.interrupt') interrupts.push(path)
@@ -263,10 +284,13 @@ it('runs a validated repository skill at the recorded commit and counts it once'
     'GET /v1/sessions/job-1/events',
     'POST /v1/sessions/job-1/events',
     'POST /v1/sessions/job-1/events',
+    'POST /v1/sessions/job-1/events',
+    'GET /v1/sessions/job-1/events',
   ])
-  // The first message carries the skill prompt, the second its input.
-  expect(messages).toHaveLength(2)
+  // The work prompt and its input are followed by one capture turn.
+  expect(messages).toHaveLength(3)
   expect(messages[1]).toContain('#7')
+  expect(messages[2]).toContain('/mnt/session/outputs/')
   expect((await readTimings(sessionStore(db))).map(t => t.kind)).toContain('ready')
   expect(replies[0]?.text).toContain('done')
   expect(coordinator.prompts).toEqual([])

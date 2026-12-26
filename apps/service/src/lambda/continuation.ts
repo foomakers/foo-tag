@@ -28,9 +28,9 @@ type SavedRun = Parameters<Continuation['save']>[0]
 /** A run keeps its id, and where it began in its session, across invocations. */
 function identityOf(state: SavedRun, previous?: RunCheckpoint) {
   const run = previous ?? state
-  const { from } = run
+  const { from, oneShot } = run
   const runId = 'runId' in run ? run.runId : `run-${run.jobId ?? run.sessionId}`
-  return { runId, ...(from !== undefined && { from }) }
+  return { runId, ...(from !== undefined && { from }), ...(oneShot && { oneShot }) }
 }
 
 /**

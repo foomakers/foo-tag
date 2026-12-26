@@ -1,4 +1,5 @@
 import { parseSkillCommand } from './skill-command.js'
+import { parseRestoreCommand } from './command.js'
 import { type ConversationPublisher, type PendingInputs } from '@learnn/shared'
 
 /** A thread message as ingestion sees it (raw text, mention markup included). */
@@ -36,7 +37,7 @@ export interface IngestDeps {
 export type IngestOutcome = 'queued' | 'direct' | 'ignored'
 
 export function isThreadControl(prompt: string): boolean {
-  return /^(stop|resume|link|unlink|tune)$/i.test(prompt)
+  return /^(stop|resume|link|unlink|tune)$/i.test(prompt) || parseRestoreCommand(prompt) !== null
 }
 
 /** Check the stripped message again after edits, including when building history. */
