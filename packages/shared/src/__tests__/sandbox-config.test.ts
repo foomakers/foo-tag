@@ -1,5 +1,29 @@
 import { describe, it, expect } from 'vitest'
-import { loadSandboxConfig, sandboxConfigSchema, SANDBOX_PROVIDERS } from '../sandbox-config.js'
+import {
+  loadPatchConfig,
+  loadSandboxConfig,
+  sandboxConfigSchema,
+  SANDBOX_PROVIDERS,
+} from '../sandbox-config.js'
+
+describe('patch retention and size', () => {
+  it('defaults to 30 days and 5 MB', () => {
+    expect(loadPatchConfig({})).toEqual({ retentionDays: 30, maxBytes: 5_000_000 })
+  })
+
+  it('reads positive whole days and bytes from the deployment', () => {
+    expect(loadPatchConfig({ PATCH_RETENTION_DAYS: '7', PATCH_MAX_BYTES: '512' })).toEqual({
+      retentionDays: 7,
+      maxBytes: 512,
+    })
+  })
+
+  it.each(['PATCH_RETENTION_DAYS', 'PATCH_MAX_BYTES'])('rejects invalid %s', key => {
+    for (const value of ['0', '-1', '1.5', 'NaN']) {
+      expect(() => loadPatchConfig({ [key]: value })).toThrow(key)
+    }
+  })
+})
 
 describe('sandbox config schema', () => {
   it('accepts a valid global provider (AC-1)', () => {

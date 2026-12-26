@@ -27,9 +27,11 @@ import {
   type RpcStdio,
 } from './docker-lifecycle.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
+import type { PatchService } from '../repository-workspace/save-patch.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
 import { ClaudeCodeAdapter } from './claude-code.js'
+import { preparePatch } from './patch.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 import { pluginSkillPath, type CopyPlugins } from './plugin-copy.js'
 
@@ -56,6 +58,8 @@ export interface DockerPiProviderDeps {
   readonly stopTimeoutMs?: number
   /** Saves the job output; the workspace is removed only once every output is verified as saved. */
   readonly settle?: (jobId: string, output: string) => Promise<{ readonly verified: boolean }>
+  /** Save local changes once, when the sandbox itself is removed. */
+  readonly patches?: PatchService
   /** Containers at once, running or kept: a start at the cap stops the one kept for longest. */
   readonly maxSandboxes?: number
   /** A kept sandbox was stopped: its time elapsed, the cap needed its place, or `stop`. */
@@ -75,6 +79,7 @@ interface Box {
   readonly reservedSkillNames: SessionMount['reservedSkillNames']
   readonly snapshot: StartJobRequest['snapshot']
   readonly dispose: () => Promise<void>
+  readonly patch: Awaited<ReturnType<typeof preparePatch>>
   /** Of the latest job. */
   lease: Lease
   /** An output of its jobs is saved nowhere else. */
@@ -214,7 +219,9 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const dispose = () => disposeWorkspace(workspaceDir)
     const ownSkills = mount.skills.map(skill => `${ISOLATION_PROFILE.workspaceMount}/${skill}`)
     let lease: Lease | undefined
+    let patch: Box['patch']
     try {
+      patch = await preparePatch(this.deps.patches, request, workspaceDir, mount.commit)
       const model = await this.deps.modelProxy.open(snapshot)
       lease = await this.openLeases(request, model)
       const sockets = [lease.connector.socket, model.socket]
@@ -234,12 +241,13 @@ export class DockerPiSandboxProvider implements SandboxProvider {
         reservedSkillNames: mount.reservedSkillNames,
         snapshot,
         dispose,
+        patch,
         lease,
         unsaved: false,
       }
       return { box, stdio }
     } catch (e) {
-      await Promise.all([lease?.close(), dispose(), plugins.dispose()])
+      await Promise.all([lease?.close(), dispose(), plugins.dispose(), patch?.dispose()])
       throw e
     }
   }
@@ -492,9 +500,18 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       await Promise.all([
         box.lease.close(),
         box.spec.pluginsDir && disposeWorkspace(box.spec.pluginsDir),
-        settleWorkspace({ verified: !box.unsaved }, box.dispose),
+        this.settle(box),
       ])
     }
+  }
+
+  private async settle({ id, patch, unsaved, dispose }: Box): Promise<void> {
+    const saved = await patch?.save(id).catch(() => {
+      this.logger.error({ event: 'sandbox.patch.report.failed', jobId: id }, 'patch report failed')
+      return false
+    })
+    await patch?.dispose()
+    await settleWorkspace({ verified: !unsaved && saved !== false }, dispose)
   }
 
   private require(jobId: string): JobState {

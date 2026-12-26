@@ -47,6 +47,7 @@ export {
   sandboxProviderSchema,
   sandboxConfigSchema,
   loadDockerPiConfig,
+  loadPatchConfig,
   loadSandboxConfig,
   type SandboxProviderName,
   type SandboxConfig,
