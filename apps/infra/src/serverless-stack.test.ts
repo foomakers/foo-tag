@@ -197,10 +197,10 @@ describe('web console (ADR-015)', () => {
   })
 
   it('keeps the bucket private, readable only by this distribution', () => {
-    template.resourceCountIs('AWS::S3::Bucket', 1)
-    template.hasResource('AWS::S3::Bucket', {
+    const site = template.getResourceId('AWS::S3::Bucket', {
       DeletionPolicy: 'Delete',
       Properties: {
+        LifecycleConfiguration: Match.absent(),
         PublicAccessBlockConfiguration: {
           BlockPublicAcls: true,
           BlockPublicPolicy: true,
@@ -210,7 +210,9 @@ describe('web console (ADR-015)', () => {
       },
     })
     template.resourceCountIs('AWS::CloudFront::OriginAccessControl', 1)
-    const policy = flat(template.findResources('AWS::S3::BucketPolicy'))
+    const policy = flat(
+      template.findResources('AWS::S3::BucketPolicy', { Properties: { Bucket: { Ref: site } } }),
+    )
     expect(policy).toContain('cloudfront.amazonaws.com')
     expect(policy).toContain('AWS:SourceArn')
     expect(policy).toContain('aws:SecureTransport')

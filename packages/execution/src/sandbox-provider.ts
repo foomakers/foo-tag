@@ -14,7 +14,7 @@
  *    the agent.
  */
 
-import type { UncertainWrite } from '@learnn/shared'
+import type { PatchRecord, UncertainWrite } from '@learnn/shared'
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
 import type { PluginSkill } from './repository-workspace/skill-validator.js'
@@ -34,13 +34,20 @@ export interface KeepSandbox {
   /** pi: how long the sandbox waits for that run; 0 ends it with this one. */
   readonly minutes: number
   /** The sandbox to continue: the id of the job that created it. Absent ⇒ a new one. */
-  readonly resume?: { readonly sandboxId: string; readonly cursor?: string }
+  readonly resume?: {
+    readonly sandboxId: string
+    readonly cursor?: string
+    readonly commit?: string
+  }
 }
 
 /** Where a run of a kept sandbox works. */
 export type Restored =
   | { readonly state: 'same-sandbox' | 'same-session' }
   | { readonly state: 'new-sandbox'; readonly commit: string }
+
+/** A GitHub repository name, UTC date and random suffix. Bound lookups before hitting storage. */
+export const isPatchName = (name: string) => /^[a-zA-Z0-9_.-]{1,100}-\d{8}-[a-f0-9]{12}$/.test(name)
 
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
@@ -56,6 +63,8 @@ export interface StartJobRequest {
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
   readonly repo: string
+  /** Apply on a fresh checkout. The provider verifies and reads the object at startup. */
+  readonly patch?: Pick<PatchRecord, 'name' | 'baseCommit'>
   /** What the thread's environment starts it with; absent without environments. */
   readonly snapshot?: SandboxSnapshot | undefined
   /** The instruction the agent runs. */
@@ -73,7 +82,7 @@ export interface StartJobRequest {
 export interface SandboxJob {
   readonly jobId: string
   readonly initialInputSent?: boolean
-  /** Set when the request had `keep`. */
+  /** Thread runs report the checkout even when the sandbox ends with this run. */
   readonly restored?: Restored
 }
 
@@ -95,6 +104,8 @@ export interface SandboxResult {
   readonly output: string
   /** The stream ended without confirming that the remote session ended. */
   readonly disconnected?: boolean
+  /** Managed Agents ended, but patch capture/notification has not been confirmed. */
+  readonly patchCapturePending?: true
   /** The sandbox waits for the thread's next run, which continues it from `cursor`. */
   readonly kept?: { readonly cursor?: string }
   /** The run goes on in a later invocation: this is not its end. */

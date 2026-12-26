@@ -49,6 +49,9 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
   describeSlackConnection(factory)
   describeProviderSettings(factory)
+  describeSubscriptions(factory)
+  describeSubscriptionTariffs(factory)
+  describeSubscriptionChecks(factory)
   describeProviderSeed(factory)
   describeConnectorConfig(factory)
   describeChannelDefaults(factory)
@@ -336,6 +339,137 @@ function describeProviderSettings(factory: StorageFactory): void {
       await config.putProviderSettings(settings)
       await expect(config.putProviderSettings(item as never)).rejects.toThrow()
       expect(await config.getProviderSettings()).toEqual(settings)
+    })
+  })
+}
+
+const subscription = {
+  id: 'opencode-go' as const,
+  on: true,
+  models: ['glm', 'kimi'],
+  keyRef: 'provider/opencode-go:1',
+  keyHint: 'abcd',
+}
+
+function describeSubscriptions(factory: StorageFactory): void {
+  describe('config port subscriptions (#170)', () => {
+    it('replaces the subscription by provider without changing API settings', async () => {
+      const config = await fresh(factory)
+      await config.putProviderSettings(settings)
+      expect(await config.getSubscription(subscription.id)).toBeUndefined()
+      await config.saveSubscription(subscription)
+      expect(await config.getSubscription(subscription.id)).toStrictEqual(subscription)
+      const off = {
+        ...subscription,
+        on: false,
+        models: ['kimi'],
+        keyRef: 'provider/opencode-go:2',
+        keyHint: 'efgh',
+      }
+      await config.saveSubscription(off)
+      expect(await config.getSubscription(subscription.id)).toStrictEqual(off)
+      expect(await config.getProviderSettings()).toStrictEqual(settings)
+    })
+
+    it.each([
+      ['another provider', { id: 'anthropic', keyRef: 'provider/anthropic:1' }],
+      ['a non-boolean switch', { on: 'false' }],
+      ['no models', { models: [] }],
+      ['a blank model', { models: ['glm', '  '] }],
+      ['a duplicate model', { models: ['glm', 'glm'] }],
+      ['a missing reference', { keyRef: undefined }],
+      ['a key as reference', { keyRef: 'sentinel-secret' }],
+      ['another provider’s reference', { keyRef: 'provider/openai:1' }],
+      ['an unversioned reference', { keyRef: 'provider/opencode-go' }],
+      ['a malformed version', { keyRef: 'provider/opencode-go:sentinel-secret' }],
+      ['a missing hint', { keyHint: undefined }],
+      ['a short hint', { keyHint: 'abc' }],
+      ['a key as hint', { keyHint: 'sentinel-secret' }],
+      ['a key field', { key: 'sentinel-secret' }],
+    ])('rejects %s and keeps the active subscription', async (_, invalid) => {
+      const config = await fresh(factory)
+      await config.saveSubscription(subscription)
+      const save = config.saveSubscription({ ...subscription, on: false, ...invalid } as never)
+      await expect(save).rejects.toThrow()
+      await expect(save).rejects.not.toThrow('sentinel-secret')
+      expect(await config.getSubscription(subscription.id)).toStrictEqual(subscription)
+    })
+  })
+}
+
+const paidTariff = { inputMicroPerToken: 2, outputMicroPerToken: 3 }
+
+function describeSubscriptionTariffs(factory: StorageFactory): void {
+  describe('subscription tariffs (#170)', () => {
+    const provider = subscription.id
+    const free = { inputMicroPerToken: 0, outputMicroPerToken: 0 }
+
+    it('prices each activated model at zero only for OpenCode Go', async () => {
+      const { config, session } = await store(factory)
+      await session.setTariff('glm', paidTariff)
+      await config.saveSubscription(subscription)
+      expect(await session.getTariff('glm')).toEqual(paidTariff)
+      expect(await session.getTariff('glm', 'openrouter')).toEqual(paidTariff)
+      expect(await session.getTariff('kimi')).toBeUndefined()
+      for (const model of subscription.models)
+        expect(await session.getTariff(model, provider)).toEqual(free)
+    })
+
+    it('keeps in-flight prices when disabled and never prices a disabled or rejected addition', async () => {
+      const { config, session } = await store(factory)
+      await config.saveSubscription(subscription)
+      const next = { ...subscription, models: ['other'] }
+      await expect(config.saveSubscription({ ...next, keyHint: '' })).rejects.toThrow()
+      expect(await config.getSubscription(provider)).toEqual(subscription)
+      expect(await session.getTariff('other', provider)).toBeUndefined()
+      await config.saveSubscription({ ...next, on: false })
+      expect(await session.getTariff('other', provider)).toBeUndefined()
+      expect(await session.getTariff('glm', provider)).toEqual(free)
+    })
+  })
+}
+
+function describeSubscriptionChecks(factory: StorageFactory): void {
+  describe('subscription checks (#170)', () => {
+    const provider = subscription.id
+    const at = new Date('2026-12-21T10:00:00Z')
+    const request = {
+      runId: 'r1',
+      jobId: 'j1',
+      provider,
+      model: 'glm',
+      promptTokens: 10,
+      maxOutputTokens: 1,
+    }
+
+    it('refuses a missing subscription price even when the model has a paid tariff', async () => {
+      const { config, session } = await store(factory)
+      await config.saveSubscription({ ...subscription, models: ['kimi'] })
+      await session.setTariff('glm', paidTariff)
+      expect(await session.checkBudget(request, at)).toMatchObject({
+        allowed: false,
+        binding: 'tariff',
+      })
+      expect(await session.getTariff('glm', provider)).toBeUndefined()
+    })
+
+    it('ignores exhausted limits only for the priced subscription', async () => {
+      const { config, session } = await store(factory)
+      await config.saveSubscription(subscription)
+      await session.setTariff('glm', paidTariff)
+      const keys = { run: 'r1', job: 'j1', day: '2026-12-21', month: '2026-12:opencode-go' }
+      await session.addSpend(keys, 2)
+      await session.setLimit('run', 0)
+      await session.setLimit('job', 1)
+      await session.setLimit('day', 1)
+      await session.setProviderCap(provider, 1)
+      expect(await session.checkBudget(request, at)).toEqual({ allowed: true, worstCase: 0 })
+      expect(await session.activeBlocks(keys.day)).toEqual([])
+      const api = { ...request, provider: 'openrouter', promptTokens: 0, maxOutputTokens: 0 }
+      expect(await session.checkBudget(api, at)).toMatchObject({
+        allowed: false,
+        binding: 'run',
+      })
     })
   })
 }

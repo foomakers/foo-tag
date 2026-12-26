@@ -23,9 +23,4 @@ export const when = (iso: string) => time.format(new Date(iso))
 export const usd = (amount: number) => `${decimals.format(amount)} USD`
 export const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-const PROVIDERS: Record<string, string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-}
-export const providerName = (id: string) => PROVIDERS[id] ?? id
+export { providerName } from '../pages/providers/provider'

@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { isDeterministicCommand } from '../triage/command-gate.js'
 
 describe('isDeterministicCommand (AC-3)', () => {
+  it('recognizes restore with exactly one patch name', () => {
+    expect(isDeterministicCommand('  RESTORE  web-20261225-abcdef123456 ')).toBe(true)
+    expect(isDeterministicCommand('restore the old login page')).toBe(false)
+  })
+
   // Controls: the deterministic grammar the gate must keep bypassing.
   it('matches the `run <skill>: …` form (control r1-g1-c3)', () => {
     expect(isDeterministicCommand('run refine: story 13')).toBe(true)

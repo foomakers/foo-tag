@@ -125,6 +125,113 @@ describe('Provider AI (AC1, AC2)', () => {
   })
 })
 
+describe('OpenCode Go subscription (#170)', () => {
+  const id = 'opencode-go'
+  const empty = { id, on: false, models: [], key: null }
+  const models = ['glm-5.3', 'minimax-m3']
+  const active = { id, on: true, models, key: { source: 'console', hint: 'f410' } }
+  const key = 'fixture-only-f410'
+  const name = /OpenCode Go/
+
+  function subscription(initial: object, after = initial, answer: Answer = saved) {
+    const reads = fakeApi(
+      '/api/providers',
+      [listed({ subscription: initial }), listed({ subscription: after })],
+      { status: 404 },
+    )
+    const writes = fakeApi('/api/subscriptions', [], answer)
+    const fetch: typeof globalThis.fetch = (url, init) =>
+      (init?.method === 'POST' ? writes : reads).fetch(url, init)
+    render(<App path='/provider-ai' fetch={fetch} navigate={() => {}} />)
+    return writes.sent
+  }
+
+  it('says unavailable when only the catalogue is present', async () => {
+    open()
+    expect((await row(name)).textContent).toMatch(/non disponibile|disabilitato/i)
+  })
+
+  it('starts off, explains pi-only usage and saves model IDs and a first key', async () => {
+    const sent = subscription(empty, active)
+    expect((await row(name)).textContent).toMatch(/spento/i)
+    const form = await edit(name)
+    const dialog = screen.getByRole('dialog', { name })
+    expect(dialog.textContent).toMatch(/solo.*\bpi\b/i)
+    expect(dialog.textContent).toMatch(/nessun.*costo|spesa zero|zero.*spesa/i)
+    expect(dialog.textContent).toMatch(/chat/i)
+    expect(form.queryByLabelText(/Tetto mensile|Contesto massimo|effort/i)).toBeNull()
+    fireEvent.click(form.getByRole('switch', { name: 'Attivo' }))
+    type(form.getByLabelText(/Modelli ammessi/), ' glm-5.3, minimax-m3 ')
+    type(form.getByLabelText('Credenziale'), key)
+    submit(form)
+    await screen.findByRole('status')
+    expect(sent).toEqual([{ id, on: true, models, key }])
+    expect((await row(name)).textContent).toMatch(
+      /Abbonamento.*••••f410.*glm-5.3, minimax-m3.*—.*attivo/i,
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('main').textContent).not.toContain(key)
+  })
+
+  it('turns off without re-sending a key', async () => {
+    const sent = subscription(active, { ...active, on: false })
+    const form = await edit(name)
+    const field = form.getByLabelText<HTMLInputElement>('Credenziale')
+    expect(field.type).toBe('password')
+    expect(field.value).toBe('')
+    fireEvent.click(form.getByRole('switch', { name: 'Attivo' }))
+    submit(form)
+    await screen.findByRole('status')
+    expect(sent).toEqual([{ id, on: false, models }])
+    expect((await row(name)).textContent).toMatch(/spento/i)
+  })
+
+  it('replaces a key and reopens with only the new hint', async () => {
+    const sent = subscription(active, { ...active, key: { source: 'console', hint: '99aa' } })
+    const form = await edit(name)
+    type(form.getByLabelText('Credenziale'), 'replacement-99aa')
+    submit(form)
+    await screen.findByRole('status')
+    expect(sent).toEqual([{ id, on: true, models, key: 'replacement-99aa' }])
+    expect((await row(name)).textContent).toContain('••••99aa')
+    const reopened = await edit(name)
+    expect(reopened.getByLabelText<HTMLInputElement>('Credenziale').value).toBe('')
+    expect(screen.getByRole('dialog').textContent).not.toContain('replacement-99aa')
+  })
+
+  it.each([' ', 'glm-5.3, glm-5.3'])('refuses model list %j before saving', async value => {
+    const sent = subscription(active)
+    const form = await edit(name)
+    const field = form.getByLabelText(/Modelli ammessi/)
+    type(field, value)
+    submit(form)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(sent).toEqual([])
+  })
+
+  it.each<[string, RegExp]>([
+    ['claude_subscription', /Claude/],
+    ['chatgpt_subscription', /ChatGPT/],
+    ['not_on_shared_use_list', /uso condiviso/i],
+    ['key_refused', /rifiutato la chiave.*••••f410/],
+    ['key_unreachable', /non risponde.*••••f410/],
+    ['key_required', /serve una chiave/i],
+  ])('explains %s without echoing the credential', async (error, reason) => {
+    const before = error === 'key_required' ? empty : active
+    subscription(before, before, { status: 422, body: { error } })
+    const form = await edit(name)
+    const field = form.getByLabelText('Credenziale')
+    if (error === 'key_required') type(form.getByLabelText(/Modelli ammessi/), 'glm-5.3')
+    else type(field, 'rejected-fixture')
+    submit(form)
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toMatch(reason)
+    expect(dialog.textContent).not.toContain('rejected-fixture')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
 describe('refused saves', () => {
   it.each([
     ['key_refused', /rifiutato la chiave.*••••7f2a/],

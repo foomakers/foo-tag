@@ -1,4 +1,9 @@
 export { checkoutSkills } from './repository-workspace/checkout-skills.js'
+export {
+  findPatch,
+  type PatchNotice,
+  type PatchService,
+} from './repository-workspace/save-patch.js'
 export { checkFreshness, type Freshness } from './repository-workspace/freshness.js'
 export type { LocalCopy } from './repository-workspace/local-copy.js'
 export {
@@ -32,6 +37,7 @@ export {
   SessionUnavailableError,
   UnknownJobError,
   InputDeliveryUnknownError,
+  isPatchName,
   type SandboxProvider,
   type SandboxJob,
   type SandboxJobStatus,
@@ -131,6 +137,7 @@ export {
   type BuildTarget,
 } from './agents/install.js'
 export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
+export { checkSubscription, subscriptionIds } from './environment/subscriptions.js'
 export {
   planSandboxStart,
   type SandboxSnapshot,
@@ -250,6 +257,7 @@ export { createModelProxy, type RunModelProxy } from './model-proxy/run.js'
 export type { RouteAccess } from './model-proxy/routes.js'
 export type { ModelRoute } from './model-proxy/api.js'
 export { anthropicInputBound } from './model-proxy/anthropic-forwarder.js'
+export { checkOpenCodeGoKey } from './model-proxy/opencode-go-forwarder.js'
 export { writeRefinedLinearIssue, type LinearTarget } from './refinement/write-linear-issue.js'
 export {
   dispatchOperation,

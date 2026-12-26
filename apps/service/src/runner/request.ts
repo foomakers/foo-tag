@@ -1,4 +1,4 @@
-import type { PluginSkill, SandboxSnapshot } from '@learnn/execution'
+import { isPatchName, type PluginSkill, type SandboxSnapshot } from '@learnn/execution'
 import type { ConversationRun, SkillRunInvocation } from '@learnn/session'
 import { networkSchema } from '@learnn/shared'
 
@@ -26,6 +26,7 @@ export interface ConversationRequest extends RequestBase {
     channelId: string
     repo: string
     prompt: string
+    patch?: ConversationRun['patch']
     /** What a new sandbox is told of the thread. */
     context?: string
     before?: ConversationRun['before']
@@ -51,6 +52,13 @@ const areText = (...values: unknown[]) => values.every(value => typeof value ===
 const validCutoff = (before: ConversationRun['before']) =>
   before === undefined || areText(before?.eventId, before?.eventTs)
 
+const validPatch = ({ patch, userId }: ConversationRequest['conversation'], teamId?: string) =>
+  patch === undefined ||
+  (areText(patch?.name, patch?.baseCommit, userId, teamId) &&
+    isPatchName(patch.name) &&
+    /^[0-9a-f]{40}$/.test(patch.baseCommit) &&
+    Object.keys(patch).length === 2)
+
 export function decodeRequest(body: string): RunRequest {
   const value = JSON.parse(body) as RunRequest | null
   if (!value || typeof value !== 'object') throw new Error('Invalid run request')
@@ -74,7 +82,8 @@ function decodeThread(value: ThreadRequest): ThreadRequest {
     ? areText(skill.channelId, skill.repo, skill.skill, skill.input)
     : talk &&
       areText(talk.channelId, talk.repo, talk.prompt, talk.context ?? '') &&
-      validCutoff(talk.before)
+      validCutoff(talk.before) &&
+      validPatch(talk, value.teamId)
   // Lost rules would give the run another network.
   const network = networkSchema.optional().safeParse(value.snapshot?.network)
   if (!work || !network.success || !areText(value.id, value.threadTs))

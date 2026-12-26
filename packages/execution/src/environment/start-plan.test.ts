@@ -35,6 +35,36 @@ const plan = (over: Partial<Parameters<typeof planSandboxStart>[0]> = {}) =>
   })
 
 describe('planSandboxStart', () => {
+  describe('OpenCode Go', () => {
+    const environment = { ...pi, provider: 'opencode-go', model: 'glm' } as const
+    const subscription = { id: environment.provider, on: true, models: ['glm', 'gpt-x'] }
+    const input = { environment, access: { ...access('openai'), subscription } }
+
+    it('uses the subscription model selected by the environment', () => {
+      expect(plan(input)).toMatchObject({
+        ok: true,
+        provider: 'docker-pi',
+        snapshot: { agent: 'pi', provider: 'opencode-go', model: 'glm' },
+      })
+    })
+
+    it('keeps pi network rules and auto-stop with a subscription', () => {
+      const network: NetworkRules = { level: 'allowlist', domains: ['example.org'] }
+      const bound = { ...environment, network, autoStopMinutes: 0 }
+      expect(plan({ ...input, environment: bound })).toMatchObject({
+        ok: true,
+        snapshot: { provider: 'opencode-go', model: 'glm', network, autoStopMinutes: 0 },
+      })
+    })
+
+    it.each(['glm', 'gpt-x'])('refuses a thread override to %s', model => {
+      expect(plan({ ...input, thread: { model } })).toMatchObject({
+        ok: false,
+        refusal: { field: 'model', value: model },
+      })
+    })
+  })
+
   it('takes agent, provider, model, effort, script and variables from the environment', () => {
     expect(plan()).toEqual({
       ok: true,

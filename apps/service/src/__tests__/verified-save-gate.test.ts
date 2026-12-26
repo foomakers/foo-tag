@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, onTestFinished, vi } from 'vitest'
 import type { CoalescedProgress } from '@learnn/collaboration'
 import type { SandboxResult } from '@learnn/execution'
 import { InMemoryObjectStore, type ObjectStore } from '@learnn/integrity'
@@ -7,6 +7,29 @@ import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 
 const result: SandboxResult = { jobId: 'job-34', status: 'completed', output: 'the report' }
 const target = { channelId: 'C1', threadTs: '1.1' }
+
+it.each([
+  { region: 'eu-west-1', expected: 'eu-west-1' },
+  { region: undefined, expected: 'us-east-1' },
+])('signs patch writes and reads for $expected', async ({ region, expected }) => {
+  const signatures: string[] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    signatures.push(new Headers(init.headers).get('authorization') ?? '')
+    return new Response('patch')
+  })
+  onTestFinished(() => void vi.unstubAllGlobals())
+  const store = objectStoreFromEnv({
+    S3_ENDPOINT: 'https://storage.example.test',
+    S3_BUCKET: 'archive',
+    S3_ACCESS_KEY_ID: 'test',
+    S3_SECRET_ACCESS_KEY: 'test',
+    S3_REGION: region,
+  })
+  await store.put('patches/a', 'patch')
+  await store.get('patches/a')
+  const scope = expect.stringContaining(`/${expected}/s3/aws4_request`)
+  expect(signatures).toEqual([scope, scope])
+})
 
 async function complete(store: ObjectStore) {
   const db = openTestDb()

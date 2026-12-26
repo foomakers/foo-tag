@@ -3,19 +3,23 @@ import {
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
+  subscriptionForSave,
+  subscriptionSettingsSchema,
   connectorDefinitionSchema,
   githubAppSchema,
+  StorageError,
   workspaceIdentitySchema,
   type AgentStore,
   type ConfigStore,
   type EnvironmentStore,
   type CloudEnvironmentStore,
   type MarketplaceStore,
+  type SubscriptionStore,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
 import { cloudEnvironmentStore, environmentStore } from './environments.js'
-import { P } from './keys.js'
+import { P, subscriptionKey } from './keys.js'
 import { marketplaceStore } from './marketplaces.js'
 import { providerCapOp } from './session-budget.js'
 
@@ -109,6 +113,34 @@ const agentStore = (t: Table): AgentStore => ({
   },
 })
 
+const subscriptionStore = (t: Table): SubscriptionStore => ({
+  saveSubscription: async settings => {
+    const sk = subscriptionKey(settings.id)
+    // A rotation can leave pricedModels unchanged. Compare both on every conditional put.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const item = await t.get(P.config, sk)
+      const doc = subscriptionForSave(settings, item?.['doc'])
+      const previous = item?.['pricedModels'] as string[] | undefined
+      const pricedModels = [...new Set([...(previous ?? []), ...(doc.on ? doc.models : [])])]
+      const next = { pk: P.config, sk, doc, pricedModels }
+      const saved = item
+        ? await t.put(
+            next,
+            '#doc = :doc AND pricedModels = :previous',
+            { '#doc': 'doc' },
+            { ':doc': item['doc'], ':previous': previous },
+          )
+        : await t.put(next, 'attribute_not_exists(pk)')
+      if (saved) return
+    }
+    throw new StorageError('subscription save kept conflicting', { transient: true })
+  },
+  getSubscription: async id => {
+    const item = await t.get(P.config, subscriptionKey(id))
+    return item && subscriptionSettingsSchema.parse(item['doc'])
+  },
+})
+
 type AssistantConfig = Omit<
   ConfigStore,
   | ChatConfig
@@ -116,6 +148,7 @@ type AssistantConfig = Omit<
   | keyof CloudEnvironmentStore
   | keyof AgentStore
   | keyof MarketplaceStore
+  | keyof SubscriptionStore
 >
 
 const assistantConfig = (t: Table): AssistantConfig => ({
@@ -176,4 +209,5 @@ export const configStore = (t: Table): ConfigStore => ({
   ...cloudEnvironmentStore(t),
   ...agentStore(t),
   ...marketplaceStore(t),
+  ...subscriptionStore(t),
 })

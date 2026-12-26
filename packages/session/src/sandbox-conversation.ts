@@ -95,6 +95,9 @@ class FeedbackFailed {
   constructor(readonly reason: unknown) {}
 }
 
+const CAPTURE_PENDING_NOTICE =
+  'The sandbox ended, but saving or notifying its patch could not be confirmed. Retry stop; an uncertain notification will not be replayed automatically.'
+
 function startupNotice(error: unknown): string {
   if (error instanceof PromptDeliveryUnknownError) {
     return "I couldn't confirm prompt delivery. The sandbox may still be running. Please avoid duplicate requests."
@@ -106,10 +109,21 @@ function startupNotice(error: unknown): string {
   if (error instanceof ProviderConstructionError && error.provider === 'docker-pi') {
     return presentSessionOpenFailed('docker-pi is unavailable')
   }
-  if (error instanceof Error && error.message === 'Repository revision unavailable') {
-    return presentSessionOpenFailed('Repository revision unavailable')
+  return knownStartupNotice(error) ?? presentSessionOpenFailed('the sandbox is unavailable')
+}
+
+function knownStartupNotice(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return
+  switch (error.message) {
+    case 'Patch expired':
+      return 'This patch has expired.'
+    case 'Sandbox stop unconfirmed':
+      return CAPTURE_PENDING_NOTICE
+    case 'Repository revision unavailable':
+      return presentSessionOpenFailed('Repository revision unavailable')
+    default:
+      return undefined
   }
-  return presentSessionOpenFailed('the sandbox is unavailable')
 }
 
 /**
@@ -134,7 +148,17 @@ async function streamToProgress(
     // Both channel fields keep the tail when they truncate long previews.
     await progress.replace(`${output}\n\nProvisional output.`)
   })
-  if (result.status === 'failed') {
+  if (result.patchCapturePending) {
+    // The warning itself must not prevent the caller recording the recoverable capture.
+    await progress
+      .note(CAPTURE_PENDING_NOTICE)
+      .catch(() =>
+        deps.logger.warn(
+          { event: 'sandbox.capture.notice.failed', jobId },
+          'capture warning delivery failed',
+        ),
+      )
+  } else if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
   } else if (result.status === 'stopped') {

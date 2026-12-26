@@ -31,6 +31,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 - SQLite on a local persistent volume, replicated by Litestream.
 - MinIO (local container) is the S3-compatible storage for database replication and job output/manifests; replaced by the provider's object storage on the VPC.
+- The private archive also holds [named sandbox patches](./adr/adr-027-named-sandbox-patches.md). Match the MinIO or CDK lifecycle on `patches/` to `PATCH_RETENTION_DAYS` (30 by default). The service caps each patch at `PATCH_MAX_BYTES` (5,000,000 by default). Keep replicas, run results and console assets outside this rule. See the [deploy runbook](../../../docs/runbook-deploy.md#named-sandbox-patches).
 
 ## CI/CD
 
@@ -46,6 +47,8 @@ This document defines the **validated infrastructure and deployment decisions** 
 - docker-pi runner ([ADR-012](./adr/adr-012-ec2-runner-docker-pi.md)), which reads the Connector keys from the environment parameter or `keys/connector/*` ([ADR-022](./adr/adr-022-connectors-in-sandboxes.md)): one Graviton instance (IMDSv2, no inbound, stopped when idle) + standard queue + DLQ in `FooTag-serverless`; `idleStopMinutes` (default 5, counted from the stop of the last container), `runnerInstanceType`, `volumeGib` CDK context. Runbook: [deploy runbook §7.1](../../../docs/runbook-deploy.md).
 
 ## Secrets
+
+- **OpenCode Go** ([ADR-028](./adr/adr-028-environment-subscriptions.md)) stays disabled. No new environment key, infrastructure grant or deployment switch. Offline tests exercise the existing secrets port with a synthetic versioned key under `provider/opencode-go`. Only the reference and four-character hint go into subscription settings. The proxy host resolves the selected version once per eligible pi lease. The console never reads the key back, and the sandbox never receives it.
 
 - On the EC2 host, the env file and the git clone token are SSM SecureStrings (`/foo-tag/<provider>/env`, `/foo-tag/<provider>/clone-token`), read at boot with a least-privilege instance role.
 - Service keys (Slack, Linear, GitHub App, Anthropic, OpenAI, OpenRouter, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.

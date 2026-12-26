@@ -26,7 +26,7 @@ import {
 } from '@learnn/shared'
 import type { ChannelRepositoriesReader } from '../repositories.js'
 import type { SkillRuntime } from '../skills.js'
-import type { RunRequest, SkillRequest } from './request.js'
+import type { ConversationRequest, RunRequest, SkillRequest } from './request.js'
 import type { StopTarget } from './stop.js'
 
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
@@ -57,7 +57,7 @@ export interface ExecuteDeps {
 async function sandboxLockRefusal(
   threads: ExecuteDeps['threads'],
   thread: ThreadKey,
-  repo: string,
+  { repo, patch }: Pick<ConversationRun, 'repo' | 'patch'>,
   snapshot: SkillRequest['snapshot'],
 ) {
   const {
@@ -66,16 +66,22 @@ async function sandboxLockRefusal(
     lockedAgent,
     environmentId,
   } = await threads.getThreadSettings(thread)
-  if (repoLocked && lockedRepo !== repo) return presentRepositoryLocked(lockedRepo ?? '')
+  if ((repoLocked || (patch && lockedRepo)) && lockedRepo !== repo)
+    return presentRepositoryLocked(lockedRepo ?? '')
   if (!lockedAgent) return
   if (
     sandboxProviderOf[lockedAgent] !== 'docker-pi' ||
-    snapshot?.agent !== lockedAgent ||
-    snapshot.environmentId !== environmentId
+    !sameEnvironment(snapshot, lockedAgent, environmentId)
   )
     return presentSandboxLocked(environmentId ? { environment: environmentId } : {})
   return undefined
 }
+
+const sameEnvironment = (
+  snapshot: SkillRequest['snapshot'],
+  agent: string,
+  environmentId?: string,
+) => snapshot?.agent === agent && snapshot.environmentId === environmentId
 
 async function agentRefusal(agents: ExecuteDeps['agents'], snapshot: SkillRequest['snapshot']) {
   if (!snapshot || snapshot.agent === 'pi') return
@@ -91,15 +97,33 @@ async function agentRefusal(agents: ExecuteDeps['agents'], snapshot: SkillReques
 async function startRefusal(
   deps: ExecuteDeps,
   thread: ThreadKey,
-  repo: string,
+  work: Pick<ConversationRun, 'repo' | 'patch'>,
   snapshot: SkillRequest['snapshot'],
 ) {
   const { allowed } = await deps.repositories(thread.channelId)
-  if (!allowed.includes(repo)) return presentRepositoryNotAllowed(repo, allowed)
+  if (!allowed.includes(work.repo)) return presentRepositoryNotAllowed(work.repo, allowed)
   return (
-    (await sandboxLockRefusal(deps.threads, thread, repo, snapshot)) ??
+    (await sandboxLockRefusal(deps.threads, thread, work, snapshot)) ??
     agentRefusal(deps.agents, snapshot)
   )
+}
+
+function conversationRun(
+  thread: ThreadKey,
+  { conversation, snapshot }: ConversationRequest,
+): ConversationRun {
+  const { repo, prompt, context, before, userId, plugins, patch } = conversation
+  return {
+    thread,
+    repo,
+    prompt,
+    snapshot,
+    ...(patch && { patch }),
+    ...(userId && { userId }),
+    ...(plugins && { plugins }),
+    ...(before && { before }),
+    ...(context && { context }),
+  }
 }
 
 /**
@@ -109,24 +133,16 @@ async function startRefusal(
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
   if ('build' in request) return deps.buildAgent(request.id)
   const { id, teamId = '', threadTs, invocation, conversation, snapshot } = request
-  const { channelId, repo } = invocation ?? conversation
+  const { channelId } = invocation ?? conversation
   const thread = { teamId, channelId, threadTs }
   const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
   const records = threadRunRecorder(deps.runs, deps.logger)
   await records.put({ ...thread, id, state: 'running' })
   try {
-    const refusal = await startRefusal(deps, thread, repo, snapshot)
+    const refusal = await startRefusal(deps, thread, invocation ?? conversation, snapshot)
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
-    else {
-      const { prompt, context, before, userId, plugins } = conversation
-      const extra = {
-        ...(userId && { userId }),
-        ...(plugins && { plugins }),
-        ...(before && { before }),
-      }
-      await deps.converse({ thread, repo, prompt, ...extra, snapshot, ...(context && { context }) })
-    }
+    else await deps.converse(conversationRun(thread, request))
   } finally {
     await records.end(id)
   }

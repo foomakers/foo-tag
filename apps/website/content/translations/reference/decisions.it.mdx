@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: 2c3338053b85
+sourceRevision: dc258b1d18e5
 ---
 
 | ADR     | Decisione                                                                                                                                                                                                                                                                                                       |
@@ -32,5 +32,7 @@ sourceRevision: 2c3338053b85
 | ADR-024 | **Agent Docker** — pi resta attivo di default. Gli admin org installano una versione fissa di Claude Code. Il titolare accetta il costo delle chiamate API Anthropic degli utenti tramite il proxy del servizio. Modifica ADR-004 e ADR-005. |
 | ADR-025 | **Una sandbox sopravvive alla sua esecuzione**: un container pi aspetta la prossima richiesta del thread per l’auto-stop del suo ambiente, una sessione Managed Agents finché accetta richieste; altrimenti una sandbox nuova riceve il contesto del thread. Nessuna capability valida tra le esecuzioni (modifica ADR-004, ADR-012 e ADR-021). |
 | ADR-026 | **Regole di rete delle sandbox**: ogni ambiente non consente alcuna destinazione, consente i domini elencati o qualsiasi destinazione pubblica; pi esce solo da un egress proxy su un terzo socket per container che registra i rifiuti, Managed Agents da un ambiente cloud creato dal servizio (modifica ADR-003). |
+| ADR-027 | Le **patch con nome** conservano le modifiche quando il servizio arresta una sandbox. Docker usa Git in isolamento e Managed Agents usa i file di sessione. Un membro autorizzato può ripristinare sul commit originale nello stesso canale, di default per 30 giorni. |
+| ADR-028 | **Abbonamenti per ambiente (proposta)** — OpenCode Go solo per pi, disabilitato. L’host custodisce la chiave e registra i consumi a spesa zero. Verificato solo offline. Modifica ADR-005. |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

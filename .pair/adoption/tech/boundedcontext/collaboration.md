@@ -29,6 +29,8 @@ Also owns Tune ([ADL](../../decision-log/2026-12-24-tune-link-and-save.md)): a m
 
 Also owns environments as settings ([ADR-019](../adr/adr-019-environments.md)): org admins create and edit them and choose the org default, everyone signed in reads them. The effective environment takes the first level with a choice: thread, channel, org. An invalid choice is reported and never falls back.
 
+Parses `restore <name>` for allowlisted Slack and Telegram users in the saving channel. Formats the verified name and UTC expiry or a failed-save notice. Confirms the restored name and short commit only after startup. See [ADR-027](../adr/adr-027-named-sandbox-patches.md).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Channel Collaboration** — conversation rules, channel configuration, questions and presentation

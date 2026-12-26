@@ -3,6 +3,19 @@ import type { ModelRequest } from './server.js'
 import { invalid, isLimit, isRecord, refused, type ModelApi, type ModelRoute } from './api.js'
 import { readAnthropicUsage } from './anthropic-forwarder.js'
 
+/** Go speaks Messages but accepts no client routing hints, including "anthropic". */
+export function openCodeGoApi(model: string): ModelApi {
+  const messages = anthropicApi({ model })
+  return {
+    ...messages,
+    validate(request) {
+      const { body } = request
+      if (isRecord(body) && ('provider' in body || 'models' in body)) return refused
+      return messages.validate(request)
+    },
+  }
+}
+
 /** The Messages API. Without an `effort` pi's own is accepted. */
 export const anthropicApi = ({
   agent,

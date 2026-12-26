@@ -1,4 +1,4 @@
-import { boundRepo, type AllowlistStore } from '@learnn/collaboration'
+import { boundRepo, presentPatch, type AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
   createConnectorProxy,
@@ -12,6 +12,7 @@ import {
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
+  type PatchService,
   NodeDockerRuntime,
   resolveProviderName,
   RunTracker,
@@ -29,6 +30,7 @@ import {
 } from '@learnn/session'
 import {
   loadDockerPiConfig,
+  loadPatchConfig,
   loadSandboxConfig,
   type AppConfig,
   type Logger,
@@ -40,7 +42,7 @@ import { channelSkills } from './channel-skills.js'
 import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
-import { modelRoutes } from './provider-access.js'
+import { modelRoutes, openCodeGoRoute } from './provider-access.js'
 import { repositoriesReader } from './repositories.js'
 
 export interface SkillRuntime {
@@ -73,29 +75,44 @@ type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | '
   workspace: ReturnType<typeof gitWorkspace>
 }
 
+interface DockerFactoryDeps {
+  ports: StoragePorts
+  logger: Logger
+  secrets?: Pick<SecretStore, 'get'> | undefined
+  openCodeGoTransport?: typeof fetch | undefined
+  settlementDir?: string | undefined
+  env?: NodeJS.ProcessEnv | undefined
+  connectors?: ConnectorsFor | undefined
+  publisher?: Pick<ConversationPublisher, 'publishInThread'> | undefined
+}
+
+export function patchService(
+  { ports, publisher, env = process.env }: Pick<DockerFactoryDeps, 'ports' | 'publisher' | 'env'>,
+  store = objectStoreFromEnv(env),
+): PatchService {
+  return {
+    ...loadPatchConfig(env),
+    patches: ports.execution.patches,
+    integrity: ports.integrity,
+    store,
+    async report({ channelId, threadTs }, outcome) {
+      if (!publisher) throw new Error('Patch publisher unavailable')
+      await publisher.publishInThread({ channelId, threadTs, text: presentPatch(outcome) })
+    },
+  }
+}
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
-  {
-    ports,
-    logger,
-    secrets,
-    settlementDir,
-    env = process.env,
-    connectors,
-  }: {
-    ports: StoragePorts
-    logger: Logger
-    secrets?: Pick<SecretStore, 'get'> | undefined
-    settlementDir?: string | undefined
-    env?: NodeJS.ProcessEnv | undefined
-    connectors?: ConnectorsFor | undefined
-  },
+  deps: DockerFactoryDeps,
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: DockerMount,
 ) {
+  const { ports, logger, secrets, env = process.env } = deps
   const { workspace, ...mounts } = mount
   const { model, apiKey } = sandboxAnthropic(config)
+  const store = objectStoreFromEnv(env)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
     agents: ports.config,
@@ -104,11 +121,12 @@ export function dockerFactory(
       audit: ports.execution.modelAudit,
       budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
-      settlementDir,
+      settlementDir: deps.settlementDir,
       model,
       provider: 'anthropic',
       apiKey,
       routes: modelRoutes(config, ports.config, secrets),
+      openCodeGo: openCodeGoRoute(ports.config, secrets, deps.openCodeGoTransport),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     ...mounts,
@@ -116,16 +134,17 @@ export function dockerFactory(
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
-    connectorProxy: connectorProxy(connectors),
+    connectorProxy: connectorProxy(deps.connectors),
     egressProxy: egressProxy(ports, logger),
-    settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
+    settle: archiveOutput(ports.integrity, store),
+    patches: patchService(deps, store),
     onStopped: recordStopped(ports, logger),
   })
 }
 
 async function repositoryRuntime(
   config: AppConfig,
-  deps: { ports: StoragePorts; logger: Logger },
+  deps: Pick<StartCommandsDeps, 'ports' | 'logger' | 'publisher'>,
   { channelId, repo: boundRepoName }: { channelId: string; repo: string },
   tokens: GitHubSource,
 ): Promise<SkillRuntime> {
@@ -144,6 +163,7 @@ async function repositoryRuntime(
       new ManagedAgentsSandboxProvider({
         sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        patches: patchService(deps),
         cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {
@@ -175,7 +195,7 @@ type RuntimeFor = (channelId: string, repo: string) => SkillRuntime
 /** Without `runtime`, only the bindings' own repositories are cloned, at start. */
 async function runtimesFor(
   config: AppConfig,
-  deps: { ports: StoragePorts; logger: Logger },
+  deps: Pick<StartCommandsDeps, 'ports' | 'logger' | 'publisher'>,
   runtime: RuntimeOption | undefined,
   tokens: GitHubSource,
 ): Promise<RuntimeFor> {

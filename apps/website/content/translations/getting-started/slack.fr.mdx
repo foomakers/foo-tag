@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 50bfd812bd01
+sourceRevision: b9de3fadfa34
 ---
 
 ## D’abord la mention, puis le fil
@@ -67,6 +67,7 @@ Tapez-les dans le fil (ou après une mention) :
 | `status`                 | Affiche l’état du job, le sandbox et l’avancement |
 | `stop`                   | Arrête le job en cours, ou le sandbox inactif |
 | `resume`                 | Reprend un job arrêté                    |
+| `restore <name>`         | Démarre un nouveau sandbox à partir d’un patch enregistré |
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
 | `model` / `effort`       | Affiche ou change ce qui répond dans le fil|
@@ -142,7 +143,20 @@ FooTag  Session resumed, with its files and history.
         Added login.test.ts. Run complete.
 ```
 
-`stop` entre deux exécutions met fin au sandbox inactif et à ses modifications non enregistrées. Il ne bloque rien : la prochaine demande qui a besoin de code en démarre un nouveau.
+### Récupérer les modifications du sandbox
+
+1. Demandez à FooTag de modifier un fichier de test. Entre deux exécutions, un opérateur peut envoyer `stop` pour arrêter le sandbox inactif sans bloquer la prochaine demande. La confirmation de `close`, la fin du délai d’inactivité ou la limite d’exécution peuvent aussi l’arrêter. Attendez le nom du patch et son échéance en UTC. Sans modification, aucun avis de patch n’est envoyé.
+2. Copiez `restore <name>` depuis l’avis. Mentionnez FooTag avec cette commande dans un nouveau fil du **même canal**. Chaque membre dont l’identifiant figure dans la liste des utilisateurs autorisés du canal peut restaurer le patch tant que le dépôt est autorisé.
+3. Vérifiez le nom du patch et le commit de base dans la réponse. Le nouveau sandbox regroupe les modifications, les ajouts, les suppressions et les commits locaux dans un seul diff. Les fichiers ignorés par Git et tous les chemins `.env*` sont exclus. Aucun push. `resume` lève un arrêt manuel et n’applique jamais de patch.
+
+Dans cette simulation, Ada arrête le sandbox et Bea restaure le patch. Ada réessaie après expiration.
+
+![Fils Slack montrant un patch conservé jusqu’au 1er décembre, restauré sur le commit d86e3a5 et refusé le 2 décembre](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Vérifiez le nom et revenez au canal qui a reçu l’avis.
+- **This patch has expired.** Vérifiez l’échéance UTC de l’avis initial. La durée par défaut est de 30 jours.
+- Si un sandbox est actif ou en attente, ou si le fil utilise un autre dépôt, ouvrez un nouveau fil. En cas de commit de base indisponible ou de conflit, le démarrage échoue et le patch reste disponible jusqu’à expiration.
+- Si FooTag indique « not saved », demandez à l’opérateur de vérifier le stockage et la taille maximale (5 Mo par défaut). pi conserve le répertoire de travail pour la récupération. Managed Agents ne dispose d’aucune copie locale.
 
 ## Lier votre compte Google
 

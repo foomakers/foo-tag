@@ -87,6 +87,24 @@ const december = new Date('2026-12-21T10:00:00Z')
 const reason =
   'monthly cap for provider anthropic would be exceeded, resets on 2027-01-01 (Europe/Rome)'
 
+function subscriptionUsageTests(factory: StorageFactory): void {
+  it('counts subscription tokens once per settlement at zero spend (#170)', async () => {
+    const store = await fresh(factory)
+    const first = { ...keys, month: '2026-12:opencode-go', settlementId: 'generation-1' }
+    const usage = { inputTokens: 10, outputTokens: 2 }
+    await store.addSpend(first, 0, usage)
+    await store.addSpend(first, 0, usage)
+    await store.addSpend({ ...first, settlementId: 'generation-2' }, 0, {
+      inputTokens: 3,
+      outputTokens: 5,
+    })
+    expect(await store.spent(keys)).toEqual({ run: 0, job: 0, day: 0 })
+    expect(await store.providerMonths('2026-12')).toEqual([
+      { provider: 'opencode-go', used: 0, inputTokens: 13, outputTokens: 7 },
+    ])
+  })
+}
+
 function providerCapTests(factory: StorageFactory): void {
   it('deduplicates a retried settlement across all four ledger rows', async () => {
     const store = await fresh(factory)
@@ -376,6 +394,7 @@ export function describeSessionContract(factory: StorageFactory): void {
   describe('session ports', () => {
     budgetTests(factory)
     budgetConfigTests(factory)
+    subscriptionUsageTests(factory)
     providerCapTests(factory)
     providerCheckTests(factory)
     capPrecedenceTests(factory)

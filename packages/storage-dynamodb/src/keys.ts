@@ -7,6 +7,8 @@ export const pad = (n: number): string => String(n).padStart(12, '0')
 
 export const unpad = (s: string): number => Number(s)
 
+export const subscriptionKey = (provider: string): string => `SUBSCRIPTION#${provider}`
+
 /** Collection partitions. */
 export const P = {
   ops: 'OPS',
@@ -67,6 +69,7 @@ export const P = {
   egressDenials: 'EGRESS_DENIALS',
   runCheckpoints: 'RUN_CHECKPOINTS',
   threadSandboxes: 'THREAD_SANDBOXES',
+  patches: 'PATCHES',
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
   connRunning: 'CONN_RUNNING',

@@ -41,11 +41,11 @@ import {
   type ThreadKey,
 } from '@learnn/shared'
 import { channelSkills } from './channel-skills.js'
+import { environmentAccess } from './environments.js'
 import type { cloneUrlFor, GitHubSource } from './github-access.js'
 import { pluginFiles } from './plugin-sync.js'
-import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
-import { dockerFactory, repositorySnapshot } from './skills.js'
+import { dockerFactory, patchService, repositorySnapshot } from './skills.js'
 
 /** Runs pi on another host: a skill, or a request that needs code. */
 export interface RunnerHandoff {
@@ -62,11 +62,13 @@ export interface SandboxOptions {
   handoff?: RunnerHandoff
   /** Reads the keys saved in the console; absent on the host, which has no console. */
   secrets?: Pick<SecretStore, 'get'>
+  /** Environments cannot use OpenCode Go without this explicit transport. */
+  openCodeGoTransport?: typeof fetch
   /** Runner state directory for pending model usage. */
   settlementDir?: string
   /** Serverless: runs are read from history and may continue in a later invocation. */
   continuation?: Continuation
-  /** Posts what a starting sandbox misses in its thread. */
+  /** Posts missing skills and patch outcomes in the sandbox's thread. */
   tell?: (reply: ThreadReply) => Promise<void>
   /** Connector tools of a run that has a requester; absent ⇒ none. */
   connectors?: ConnectorsFor
@@ -82,8 +84,12 @@ export interface SandboxStarts {
 type Checkout = { commit: string; skills: SkillSet }
 
 /** The allowed models, which providers are on, and the thread store: one view for answers, commands and starts. */
-export const modelSettingsFor = (ports: StoragePorts, config: AppConfig): ModelSettingsDeps => ({
-  access: currentProviders(ports.config, config),
+export const modelSettingsFor = (
+  ports: StoragePorts,
+  config: AppConfig,
+  openCodeGoTransport?: typeof fetch,
+): ModelSettingsDeps => ({
+  access: environmentAccess(config, ports.config, openCodeGoTransport),
   threads: ports.collaboration.threadSettings,
   channels: ports.config,
 })
@@ -204,15 +210,20 @@ function dockerPi(
   {
     env = process.env,
     secrets,
+    openCodeGoTransport,
     settlementDir,
     tell,
     connectors,
     githubTokens,
-  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir' | 'tell' | 'connectors'> & {
+  }: Pick<
+    SandboxOptions,
+    'env' | 'secrets' | 'openCodeGoTransport' | 'settlementDir' | 'tell' | 'connectors'
+  > & {
     githubTokens: GitHubSource
   },
 ) {
   const pluginsOf = pluginsAt(ports)
+  const publisher = tell && { publishInThread: tell }
   const resolveMount = async (repo: string, request?: StartJobRequest) => {
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
     // The local checkout is of one repository only: any other is read from its clone.
@@ -230,7 +241,7 @@ function dockerPi(
   return () =>
     dockerFactory(
       config,
-      { ports, logger, secrets, env, settlementDir, connectors },
+      { ports, logger, secrets, openCodeGoTransport, env, settlementDir, connectors, publisher },
       loadDockerPiConfig(env),
       {
         resolveMount,
@@ -264,10 +275,10 @@ async function availableAgents(
 const plannerFor = (
   config: AppConfig,
   ports: StoragePorts,
-  o: Pick<SandboxOptions, 'env' | 'handoff'>,
+  o: Pick<SandboxOptions, 'env' | 'handoff' | 'secrets' | 'openCodeGoTransport'>,
 ): SandboxPlanner =>
   sandboxPlanner({
-    ...modelSettingsFor(ports, config),
+    ...modelSettingsFor(ports, config, o.secrets && o.openCodeGoTransport),
     environments: ports.config,
     agents: () => availableAgents(ports.config, o),
     legacy: channelId => resolveProviderName(loadSandboxConfig(o.env), channelId),
@@ -291,7 +302,9 @@ export function sandboxStarts(
   }
   const cloud = { store: ports.config, logger }
   const onLeftOut = reportLeftOut(o.tell, 'managed-agents')
-  const options = { continuation, tokens, env, docker, connectors, cloud, onLeftOut }
+  const patches = () =>
+    patchService({ ports, env, publisher: o.tell && { publishInThread: o.tell } })
+  const options = { continuation, tokens, env, docker, connectors, cloud, onLeftOut, patches }
   const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue

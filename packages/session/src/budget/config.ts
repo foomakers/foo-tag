@@ -14,6 +14,10 @@ export function setTariff(store: BudgetStore, model: string, tariff: Tariff): Pr
   return store.setTariff(model, tariff)
 }
 
-export function getTariff(store: BudgetStore, model: string): Promise<Tariff | undefined> {
-  return store.getTariff(model)
+export function getTariff(
+  store: BudgetStore,
+  model: string,
+  provider?: string,
+): Promise<Tariff | undefined> {
+  return store.getTariff(model, provider)
 }

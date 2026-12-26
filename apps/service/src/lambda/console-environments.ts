@@ -5,6 +5,7 @@ import {
   type EnvironmentOutcome,
   type EnvironmentsDeps,
 } from '@learnn/collaboration'
+import { checkSubscription } from '@learnn/execution'
 import type { ConsoleUser } from '@learnn/shared'
 
 type Answer = [status: number, body: unknown]
@@ -41,7 +42,15 @@ export async function saveEnvironmentAnswer(
   actor: ConsoleUser,
   body: unknown,
 ): Promise<Answer> {
-  return answerOf(await saveEnvironment(deps, actor.id, body))
+  const outcome = await saveEnvironment(deps, actor.id, body)
+  if (outcome.status === 'invalid' && outcome.field === 'provider') {
+    const { provider } = body as { provider?: unknown }
+    if (typeof provider === 'string' && provider.trim()) {
+      const check = checkSubscription(provider)
+      if (!check.ok) return [422, { error: check.reason.replaceAll('-', '_'), field: 'provider' }]
+    }
+  }
+  return answerOf(outcome)
 }
 
 export async function defaultEnvironmentAnswer(

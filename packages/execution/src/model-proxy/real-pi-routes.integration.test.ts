@@ -29,6 +29,12 @@ const cases: [string, SandboxSnapshot, string, typeof responsesTurn][] = [
     'https://api.anthropic.com/v1/messages?beta=true',
     anthropicTurn,
   ],
+  [
+    'OpenCode Go, overriding the catalogue’s Completions wire with Messages',
+    { ...setup, environmentId: 'env-private-fixture', provider: 'opencode-go', model: 'glm-5.3' },
+    'https://opencode.ai/inference/go/v1/messages',
+    anthropicTurn,
+  ],
 ]
 
 it.each(cases)(
@@ -37,7 +43,19 @@ it.each(cases)(
     const { root, home, env } = await piHost()
 
     const apiKey = 'service-fixture-only'
-    const requests: { url: string; auth: string | null; body: string }[] = []
+    const go = snapshot.provider === 'opencode-go'
+    const requests: Request[] = []
+    const transport: typeof fetch = async (input, init) => {
+      const request = new Request(input, init)
+      if (!go && request.url.includes('count_tokens')) return Response.json({ input_tokens: 10 })
+      requests.push(request)
+      return requests.length === 1
+        ? turn(snapshot.model, {
+            tool: 'bash',
+            input: { command: 'echo "$GREETING-$(cat made)"' },
+          })
+        : turn(snapshot.model, { text: 'all done' })
+    }
     const outcomes: string[] = []
     const usage: unknown[] = []
     const proxy = createModelProxy({
@@ -53,18 +71,8 @@ it.each(cases)(
       apiKey: 'unused',
       ttlMs: 60_000,
       routes: async () => ({ apiKey, inputLimit: 100_000, effort: snapshot.effort !== undefined }),
-      transport: async (input, init) => {
-        const request = new Request(input, init)
-        if (request.url.includes('count_tokens')) return Response.json({ input_tokens: 10 })
-        const auth = request.headers.get('authorization')
-        requests.push({ url: request.url, auth, body: await request.text() })
-        return requests.length === 1
-          ? turn(snapshot.model, {
-              tool: 'bash',
-              input: { command: 'echo "$GREETING-$(cat made)"' },
-            })
-          : turn(snapshot.model, { text: 'all done' })
-      },
+      transport: go ? async () => new Response(null, { status: 403 }) : transport,
+      ...(go && { openCodeGo: { keyFor: async () => apiKey, transport } }),
     })
     const lease = await proxy.open(snapshot)
     onTestFinished(() => lease.close())
@@ -81,8 +89,22 @@ it.each(cases)(
     // The setup script ran first, with the variables, and kept its output off the RPC stream.
     expect(out).not.toContain('noise')
     expect(requests).toHaveLength(2)
-    expect(requests[1]?.body).toContain('hello-hello')
-    for (const request of requests) expect(request).toMatchObject({ url, auth: `Bearer ${apiKey}` })
+    const session = requests[0]!.headers.get('x-opencode-session')
+    for (const request of requests) {
+      expect(request.url).toBe(url)
+      const body = await request.text()
+      if (request === requests[1]) expect(body).toContain('hello-hello')
+      if (go) {
+        expect(JSON.parse(body)).toMatchObject({ model: snapshot.model, stream: true })
+        expect(body).not.toContain(lease.token)
+        expect(request.headers.has('authorization')).toBe(false)
+        expect(request.headers.get('x-api-key')).toBe(apiKey)
+        expect(request.headers.get('x-opencode-session')).toBe(session)
+        expect(session).toBeTruthy()
+        expect(session).not.toBe(lease.token)
+        expect(session).not.toContain(snapshot.environmentId)
+      } else expect(request.headers.get('authorization')).toBe(`Bearer ${apiKey}`)
+    }
     expect(outcomes).toEqual(['forward', 'forward'])
     const { model, provider } = snapshot
     expect(usage).toEqual([
@@ -90,8 +112,14 @@ it.each(cases)(
       expect.objectContaining({ model, provider, inputTokens: 10, outputTokens: 5 }),
     ])
     expect(args.join(' ') + out).not.toContain(apiKey)
-    for (const dir of (await readdir(home)).filter(name => name.startsWith('pi-agent-')))
-      expect(await readFile(join(home, dir, 'models.json'), 'utf8')).not.toContain(apiKey)
+    const dirs = (await readdir(home)).filter(name => name.startsWith('pi-agent-'))
+    expect(dirs).toHaveLength(1)
+    const models = await readFile(join(home, dirs[0]!, 'models.json'), 'utf8')
+    expect(models).not.toContain(apiKey)
+    if (go)
+      expect(JSON.parse(models).providers).toMatchObject({
+        'opencode-go': { api: 'anthropic-messages', apiKey: lease.token },
+      })
   },
   60_000,
 )

@@ -40,6 +40,7 @@ import {
   presentConnectorNotice,
   presentRepositorySetup,
   presentSessionOpenFailed,
+  presentUnauthorized,
   presentTrackerSaved,
   type ApplyTuneDeps,
   type Question,
@@ -413,7 +414,7 @@ function questionBroker(
     publish,
     endSandbox: async q => {
       const stop = (sandboxId: string) => provider.stop(sandboxId, q.channelId)
-      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
+      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, q)
     },
     onError: err => logger.error({ err }, 'close click failed'),
   })
@@ -570,6 +571,7 @@ async function mentionBase(
       onError: err => logger.warn({ event: 'bindings.unavailable', err }, 'channel gate closed'),
     }),
     identityLinks: ports.collaboration.identityLinks,
+    patches: ports.execution.patches,
     ...(await openThreadInputs(ports.collaboration)),
     logger,
     ...extras,
@@ -902,9 +904,22 @@ function* seeds(
 }
 
 const threadSandboxes = (
-  { execution }: StoragePorts,
+  { execution, collaboration }: StoragePorts,
   { sandboxBusy: busy }: Pick<ComposeOptions, 'sandboxBusy'>,
-): ThreadSandboxes => ({ store: execution.threadSandboxes, ...(busy && { busy }) })
+  { managed }: Pick<ReturnType<typeof wireJobControl>, 'managed'>,
+): ThreadSandboxes => ({
+  store: execution.threadSandboxes,
+  ...(busy && { busy }),
+  async capture(thread, { sandboxId, commit, repo }) {
+    if (repo) return managed().captureChanges(sandboxId, { thread, commit, repo })
+    const settings = await collaboration.threadSettings.getThreadSettings(thread)
+    await managed().captureChanges(sandboxId, {
+      thread,
+      commit,
+      repo: (settings.repoLocked && settings.repo) || '',
+    })
+  },
+})
 
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
@@ -939,7 +954,7 @@ async function pipelineParts(
   const pilot = await pilotState(ports, config, logger)
   const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const repositories = repositoryDeps(config, ports, o.githubTokens)
-  const sandboxes = threadSandboxes(ports, o)
+  const sandboxes = threadSandboxes(ports, o, jobControl)
   const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools, sandboxes }
   return {
     coordinator,
@@ -1078,6 +1093,15 @@ const converseWith =
     // Earlier queued turns may have finished since the worker handed this request over.
     let context: string | undefined
     try {
+      if (run.patch || (await sandboxes.store.get(jobKey(run.thread)))?.pendingPatch) {
+        const { channelId, threadTs } = run.thread
+        if (!run.userId || !(await authorize(mentionDeps.allowlist, channelId, run.userId)))
+          return chat.publisher.publishInThread({
+            channelId,
+            threadTs,
+            text: presentUnauthorized(),
+          })
+      }
       context = await threadContext(mentionDeps, run)
     } catch {
       const { channelId, threadTs } = run.thread

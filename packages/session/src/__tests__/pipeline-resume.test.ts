@@ -1,13 +1,23 @@
-import { describe, expect, it, vi } from 'vitest'
-import { channelRepositories } from '@learnn/collaboration'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { channelRepositories, presentUnauthorized } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
+  DockerLifecycle,
+  DockerPiSandboxProvider,
+  gitWorkspace,
   SessionUnavailableError,
   type SandboxResult,
   type SandboxSnapshot,
   type StartJobRequest,
 } from '@learnn/execution'
 import {
+  FakeDockerRuntime,
+  fakeProviderProxies,
   InMemoryFakeSandboxProvider,
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
@@ -55,6 +65,8 @@ class Sandboxes extends InMemoryFakeSandboxProvider {
       await this.during(job.jobId)
       await (this.end === 'completed' ? this.complete(job.jobId) : super.stop(job.jobId))
     })
+    if (request.patch && job.restored?.state === 'new-sandbox')
+      return { ...job, restored: { ...job.restored, commit: request.patch.baseCommit } }
     return job
   }
   /** What a run says while it works. */
@@ -80,7 +92,7 @@ function setup(
   agent: AgentId,
   { minutes, over = {} }: { minutes?: number; over?: Partial<MentionPipelineDeps> } = {},
 ) {
-  const { collaboration, execution: ports } = openSqliteStorage().ports
+  const { collaboration, execution: ports, integrity } = openSqliteStorage().ports
   const { threadSettings: threads, inputs } = collaboration
   const provider = new Sandboxes()
   const capabilities = new InMemoryRunCapabilityStore()
@@ -101,12 +113,13 @@ function setup(
   const store = { get: (k: string) => jobs.get(k) ?? null, set: jobs.set.bind(jobs) }
   const clock = { now: 1_000_000 }
   const snapshot = snapshotOf(agent, minutes)
+  const anthropic = new FakeToolClient(codeWork, [])
   const deps: MentionPipelineDeps = {
     ...withChannels(makeTestConfig({ channels: [{ channelId, allowlist: [], admins: [] }] })),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     commandAllowlist: ['U_HUMAN'],
     inputs,
-    anthropic: new FakeToolClient(codeWork, []),
+    anthropic,
     publisher,
     logger,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
@@ -146,10 +159,229 @@ function setup(
   const record = () => ports.threadSandboxes.get(key)
   return {
     ...{ say, said, provider, issued, clock, record, progress, jobs, snapshot, chat },
+    anthropic,
     ports,
+    integrity,
     deps,
   }
 }
+
+describe('restore a named patch', () => {
+  const patch = { name: 'web-20261225-abcdef123456', baseCommit: 'beef'.repeat(10) }
+  const command = `restore ${patch.name}`
+  const repo = 'org/web'
+  const other = 'org/other'
+  const channel = (repos: string[]) => ({ allowed: repos, defaultRepo: other })
+
+  const zeroIdle = ['pi', 'no environment', 'claude-code'] as const
+  it.each(zeroIdle)('restores once at zero idle minutes with %s', async mode => {
+    const root = mkdtempSync(join(tmpdir(), 'pi-restore-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: root,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+      }).trim()
+    git('init', '-q', '--template=')
+    writeFileSync(join(root, 'edit'), 'base')
+    git('add', 'edit')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'base')
+    const commit = git('rev-parse', 'HEAD')
+    const clone = gitWorkspace({ root, cloneUrl: () => pathToFileURL(root).href })
+    const claude = mode === 'claude-code'
+    const { say, ports, integrity, deps } = claude ? setup(mode) : setup('pi', { minutes: 0 })
+    if (mode === 'no environment')
+      deps.planStart = async () => ({ ok: true, provider: 'docker-pi' })
+    const runtime = new FakeDockerRuntime()
+    const names: string[] = []
+    const objects = new Map<string, string>()
+    let workspace: string
+    const provider = new DockerPiSandboxProvider({
+      ...fakeProviderProxies(),
+      agents: {
+        getAgent: async () => ({
+          id: 'claude-code',
+          state: 'active',
+          default: false,
+          image: 'foo-claude-code:2.1.358',
+        }),
+      },
+      lifecycle: new DockerLifecycle(runtime),
+      image: 'learnn/pi:1.4.0',
+      resolveMount: async () => ({ commit, skills: [] }),
+      prepareWorkspace: async (repo, sha) => (workspace = await clone(repo, sha)),
+      patches: {
+        ...{ patches: ports.patches, integrity, maxBytes: 4096, retentionDays: 7 },
+        store: {
+          put: async (key, body) => void objects.set(key, body),
+          get: async key => objects.get(key),
+        },
+        report: async (_, outcome) => {
+          if (outcome.status === 'saved') names.push(outcome.name)
+        },
+      },
+    })
+    const mounted: string[] = []
+    const start = provider.startJob.bind(provider)
+    provider.startJob = async request => {
+      const job = await start(request)
+      const file = join(workspace, 'edit')
+      mounted.push(readFileSync(file, 'utf8'))
+      if (mounted.length === 1) writeFileSync(file, 'unsaved')
+      if (mounted.length === 3) writeFileSync(file, 'more changes')
+      const io = runtime.pis.get(job.jobId)!
+      if (claude) io.emit({ type: 'result', subtype: 'success', is_error: false, result: 'done' })
+      else io.settle()
+      return job
+    }
+    deps.patches = ports.patches
+    deps.sandbox = { ...deps.sandbox!, provider }
+    await say('make an edit')
+    expect(names).toHaveLength(1)
+    await say(`restore ${names[0]}`)
+    expect(provider.kept).toBe(0)
+    expect.soft(names).toHaveLength(1)
+    await say('status')
+    await say('edit it again')
+    await say('start fresh')
+    expect(mounted).toEqual(['base', 'unsaved', 'unsaved', 'base'])
+    expect(names).toHaveLength(2)
+    expect(runtime.running).toEqual([])
+  })
+
+  async function saved(over = {}) {
+    const run = setup('pi', { over: { commandAllowlist: ['U_OPERATOR'] } })
+    const { patches } = run.ports
+    await patches.create({
+      ...patch,
+      ...{ teamId: thread.teamId, channelId, repo },
+      ...{ hash: 'a'.repeat(64), objectKey: 'patches/private', expiresAt: Date.now() + MINUTE },
+      ...over,
+    })
+    run.deps.patches = patches
+    run.deps.repositories!.ofChannel = async () => channel([other, repo])
+    return { ...run, threads: run.deps.repositories!.threads }
+  }
+
+  it('reports an expired pending patch once and lets later work start fresh', async () => {
+    const run = await saved()
+    const zero = snapshotOf('pi', 0)
+    run.deps.planStart = async () => ({ ok: true, provider: 'docker-pi', snapshot: zero })
+    await run.say(command)
+    run.provider.failures.push(new Error('Patch expired'))
+    await run.say('add tests')
+    expect(run.provider.requests[1]?.patch).toEqual(patch)
+    expect(run.said()).toContain('This patch has expired.')
+    await run.say('start over')
+    expect(run.provider.requests[2]).not.toHaveProperty('patch')
+  })
+
+  it('starts fresh for a member on the patch repo over the channel default and confirms the base', async () => {
+    const run = await saved()
+    await run.say(command)
+    expect(run.anthropic.prompts).toEqual([])
+    expect(run.provider.requests).toMatchObject([
+      { repo, patch, requester: { ...thread, userId: 'U_HUMAN' }, snapshot: run.snapshot },
+    ])
+    expect(run.provider.requests[0]!.keep).not.toHaveProperty('resume')
+    expect(await run.threads.getThreadSettings(thread)).toMatchObject({ repo, repoLocked: true })
+    expect(run.said()).toContain(patch.name)
+    expect(run.said()).toContain(patch.baseCommit.slice(0, 7))
+    await run.say('add tests')
+    expect(run.provider.requests[1]!.keep).toHaveProperty('resume')
+    expect(run.provider.requests[1]).not.toHaveProperty('patch')
+  })
+
+  it('denies a user outside the channel allowlist before looking up a name', async () => {
+    const run = await saved()
+    let lookedUp = false
+    const get = run.ports.patches.get.bind(run.ports.patches)
+    run.ports.patches.get = async (...args) => {
+      lookedUp = true
+      return get(...args)
+    }
+    run.deps.allowlist = { isAllowed: () => false }
+    await run.say(command)
+    expect(lookedUp).toBe(false)
+    expect(run.provider.requests).toEqual([])
+    expect(run.said()).toBe(presentUnauthorized())
+  })
+
+  it.each([
+    ['unknown', { name: 'different' }, /channel|unknown|not found/i],
+    ['other channel', { channelId: 'C2' }, /channel|unknown|not found/i],
+    ['other team', { teamId: 'T2' }, /channel|unknown|not found/i],
+    ['expired', { expiresAt: 0 }, /expir/i],
+  ] as const)('refuses %s with no model or sandbox start', async (_, over, notice) => {
+    const run = await saved(over)
+    await run.say(command)
+    expect(run.provider.requests).toEqual([])
+    expect(run.anthropic.prompts).toEqual([])
+    expect(run.said()).toMatch(notice)
+    expect(run.said()).not.toContain('patches/private')
+    expect(await run.threads.getThreadSettings(thread)).toEqual({})
+  })
+
+  it.each(['different thread repo', 'repo removed', 'access denied', 'manual stop'])(
+    'refuses before startup and preserves thread state on %s',
+    async reason => {
+      const run = await saved()
+      if (reason === 'different thread repo')
+        await run.threads.setThreadSettings(thread, { repo: other })
+      if (reason === 'repo removed') run.deps.repositories!.ofChannel = async () => channel([other])
+      if (reason === 'access denied')
+        run.deps.repositoryAccess = async ({ name }) =>
+          name === 'web' ? 'Access denied.' : undefined
+      if (reason === 'manual stop')
+        run.jobs.set(key, {
+          status: 'open',
+          blocks: ['manual_stop'],
+          activeRunId: null,
+          queuedInputs: [],
+        })
+      const before = await run.threads.getThreadSettings(thread)
+      const job = run.jobs.get(key)
+      await run.say(command)
+      expect(run.provider.requests).toEqual([])
+      expect(run.anthropic.prompts).toEqual([])
+      expect(run.said()).toBeTruthy()
+      expect(await run.threads.getThreadSettings(thread)).toEqual(before)
+      expect(run.jobs.get(key)).toEqual(job)
+    },
+  )
+
+  it.each(['active', 'idle'] as const)('leaves an %s sandbox alone before handoff', async state => {
+    const run = await saved()
+    const sent: ConversationRun[] = []
+    run.deps.handOff = async input => {
+      sent.push(input)
+      return true
+    }
+    const live = {
+      ...{ conversation: key, sandboxId: 'box', state, startedAt: run.clock.now },
+      ...{ agent: run.snapshot.agent, snapshot: run.snapshot, results: [] },
+    }
+    await run.ports.threadSandboxes.put(live)
+    await run.say(command)
+    expect(sent).toEqual([])
+    expect(run.provider.requests).toEqual([])
+    expect(run.provider.stops).toEqual([])
+    expect(await run.record()).toEqual(live)
+    expect(run.said()).toMatch(/sandbox/i)
+  })
+
+  it('does not announce success or lock the thread if the base or apply failed', async () => {
+    const run = await saved()
+    run.provider.failures.push(new Error('private workspace path'))
+    await run.say(command)
+    expect(run.provider.requests).toMatchObject([{ patch }])
+    expect(run.said()).toMatch(/couldn.t|failed|unavailable|could not/i)
+    expect(run.said()).not.toMatch(/private workspace path|restored|beefbee/i)
+    expect(await run.threads.getThreadSettings(thread)).toEqual({})
+    expect(await run.record()).toBeUndefined()
+  })
+})
 
 describe('the next request that needs code', () => {
   it('starts Claude Code without the pi idle timer or session reuse', async () => {

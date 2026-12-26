@@ -34,10 +34,14 @@ export { checkProviderKey } from './providers/key-check.js'
 export {
   listProviders,
   saveProvider,
+  saveSubscription,
+  viewSubscription,
   type KeyVerdict,
   type ProviderAdminDeps,
   type ProviderSaveOutcome,
   type ProviderView,
+  type SubscriptionAdminDeps,
+  type SubscriptionSaveOutcome,
 } from './provider-admin.js'
 export { SandboxQueue } from './sandbox-queue.js'
 export {

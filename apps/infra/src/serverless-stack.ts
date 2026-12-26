@@ -7,6 +7,7 @@ import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs'
 import * as sources from 'aws-cdk-lib/aws-lambda-event-sources'
 import * as sqs from 'aws-cdk-lib/aws-sqs'
 import type { Construct } from 'constructs'
+import { createArchive } from './archive.js'
 import { createConsoleSite } from './console.js'
 import { createRunner, grantWorker, readRunnerConfig } from './runner.js'
 
@@ -298,6 +299,7 @@ function createIngressFunction(stack: Stack, environment: Record<string, string>
 export class ServerlessStack extends Stack {
   constructor(scope: Construct, id: string, props: StackProps = {}) {
     super(scope, id, props)
+    createArchive(this)
     const table = createTable(this)
     const queue = createQueues(this)
     const parameter = parameterArn(this, ENV_PARAMETER)

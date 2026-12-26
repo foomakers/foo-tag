@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { plainText } from '@learnn/shared'
 import {
   presentRestore,
+  presentIdleSandboxStopped,
   presentAnswer,
   presentUncertainOperations,
   presentError,
@@ -19,6 +20,12 @@ import {
 } from '../present.js'
 
 describe('presentation', () => {
+  it('confirms an idle stop without claiming a patch outcome', () => {
+    const text = presentIdleSandboxStopped()
+    expect(text).toMatch(/stopped the idle sandbox/i)
+    expect(text).not.toMatch(/gone|lost|saved|deleted/i)
+  })
+
   it('explains that access to the bot is denied in this channel', () => {
     expect(presentUnauthorized()).toMatch(/non (sei autorizzat|hai accesso).*canale/i)
   })

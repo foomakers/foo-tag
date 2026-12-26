@@ -1,4 +1,5 @@
 import type { Db } from './open.js'
+import { tableColumns } from './read.js'
 
 /**
  * Budget Control tables. Additive and idempotent; every cost column is an
@@ -9,6 +10,11 @@ export const BUDGET_MIGRATIONS: readonly string[] = [
      model TEXT PRIMARY KEY,
      input_micro_per_token INTEGER NOT NULL,
      output_micro_per_token INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS budget_subscription_tariffs (
+     provider TEXT NOT NULL,
+     model TEXT NOT NULL,
+     PRIMARY KEY (provider, model)
    )`,
   `CREATE TABLE IF NOT EXISTS budget_limits (
      scope TEXT PRIMARY KEY CHECK (scope IN ('run', 'job', 'day')),
@@ -67,6 +73,10 @@ const THREAD_RUNS_MIGRATION = `CREATE TABLE IF NOT EXISTS thread_runs (
 
 export function applyBudgetSchema(db: Db): void {
   for (const statement of BUDGET_MIGRATIONS) db.exec(statement)
+  const columns = tableColumns(db, 'budget_provider_months')
+  for (const name of ['input_tokens', 'output_tokens'])
+    if (!columns.includes(name))
+      db.exec(`ALTER TABLE budget_provider_months ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`)
 }
 
 /** Apply the session schema (budget, pilot and thread run tables); idempotent. A read-only handle is left untouched. */

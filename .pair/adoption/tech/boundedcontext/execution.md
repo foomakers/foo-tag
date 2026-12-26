@@ -16,6 +16,8 @@ The [agent catalogue](../adr/adr-024-agents-plugin-model.md) fixes each Docker i
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
+Execution owns the shared-use list ([ADR-028](../adr/adr-028-environment-subscriptions.md)). Only OpenCode Go on pi qualifies. The route stays disabled outside offline fixtures. A lease requires a matching environment and active subscription with a listed model. Thread model overrides are refused. The host adds the key and session ID, meters tokens at zero spend and fails on provider refusal without fallback. Turning the subscription off blocks new leases.
+
 Also reads marketplaces and gives a channel its skills ([ADR-023](../adr/adr-023-plugins-second-skill-source.md)): the repository's, then those of its plugins. Who may pin or switch on a plugin is `collaboration`'s role check, applied by the console API.
 
 Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-container JSON-RPC socket with a per-run capability. The channel configuration is the only grant. Claude Code receives no Connector grant.
@@ -25,6 +27,8 @@ For Claude Code the model proxy allows one approved Anthropic model with the org
 Applies the network rules of an environment ([ADR-026](../adr/adr-026-sandbox-network-rules.md)): `decideEgress` is the pure policy, `egress-proxy` enforces it for pi and records refusals, `cloudEnvironmentFor` provisions the Managed Agents environment.
 
 Keeps a thread's sandbox between its runs ([ADR-025](../adr/adr-025-sandbox-outlives-its-run.md)): the docker-pi provider owns the waiting containers, their auto-stop timers and the cap of four; the Managed Agents provider continues a session from its cursor.
+
+Captures the base-relative binary diff at teardown. Docker uses a private Git directory with trusted base objects. Managed Agents uses a fixed turn and a session-scoped file with a verified digest. On restore, checks the stored binding, expiry and content hash before applying to a fresh sandbox on the recorded commit. A failed save retains the Docker workspace. See [ADR-027](../adr/adr-027-named-sandbox-patches.md).
 
 ## Relationships Between Bounded Context and Sub Domains
 

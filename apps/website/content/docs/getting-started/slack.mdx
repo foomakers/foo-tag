@@ -66,6 +66,7 @@ Type them in the thread (or after a mention):
 | `status`                 | Show the job state, the sandbox and the progress |
 | `stop`                   | Stop the running job, or the idle sandbox |
 | `resume`                 | Resume a stopped job                    |
+| `restore <name>`         | Start a new sandbox from a saved patch |
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
 | `model` / `effort`       | Show or change what answers this thread |
@@ -141,7 +142,20 @@ FooTag  Session resumed, with its files and history.
         Added login.test.ts. Run complete.
 ```
 
-`stop` between runs ends the idle sandbox and its unsaved changes. It blocks nothing: the next request that needs code starts a new one.
+### Restore sandbox changes
+
+1. Ask FooTag to edit a test file. Between runs an operator can send `stop` to end the idle sandbox without blocking the next request. A confirmed `close`, an idle timeout or a run limit can also end a sandbox. Wait for the patch name and UTC expiry. A clean workspace produces no patch notice.
+2. Copy `restore <name>` from the notice. Mention FooTag with that command in a new thread in the **same channel**. Any member whose user ID is on the channel allowlist can restore while the repository is allowed.
+3. Check the patch name and base commit in the reply. The new sandbox has the edits, additions, deletions and local commits as one diff. Git-ignored files and all `.env*` paths stay out. Nothing is pushed. `resume` lifts a manual stop and never applies a patch.
+
+In this synthetic replay, Ada stops the sandbox and Bea restores the patch. Ada tries again after expiry.
+
+![Slack threads showing a patch saved until December 1, restored at commit d86e3a5 and refused on December 2](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Check the name and return to the channel that received the notice.
+- **This patch has expired.** Check the original UTC deadline. The default is 30 days.
+- If a sandbox is active or idle, or the thread uses another repository, open a new thread. If the base is missing or the patch conflicts, startup fails and the patch remains until expiry.
+- If FooTag says “not saved”, ask the operator to check storage and the size cap (5 MB by default). pi retains the workspace for recovery. Managed Agents has no local copy.
 
 ## Link your Google account
 

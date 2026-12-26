@@ -6,6 +6,7 @@ import {
 } from '@learnn/shared'
 import { describe, expect, it } from 'vitest'
 import { agentChoices, checkAgentConstraints } from './agent-constraints.js'
+import { subscriptionIds } from './subscriptions.js'
 
 const settings: ProviderSettings = {
   models: [
@@ -22,6 +23,44 @@ const all = access('anthropic', 'openai', 'openrouter')
 const anthropic = { provider: 'anthropic', models: ['claude-x', 'claude-y'] }
 const openai = { provider: 'openai', models: ['gpt-x'] }
 const openrouter = { provider: 'openrouter', models: ['router-x'] }
+
+describe('OpenCode Go environments', () => {
+  const subscription = { id: subscriptionIds[0], on: true, models: ['glm', 'kimi'] }
+  const active = { ...access('anthropic'), subscription }
+  const environment = { agent: 'pi', provider: subscription.id, model: 'glm' } as const
+
+  it('offers pi the active subscription alongside enabled API providers', () => {
+    expect(agentChoices('pi', active)).toEqual([
+      anthropic,
+      { provider: subscription.id, models: subscription.models },
+    ])
+    expect(checkAgentConstraints(environment, active)).toBeUndefined()
+  })
+
+  it('refuses models outside the subscription even if available through an API', () => {
+    expect(checkAgentConstraints({ ...environment, model: 'claude-x' }, active)).toEqual({
+      field: 'model',
+      allowed: subscription.models,
+    })
+  })
+
+  it.each(['managed-agents', 'claude-code'] as const)('lists only Anthropic for %s', agent => {
+    expect(checkAgentConstraints({ ...environment, agent }, active)).toEqual({
+      field: 'provider',
+      allowed: ['anthropic'],
+    })
+  })
+
+  it.each([
+    ['absent', access('anthropic')],
+    ['off', { ...active, subscription: { ...subscription, on: false } }],
+  ] as const)('flags the environment invalid when the subscription is %s', (_state, providers) => {
+    expect(checkAgentConstraints(environment, providers)).toEqual({
+      field: 'provider',
+      allowed: ['anthropic'],
+    })
+  })
+})
 
 describe('agentChoices', () => {
   it('routes Claude Code through Docker with only an enabled Anthropic provider', () => {
