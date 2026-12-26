@@ -518,6 +518,39 @@ for (const theme of ['light', 'dark'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
+  test(`auto-stop refused on pi, automatic on Managed Agents, pass axe in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const passesAxe = async () =>
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    const managed = { ...environment, id: 'e-2', name: 'Managed', agent: 'managed-agents' }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/environments', route =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 422, json: { error: 'invalid_field', field: 'autoStopMinutes' } })
+        : route.fulfill({
+            json: {
+              environments: [environment, managed],
+              agents: { pi: choices, 'managed-agents': choices },
+              efforts: ['low', 'high'],
+              editable: true,
+            },
+          }),
+    )
+    const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
+    await app.getByRole('button', { name: 'Modifica Web' }).press('Enter')
+    await app.getByRole('textbox', { name: 'Auto-stop (minuti)' }).fill('241')
+    await app.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(app.getByRole('alert').filter({ hasText: 'da 0 a 240' })).toBeVisible()
+    await passesAxe()
+    await app.getByRole('button', { name: 'Modifica Managed' }).press('Enter')
+    await expect(app.getByRole('textbox', { name: 'Auto-stop' })).toHaveValue('automatico')
+    await passesAxe()
+  })
+}
+
+for (const theme of ['light', 'dark'] as const) {
   test(`a repository is saved, then one without the App refused, in ${theme}`, async ({
     mount,
     page,

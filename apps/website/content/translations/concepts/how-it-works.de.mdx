@@ -1,7 +1,7 @@
 ---
 title: 'So funktioniert es'
-description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
-sourceRevision: 32a2ac20358e
+description: 'Kanal-Adapter, Triage, eine Sandbox pro Thread, Repository-Skills, austauschbarer Storage.'
+sourceRevision: dd40172b1dc9
 ---
 
 ## Systemüberblick
@@ -73,12 +73,12 @@ Der Koordinator beantwortet allgemeine Fragen ohne Sandbox. Repository-Arbeit un
 
 Jeder Thread arbeitet an einem erlaubten Repository: dem, das ein Mitglied nennt, oder dem Standard des Kanals, den der Bot ankündigt. Fehlt beides, kann der Koordinator eines aus dem Gespräch vorschlagen; der Code nimmt nur ein erlaubtes an, und die anfragende Person oder ein Kanal-Admin bestätigt es mit einer Schaltfläche. Ein nicht erlaubtes Repository oder eines, das die GitHub App nicht erreicht, wird mit dem Lösungsweg abgelehnt. **Tune** kann ein anderes wählen oder keines. Sobald die Sandbox existiert, ist die Wahl gesperrt: Ein anderes Repository braucht einen neuen Thread. [Das Repository wählen](/docs/getting-started/slack#das-repository-wählen)
 
-## Eine Sandbox pro Job
+## Eine Sandbox pro Thread
 
-Jeder Job bekommt eine eigene Sandbox mit einem Klon des Repositorys des Threads bei einem festen Commit. Der Agent kann Dateien in seinem Workspace lesen und ändern, wie er es lokal tun würde. Hinter einer Schnittstelle gibt es zwei Sandbox-Provider:
+Codeanfragen eines Threads können eine Sandbox mit einem Klon des Repositorys an einem festen Commit wiederverwenden. Ein separat gestarteter Skill nutzt eine eigene Sandbox, die nach der Ausführung stoppt. Der Agent kann Dateien in seinem Workspace lesen und ändern, wie er es lokal tun würde. Hinter einer Schnittstelle gibt es zwei Sandbox-Provider:
 
 - **Claude Managed Agents** (zuerst): eine Anthropic-Cloud-Sitzung mit eingebundenem Repository.
-- **Docker + pi** (zweiter): ein Container pro Job mit `pi --mode rpc`, für die Nutzung mehrerer Modelle. Im Serverless-Stack läuft er auf einem EC2-Runner auf Abruf.
+- **Docker + pi** (zweiter): ein Container mit `pi --mode rpc`, für die Nutzung mehrerer Modelle. Im Serverless-Stack läuft er auf einem EC2-Runner auf Abruf.
 
 ## Skills aus dem Repository
 

@@ -1,14 +1,14 @@
 ---
 title: 'Modello di sicurezza'
 description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: 7dce73bc1115
+sourceRevision: 8d2f5bbccb76
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
 
 ## Sandbox fail-closed
 
-- Un container (o una sessione gestita) per job; solo il servizio parla con il daemon Docker.
+- Ogni sandbox di conversazione appartiene a un solo thread. Solo il servizio comunica con il daemon Docker.
 - **Niente rete**: il container ha solo il loopback. Le connessioni TCP dirette falliscono.
 - **Niente segreti**: le chiavi API esistono solo nel processo del servizio. Nulla viene montato dall'ambiente dell'host.
 - Se il daemon non è disponibile o i controlli di isolamento falliscono all'avvio, nessun job parte.

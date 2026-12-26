@@ -65,6 +65,7 @@ export const P = {
   proxyAudit: 'PROXY_AUDIT',
   modelAudit: 'MODEL_AUDIT',
   runCheckpoints: 'RUN_CHECKPOINTS',
+  threadSandboxes: 'THREAD_SANDBOXES',
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
   connRunning: 'CONN_RUNNING',

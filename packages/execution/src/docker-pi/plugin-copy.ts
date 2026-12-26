@@ -12,7 +12,7 @@ export interface PluginCopy {
   readonly leftOut: readonly PluginSkill[]
 }
 
-export type CopyPlugins = (skills: readonly PluginSkill[]) => Promise<PluginCopy>
+export type CopyPlugins = (skills: readonly PluginSkill[], mounted?: string) => Promise<PluginCopy>
 
 interface PluginCopyOptions {
   /** Host dir under which each job gets its own copy. */
@@ -44,8 +44,8 @@ async function write(root: string, target: string, files: readonly SkillFile[]):
 
 /** Copies the skill directories at their pin, read on the host: no token enters the container. */
 export function pluginCopy({ root, filesAt }: PluginCopyOptions): CopyPlugins {
-  return async skills => {
-    const dir = join(root, `plugins-${randomUUID()}`)
+  return async (skills, mounted) => {
+    const dir = mounted ?? join(root, `plugins-${randomUUID()}`)
     await makeDir(dir, dir)
     const readers = new Map<string, ReturnType<PluginCopyOptions['filesAt']>>()
     const ready: PluginSkill[] = []

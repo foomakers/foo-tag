@@ -105,6 +105,15 @@ Rules: [ADR-021](./adr/adr-021-sandbox-start-from-environment.md). Primitives: C
 ![Tune on Managed Agents: repository, environment, model and effort are locked](../../../apps/website/public/images/console/tune-managed.png)
 ![Tune on pi: repository and environment are locked, model and effort are not](../../../apps/website/public/images/console/tune-pi.png)
 
+## Sandbox between requests
+
+Rules: [ADR-025](./adr/adr-025-sandbox-outlives-its-run.md). Primitives: TextField (numeric), Card.
+
+- **Ambienti**: each card says when its sandbox stops: `Spegnimento dopo 30 minuti`, `Spegnimento a fine run` for 0 or Claude Code, `Spegnimento automatico` for Managed Agents. The form has **Auto-stop (minuti)** for pi, 0–240; for Managed Agents **Auto-stop** is disabled and says `automatico`. A refused value stays in the field with the allowed range.
+- **Thread**: the progress message of a run starts with `Session resumed, with its files and history.` or ``New sandbox at commit `<sha>`. Earlier changes that were not saved are not in it.`` The line stays above output and result. A thread's first sandbox and a pi sandbox that is still there show none. An automatic stop posts nothing.
+
+![Ambienti: when the sandbox of each environment stops, and the auto-stop field of a pi environment](../../../apps/website/public/images/console/environments.png)
+
 ## Commands
 
 Commands are deterministic, handled by code (never by the model), and in **English**:
@@ -113,8 +122,8 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | ------- | ------ |
 | `run <skill>: <request>` | Start a job with that repository or plugin skill, skipping triage |
 | `skills` | List the skills of the thread's repository and of the channel's plugins, the connectors they use, and the plugin skills left out |
-| `status` | Phase, blocks, last save, writes made, cost |
-| `stop` | Revoke execution and grants, keep inputs, add `manual_stop` |
+| `status` | Phase, sandbox (`none`, `active`, `idle`, `stopped`), blocks, last save, writes made, cost |
+| `stop` | Revoke execution and grants, keep inputs, add `manual_stop`. Between runs it only ends the idle sandbox |
 | `resume` | Remove `manual_stop` (other blocks stay) |
 | `redo: <text>` | Stop, save, start a new run with that text as first input |
 | `close` | Archive after a verified save (confirmation, permission rechecked on click) |

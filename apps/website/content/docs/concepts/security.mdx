@@ -7,7 +7,7 @@ The sandbox is treated as untrusted: tool content can carry hostile instructions
 
 ## Fail-closed sandbox
 
-- One container (or managed session) per job; only the service talks to the Docker daemon.
+- Each conversation sandbox belongs to one thread. Only the service talks to the Docker daemon.
 - **No network**: the container has loopback only. Direct TCP fails.
 - **No secrets**: API keys exist only in the service process. Nothing is mounted from the host environment.
 - If the daemon is unavailable or the isolation checks fail at startup, no job starts.

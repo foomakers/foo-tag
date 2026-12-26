@@ -4,6 +4,8 @@
 
 Accepted (amended 2026-12-25 — [ADR-024](./adr-024-agents-plugin-model.md) defines Docker agents sharing a provider, following [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
+Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md) for sandbox reuse across runs.
+
 ## Date
 
 2026-10-27 (amended 2026-12-24 and 2026-12-25)

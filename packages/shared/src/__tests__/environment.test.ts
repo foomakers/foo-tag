@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { environmentItemSchema, environmentNameKey, environmentSeed } from '../environment.js'
+import {
+  autoStopMinutesOf,
+  environmentItemSchema,
+  environmentNameKey,
+  environmentSeed,
+} from '../environment.js'
 
 const full = {
   id: 'env-1',
@@ -149,5 +154,33 @@ describe('environmentSeed', () => {
     const channelOverrides = { C1: 'docker-pi' } as const
     const seed = environmentSeed({ provider: 'managed-agents', channelOverrides }, 'claude-x')
     for (const e of seed.environments) expect(environmentItemSchema.parse(e)).toStrictEqual(e)
+  })
+})
+
+describe('auto-stop minutes (#165)', () => {
+  const pi = {
+    ...{ id: 'e1', name: 'Web', agent: 'pi', provider: 'anthropic', model: 'm' },
+  }
+  it.each([0, 1, 30, 240])('takes %d on pi', autoStopMinutes => {
+    expect(environmentItemSchema.parse({ ...pi, autoStopMinutes })).toMatchObject({
+      autoStopMinutes,
+    })
+  })
+
+  it.each([
+    [{ ...pi, autoStopMinutes: -1 }],
+    [{ ...pi, autoStopMinutes: 241 }],
+    [{ ...pi, autoStopMinutes: 1.5 }],
+    [{ ...pi, autoStopMinutes: '30' }],
+    [{ ...pi, agent: 'managed-agents', autoStopMinutes: 30 }],
+  ])('refuses %j, naming the field', item => {
+    const { error } = environmentItemSchema.safeParse(item)
+    expect(error?.issues.map(i => i.path)).toEqual([['autoStopMinutes']])
+  })
+
+  it('is 30 for an environment saved before it existed, and 0 without an environment', () => {
+    expect(autoStopMinutesOf(environmentItemSchema.parse(pi))).toBe(30)
+    expect(autoStopMinutesOf({ autoStopMinutes: 0 })).toBe(0)
+    expect(autoStopMinutesOf(undefined)).toBe(0)
   })
 })

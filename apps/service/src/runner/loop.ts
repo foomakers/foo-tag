@@ -1,7 +1,7 @@
 import { jobKey } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { IdleStop } from './idle.js'
-import type { RunQueue } from './queue.js'
+import type { Received, RunQueue } from './queue.js'
 import type { RunRequest } from './request.js'
 import { pollStops, STOP_POLL_MS, type StopStore, type StopTarget } from './stop.js'
 
@@ -17,6 +17,8 @@ export interface LoopDeps {
   stops: StopStore
   stopRun: (target: StopTarget) => Promise<void>
   idle: IdleStop
+  /** The sandboxes waiting for their thread's next run. */
+  kept?: { count: () => number; stop: () => Promise<void> }
   signal?: AbortSignal
   logger?: Logger
   maxConcurrent?: number
@@ -41,7 +43,7 @@ function track(
   deps: LoopDeps,
   running: Set<Promise<void>>,
   byThread: Map<string, Promise<void>>,
-  { request, receipt }: { request: RunRequest; receipt: string },
+  { request, receipt }: Received,
 ): void {
   const thread = requestKey(request)
   const previous = byThread.get(thread)
@@ -68,7 +70,8 @@ function track(
 /**
  * receive → claim → execute → delete. A request is deleted once it has run (or was already
  * claimed); a failure leaves it for redelivery. Every cycle also polls recorded stops and ticks
- * the idle timer, so the instance powers off only with no run active and nothing queued.
+ * the idle timer, so the instance powers off only with no run active, nothing queued and no
+ * sandbox kept.
  */
 export async function runLoop(deps: LoopDeps): Promise<void> {
   const o = {
@@ -97,10 +100,22 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
       await o.sleep(5_000)
       return []
     })
-    for (const received of batch) track(deps, running, byThread, received)
-    deps.idle.tick(batch.length > 0)
+    await startBatch(deps, running, byThread, batch)
   }
   await Promise.allSettled(running)
+  await deps.kept?.stop()
+}
+
+async function startBatch(
+  deps: LoopDeps,
+  running: Set<Promise<void>>,
+  byThread: Map<string, Promise<void>>,
+  batch: Received[],
+): Promise<void> {
+  // A stop sent before a request must not reach that request's run.
+  if (batch.length > 0) await safePollStops(deps)
+  for (const received of batch) track(deps, running, byThread, received)
+  deps.idle.tick(batch.length > 0 || !!deps.kept?.count())
 }
 
 function definedOnly(deps: LoopDeps) {

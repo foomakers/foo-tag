@@ -39,6 +39,7 @@ import {
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
+  presentSessionOpenFailed,
   presentTrackerSaved,
   type ApplyTuneDeps,
   type Question,
@@ -54,14 +55,24 @@ import {
   type GitHubTokenSource,
   writeConnectorsFromEnv,
 } from '@learnn/connectors'
-import { checkoutSkills, nodeGitRunner, type SandboxProvider } from '@learnn/execution'
+import {
+  checkoutSkills,
+  NodeDockerRuntime,
+  nodeGitRunner,
+  type SandboxProvider,
+} from '@learnn/execution'
 import {
   createBudget,
+  endCrashedSandboxes,
   handleMention,
   handleMessageChange,
+  jobKey,
+  stopIdleSandbox,
+  type ThreadSandboxes,
   handlePassiveReply,
   mayHaveSandbox,
   runConversation,
+  threadContext,
   type ConversationRun,
   resolveModel,
   routeFollowingMessage,
@@ -321,7 +332,10 @@ type ThreadRepositories = Pick<RepositoryDeps, 'ofChannel' | 'threads'>
 
 /** The mention pipeline's dependencies that outlive one message. */
 type MentionBase = Awaited<ReturnType<typeof mentionBase>> &
-  Pick<MentionPipelineDeps, 'repositoryAccess'> & { repositories: ThreadRepositories }
+  Pick<MentionPipelineDeps, 'repositoryAccess'> & {
+    repositories: ThreadRepositories
+    sandboxes: ThreadSandboxes
+  }
 
 type Stores = { ports: StoragePorts; trackers: ReturnType<typeof trackerRouting> }
 
@@ -378,13 +392,15 @@ type ClickControl = Pick<
 > & {
   /** Starts a held request without waiting for its run: the click is not acknowledged yet. */
   rerun: (request: ChannelMessage) => void | Promise<void>
+  /** Serverless: the process freezes once the click returns, so its close must be over by then. */
+  awaitClose: boolean
 }
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
   { ports, trackers }: Stores,
   mentionDeps: MentionBase,
-  { pending, jobs, commandAllowlist, provider, rerun }: ClickControl,
+  { pending, jobs, commandAllowlist, provider, rerun, awaitClose }: ClickControl,
   publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
   const { allowlist, logger } = mentionDeps
@@ -395,6 +411,10 @@ function questionBroker(
     jobs,
     commandAllowlist,
     publish,
+    endSandbox: async q => {
+      const stop = (sandboxId: string) => provider.stop(sandboxId, q.channelId)
+      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
+    },
     onError: err => logger.error({ err }, 'close click failed'),
   })
   const link = linkClick({
@@ -415,8 +435,10 @@ function questionBroker(
     permit: close.permit,
     handBack: async q => {
       if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
-      else if (q.action === CLOSE_ACTION) void close.handBack(q)
-      else if (isRepositoryQuestion(q)) await confirmRepository(q)
+      else if (q.action === CLOSE_ACTION) {
+        const closed = close.handBack(q)
+        if (awaitClose) await closed
+      } else if (isRepositoryQuestion(q)) await confirmRepository(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -808,13 +830,19 @@ async function openConnectors({ state, queue }: StoragePorts['connectors']): Pro
   return { state, queue }
 }
 
+const removeContainer = (id: string) => new NodeDockerRuntime().remove(id)
+
 /** The channel gate reads the stored bindings; recovery of external writes runs before the skill commands start. */
 async function bootCommands(
   commands: Parameters<typeof startCommands>[0] & { githubTokens: GitHubSource },
   runtime: Parameters<typeof startCommands>[1],
+  { handoff, continuation }: Pick<ComposeOptions, 'handoff' | 'continuation'>,
 ) {
-  const { config, githubTokens } = commands
-  await seedBindings(commands.ports.config, config.channels)
+  const { config, githubTokens, ports } = commands
+  await seedBindings(ports.config, config.channels)
+  // Serverless runs no container here, and with a runner only the runner owns them.
+  if (!handoff && !continuation)
+    await endCrashedSandboxes(ports.execution.threadSandboxes, removeContainer)
   const connectors = async () =>
     writeConnectorsFromEnv(process.env, fetch, await appTokensFor(config, githubTokens))
   let connectorFor = await connectors()
@@ -873,12 +901,18 @@ function* seeds(
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
 
+const threadSandboxes = (
+  { execution }: StoragePorts,
+  { sandboxBusy: busy }: Pick<ComposeOptions, 'sandboxBusy'>,
+): ThreadSandboxes => ({ store: execution.threadSandboxes, ...(busy && { busy }) })
+
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
   config: AppConfig,
   logger: Logger,
   chat: Chat,
-  o: CheckoutOptions & Pick<ComposeOptions, 'storage' | 'connectorKey' | 'seedEnvironments'>,
+  o: CheckoutOptions &
+    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'seedEnvironments' | 'sandboxBusy'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
@@ -896,8 +930,8 @@ async function pipelineParts(
     connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
-  const sandboxes = { ...o, connectors: connectorTools.sandbox }
-  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, sandboxes)
+  const options = { ...o, connectors: connectorTools.sandbox }
+  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, options)
   const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
   const strictApi = strictBacklog(config, o.githubTokens)
   const apiFor = trackerApis(config, o.githubTokens)
@@ -905,7 +939,8 @@ async function pipelineParts(
   const pilot = await pilotState(ports, config, logger)
   const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const repositories = repositoryDeps(config, ports, o.githubTokens)
-  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools }
+  const sandboxes = threadSandboxes(ports, o)
+  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools, sandboxes }
   return {
     coordinator,
     connectors,
@@ -967,6 +1002,8 @@ export interface ComposeOptions extends SandboxOptions {
    * the serverless bundle never imports the SQLite adapter.
    */
   storage: () => Selected | Promise<Selected>
+  /** Whether a run of the thread goes on in another invocation (serverless). */
+  sandboxBusy?: ThreadSandboxes['busy']
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
   /** Default true. The runner passes false: its `SANDBOX_PROVIDER` is not the stack's (ADR-019). */
@@ -1034,11 +1071,21 @@ const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelM
 
 /** Runs a conversation another process planned (the runner), to its end. */
 const converseWith =
-  ({ wiring, stores: { ports }, mentionDeps: { logger } }: Parts, chat: Chat) =>
-  (run: ConversationRun) => {
+  ({ wiring, stores: { ports }, mentionDeps }: Parts, chat: Chat) =>
+  async (run: ConversationRun) => {
+    const { logger, sandboxes } = mentionDeps
     const threads = ports.collaboration.threadSettings
+    // Earlier queued turns may have finished since the worker handed this request over.
+    let context: string | undefined
+    try {
+      context = await threadContext(mentionDeps, run)
+    } catch {
+      const { channelId, threadTs } = run.thread
+      const text = presentSessionOpenFailed('the sandbox is unavailable')
+      return chat.publisher.publishInThread({ channelId, threadTs, text })
+    }
     const sandbox = wiring.sandbox({ progress: chat.progress })
-    return runConversation({ sandbox, threads, logger }, run)
+    return runConversation({ sandbox, threads, sandboxes, logger }, { ...run, context })
   }
 
 const threadControls = (parts: Parts, chat: Chat) => ({
@@ -1046,6 +1093,7 @@ const threadControls = (parts: Parts, chat: Chat) => ({
   canStop: canStopThread(parts),
   converse: converseWith(parts, chat),
   providerOf: parts.jobControl.providerOf,
+  sandboxes: parts.mentionDeps.sandboxes,
 })
 
 /**
@@ -1081,7 +1129,8 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       acknowledge,
     )
   }
-  const clicks = { ...jobControl, rerun: o.rerun ?? runHere(() => dispatch, logger) }
+  const rerun = o.rerun ?? runHere(() => dispatch, logger)
+  const clicks = { ...jobControl, rerun, awaitClose: o.continuation !== undefined }
   const hooks = slackHooks(stores, mentionDeps, clicks, () => chat.publisher)
   const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
   const { ports } = stores
@@ -1090,7 +1139,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, githubTokens, ...pilot }
-  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor)))
+  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor), o))
   refs.publisher = chat.publisher
   await connectorTools.enableAll()
   if (o.recovery !== false) recover(parts)

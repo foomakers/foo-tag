@@ -3,7 +3,7 @@ title: Sandbox Managed Agents
 description: Run each job in an Anthropic-managed cloud session, with no sandbox infrastructure on your side.
 ---
 
-A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **Managed Agents**. Each job is a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
+A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **Managed Agents**. Each sandbox uses a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
 
 ## Requirements
 
@@ -53,6 +53,22 @@ From then on the thread keeps repository, environment, model and effort. `model`
 ![Tune of a thread with a Managed Agents sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo, Ambiente, Modello claude-example and Effort high disabled; only the Connectors can be changed](/images/console/tune-managed.png)
 
 Try it: ask for a code change, send `tune` and look at the locked panel. Then send `effort low`: the reply names the fixed values and nothing changes. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
+
+## Between requests
+
+An idle session waits at Anthropic, and there is nothing to set: its environment shows **Auto-stop** as `automatico`. The thread's next request that needs code continues the same session, with its files and history. The progress message starts with `Session resumed, with its files and history.`
+
+![Form of the environment Managed Agents on the console page “Ambienti”: the field “Auto-stop” is disabled and says “automatico”](/images/console/environment-managed.png)
+
+A new session starts instead when:
+
+- Anthropic refuses the old one, for example because it was archived or deleted;
+- 30 days passed since it started. Anthropic [keeps its files](https://platform.claude.com/docs/en/managed-agents/events-and-streaming) no longer, whatever its activity;
+- someone sent `stop`, `close` or `redo`, or the last run failed.
+
+It opens at the repository's current commit and is told the thread's earlier requests and results. The progress message starts with `New sandbox at commit …`: earlier unsaved changes are not in it.
+
+If the request cannot reach Anthropic, the thread says that the sandbox is unavailable. Send it again: the session is still there. `run <skill>` always opens a session of its own.
 
 ## Company tools
 

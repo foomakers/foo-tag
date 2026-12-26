@@ -18,6 +18,7 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
+  endSandbox,
   readQueuedJobs,
   restoreRefusals,
   SandboxSkillExecutor,
@@ -49,6 +50,13 @@ export interface SkillRuntime {
 }
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
+
+const recordStopped =
+  ({ execution }: StoragePorts, logger: Logger) =>
+  (conversation: string, sandboxId: string) =>
+    void endSandbox(execution.threadSandboxes, conversation, sandboxId).catch((err: unknown) =>
+      logger.error({ event: 'sandbox.stop.unrecorded', sandboxId, err }, 'stop not recorded'),
+    )
 
 const connectorProxy = (connectors: ConnectorsFor | undefined) =>
   createConnectorProxy({
@@ -105,9 +113,9 @@ export function dockerFactory(
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
-    // The model socket is the per-job lease above; this fills the credential role.
     connectorProxy: connectorProxy(connectors),
     settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
+    onStopped: recordStopped(ports, logger),
   })
 }
 

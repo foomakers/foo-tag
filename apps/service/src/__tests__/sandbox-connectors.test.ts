@@ -279,6 +279,9 @@ describe('a granted call, then a revocation during the run', () => {
 
     expect(await s.audit.list()).toMatchObject(traced(s))
     expect(s.server.calls).toEqual(['get_account'])
+    // Auto-stop keeps the mount, never the capability. Stopping removes the socket too.
+    expect(await ask(lease, call)).toEqual({ status: 403 })
+    await s.stop(jobId)
     await expect(ask(lease, call)).rejects.toThrow()
     const inside = JSON.stringify([runtime.created, runtime.commands.get(jobId)])
     expect(inside + (await s.outside())).not.toContain(KEY)
@@ -319,6 +322,7 @@ describe('a write left uncertain', () => {
     if (end === 'settles') pi.settle()
     else await s.stop(jobId)
     await running
+    if (end === 'settles') await s.stop(jobId)
     expect(plainText(s.said())).toContain(notice)
   })
 })
@@ -331,7 +335,9 @@ function ask({ socket, token }: Lease, message: object): Promise<unknown> {
       let body = ''
       res
         .on('data', chunk => (body += chunk))
-        .on('end', () => resolve(JSON.parse(body || '{}').result))
+        .on('end', () =>
+          resolve(res.statusCode === 200 ? JSON.parse(body).result : { status: res.statusCode }),
+        )
     })
     req.on('error', reject).end(JSON.stringify({ jsonrpc: '2.0', id: 1, ...message }))
   })

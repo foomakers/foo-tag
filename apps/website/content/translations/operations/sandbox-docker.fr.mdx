@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Docker'
-description: Exécutez pi ou Claude Code dans un conteneur Docker isolé pour chaque tâche.
-sourceRevision: 7d5efa0a2da1
+description: Exécutez pi ou Claude Code dans un conteneur Docker isolé.
+sourceRevision: d15e88cd5186
 ---
 
-L’[environnement](/docs/operations/configuration#environnements) du fil détermine le choix entre **pi** et **Claude Code**. Chaque tâche reçoit son propre conteneur et un clone du dépôt à un commit fixe. Le service tourne sur l’hôte dans un processus Node. Les étapes ci-dessous préparent l’agent par défaut, `pi --mode rpc`.
+L’[environnement](/docs/operations/configuration#environnements) du fil détermine le choix entre **pi** et **Claude Code**. Chaque sandbox démarre avec un clone du dépôt à un commit fixe. Le service tourne sur l’hôte dans un processus Node. Les étapes ci-dessous préparent l’agent par défaut, `pi --mode rpc`.
 
 ## Prérequis
 
@@ -41,7 +41,7 @@ PI_IMAGE=learnn-pi:1.4.0
 pnpm --filter @learnn/service start
 ```
 
-Le service est le proxy de modèle : chaque job reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, n’accepte que le fournisseur, le modèle et l’effort du run, applique les [budgets](/docs/operations/budgets), puis appelle ce fournisseur. Il n’en essaie jamais un autre. Il ouvre aussi un second socket privé par job, `/run/credential-proxy.sock`, pour les [outils de l’entreprise](#outils-de-lentreprise). Il n’y a aucun socket à créer.
+Le service est le proxy de modèle : chaque conteneur reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, n’accepte que le fournisseur, le modèle et l’effort du run, applique les [budgets](/docs/operations/budgets), puis appelle ce fournisseur. Il n’en essaie jamais un autre. Il ouvre aussi un second socket privé par conteneur, `/run/credential-proxy.sock`, pour les [outils de l’entreprise](#outils-de-lentreprise). Il n’y a aucun socket à créer.
 
 ## Agents de programmation
 
@@ -94,12 +94,30 @@ Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effo
 
 Essayez : demandez une modification de code, envoyez `tune`, choisissez un autre effort et appuyez sur **Salva**. La demande suivante l’utilise. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
 
+## Entre deux demandes
+
+Claude Code s’arrête à la fin de chaque exécution. Seul **pi** peut réutiliser un conteneur.
+
+Après une exécution, le conteneur et ses fichiers attendent la prochaine demande du fil qui a besoin de code. Ils attendent les minutes d’**auto-stop** de son environnement : de 0 à 240, 30 par défaut. Un admin de l’organisation les règle sur la page **Ambienti** de la console, et un changement vaut pour les sandbox créés ensuite. Avec 0, ou sans environnement, le conteneur se termine avec son exécution.
+
+![Page « Ambienti » de la console : Managed Agents indique « Spegnimento automatico », pi « Spegnimento dopo 30 minuti », Web app « Spegnimento dopo 60 minuti » ; dans le formulaire de Web app, le champ « Auto-stop (minuti) » contient 60](/images/console/environments.png)
+
+| Prochaine demande | Ce qui se passe |
+| --- | --- |
+| Pendant ces minutes | Le même conteneur, modifications non enregistrées comprises. pi redémarre et reçoit les demandes et les résultats précédents du fil |
+| Plus tard, ou après `stop`, `close`, `redo` ou un plantage | Un nouveau conteneur au commit actuel du dépôt, avec les mêmes informations. Le message de progression commence par `New sandbox at commit …`. Les modifications précédentes non enregistrées n’y sont pas |
+
+- Pendant l’attente, le conteneur n’exécute aucun agent. Les deux sockets refusent les requêtes. Chaque exécution reçoit de nouveaux identifiants et les skills à jour des plugins.
+- Il existe au plus 4 conteneurs, y compris ceux en attente. À la limite, un nouveau démarrage arrête celui qui est inactif depuis le plus longtemps.
+- `run <skill>` reçoit toujours son propre conteneur, qui se termine avec l’exécution.
+- Le runner EC2 de la pile serverless a son propre minuteur. Il s’éteint `idleStopMinutes` (5 par défaut) après l’arrêt de son dernier conteneur : avec les valeurs par défaut, environ 35 minutes après la dernière exécution.
+
 ## Outils de l’entreprise
 
 pi peut appeler les [Connectors](/docs/operations/configuration#connectors) du canal du fil, avec les règles du chat : mêmes outils, mêmes écritures activées, même audit. Il n’y a rien à configurer sur l’hôte.
 
 1. Un admin accorde un outil au canal, ici `get_account` du Connector `crm` au canal C1.
-2. Au démarrage du sandbox, pi enregistre les outils accordés. Il les appelle par un socket que le service a ouvert pour ce job uniquement.
+2. À chaque exécution, pi enregistre les outils accordés et utilise le socket du conteneur avec un jeton valable pour cette seule exécution.
 3. À chaque appel, le service revérifie l’autorisation, ajoute la clé et renvoie le résultat. La clé n’entre jamais dans le conteneur.
 
 ![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
@@ -111,7 +129,7 @@ Si l’admin retire C1 de `crm` pendant le run, l’appel suivant est refusé et
 | `crm__get_account` avec `{"id":"acme"}` | `Acme, active` | `ok` |
 | le même, après la modification | erreur : `tool crm__get_account is not available` | `rejected-grant`, clé non lue |
 
-Ces résultats proviennent d’une relecture automatique avec un Connector synthétique, pas d’un outil réel. Un outil ajouté pendant le run est proposé au prochain démarrage d’un sandbox. Pour arrêter tous les outils de l’entreprise, retirez le canal de ses Connectors. Les fichiers d’un dépôt peuvent contenir des instructions hostiles et les écritures activées s’exécutent sans confirmation : voir [Sécurité](/docs/concepts/security#proxy-didentifiants).
+Ces résultats proviennent d’une relecture automatique avec un Connector synthétique, pas d’un outil réel. Un outil ajouté pendant le run est proposé à la prochaine exécution. Pour arrêter tous les outils de l’entreprise, retirez le canal de ses Connectors. Les fichiers d’un dépôt peuvent contenir des instructions hostiles et les écritures activées s’exécutent sans confirmation : voir [Sécurité](/docs/concepts/security#proxy-didentifiants).
 
 ## Ce que reçoit le conteneur
 
@@ -137,7 +155,7 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 | --- | --- |
 | Le service échoue au démarrage en nommant `PI_IMAGE` | Vide, avec des espaces ou commençant par `-`. Utilisez une référence d’image simple. |
 | pi n’a aucun outil de l’entreprise | Le canal n’a aucun Connector, ou la sélection du fil l’exclut : vérifiez les canaux du Connector et `tune`. Les outils sont lus au démarrage du sandbox. |
-| Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket est celui d’un run terminé, ou sa capability de 24 heures a expiré : lancez un nouveau run. Un plantage du service peut laisser le dossier : supprimez-le quand aucun run n’est actif. |
+| Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket refuse les appels quand le sandbox est inactif ou quand le jeton de 24 heures expire. Lancez une nouvelle exécution pour obtenir un nouveau jeton. Après un plantage, ne supprimez les dossiers résiduels qu’une fois tous les conteneurs arrêtés, y compris ceux qui étaient inactifs. |
 | Job refusé avec un message de ressources | Le disque ou la mémoire libre est sous `ADMISSION_MIN_DISK_BYTES` ou `ADMISSION_MIN_MEMORY_BYTES`, ou 4 runs sont actifs (il est mis en file). |
 | `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, sockets). Revérifiez `PI_IMAGE`. Si elle est valide, considérez-le comme un bug et signalez-le. |
 | `checkpoint_failed` | `S3_*` manquantes ou le bucket n’existe pas. Voir la [configuration](/docs/operations/configuration). |

@@ -2,6 +2,7 @@ import { sandboxProviderOf, type Logger, type SandboxProviderName } from '@learn
 import {
   PromptDeliveryUnknownError,
   ProviderConstructionError,
+  type Restored,
   type SandboxProvider,
   type SandboxResult,
   type StartJobRequest,
@@ -21,6 +22,7 @@ import type { BudgetBlock } from './budget/index.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { JobStore } from './pipeline.js'
+import type { OpenSandbox } from './thread-sandbox.js'
 import { jobKey, type JobConversation } from './job-key.js'
 import {
   canStartRun,
@@ -54,6 +56,10 @@ export interface SandboxConversationDeps {
   readonly pending?: PendingInputs
   /** Issues the started run's capability so a later `stop` can revoke it. */
   readonly execution?: RunIssuer
+  /** Chooses the sandbox of the run; absent ⇒ a new one that ends with it. */
+  readonly open?: OpenSandbox
+  /** The line on its sandbox that the progress message of the run keeps on top. */
+  readonly notice?: () => string | undefined
   readonly requestedMs?: number
   readonly timings?: SessionTimings
   readonly activity?: PilotActivity
@@ -70,6 +76,10 @@ export interface SandboxConversation {
   send(text: string): Promise<SendOutcome>
   /** Resolves when the session is terminal and the thread message is final (AC-4). */
   readonly done: Promise<void>
+  /** The same, with the run's result. */
+  readonly ended: Promise<SandboxResult>
+  /** Where the run works, for a thread whose sandbox is kept. */
+  readonly restored?: Restored | undefined
 }
 
 /** Outcome of opening a conversation: a live handle, or a notice already posted. */
@@ -112,8 +122,10 @@ async function streamToProgress(
   jobId: string,
   progress: CoalescedProgress,
   target: JobConversation,
-): Promise<void> {
+): Promise<SandboxResult> {
   let output = ''
+  const notice = deps.notice?.()
+  if (notice) await progress.leadWith(notice)
   const metrics = { startedMs: requestStart(deps), timings: deps.timings, activity: deps.activity }
   const ctx = { ...deps, ...target, metrics }
   const result = await watchSandboxRun(deps.provider, ctx, jobId, async text => {
@@ -131,6 +143,7 @@ async function streamToProgress(
     const { channelId, threadTs } = target
     await deps.publishCompleted(result, { channelId, threadTs }, progress)
   }
+  return result
 }
 
 function requestStart(deps: SandboxConversationDeps): number {
@@ -180,7 +193,7 @@ async function startStream(opening: Opening, feedback?: Promise<unknown>) {
     if (shown.status === 'rejected') throw new FeedbackFailed(shown.reason)
     throw run.value.error
   }
-  const { jobId } = run.value
+  const { jobId, restored } = run.value
   if (shown.status === 'rejected') {
     await stopAfterProgressFailure(deps, target, jobId)
     throw new FeedbackFailed(shown.reason)
@@ -190,10 +203,10 @@ async function startStream(opening: Opening, feedback?: Promise<unknown>) {
     await stopAfterProgressFailure(deps, target, jobId, anchor)
     throw error
   }
-  const done = streamToProgress(deps, jobId, progress, target)
+  const ended = streamToProgress(deps, jobId, progress, target)
     .catch(stopAfterFailure)
     .finally(() => stateUncertain(opening, jobId))
-  return { jobId, done, failed: run.value.status === 'failed' }
+  return { jobId, ended, restored, failed: run.value.status === 'failed' }
 }
 
 /** A handle follows the current run. Each stream still finishes against its own provider id. */
@@ -214,7 +227,13 @@ function liveConversation(
       return live.jobId
     },
     get done() {
-      return live.done
+      return live.ended.then(() => undefined)
+    },
+    get ended() {
+      return live.ended
+    },
+    get restored() {
+      return live.restored
     },
     async send(text) {
       const unavailable = { ok: false, notice: presentSessionNotReady() } as const

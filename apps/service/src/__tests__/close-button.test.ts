@@ -38,6 +38,7 @@ describe('close confirmation button', () => {
   let slack: FakeQuestionPublisher
   let broker: QuestionBroker
   let result: SandboxProvider['result']
+  let ended: string[]
 
   beforeEach(() => {
     db = openDb(':memory:')
@@ -49,6 +50,7 @@ describe('close confirmation button', () => {
     said = []
     logged = []
     handled = []
+    ended = []
     slack = new FakeQuestionPublisher()
     const close = closeClick({
       jobs: { get: t => jobs.get(t) ?? null, set: (t, j) => void jobs.set(t, j) },
@@ -60,6 +62,7 @@ describe('close confirmation button', () => {
       ),
       onError: e => void logged.push(e),
       publish: async (_q: Question, text) => void said.push(text),
+      endSandbox: async q => ended.push(jobKey(q)) > 0,
     })
     broker = new QuestionBroker({
       questions: new SqliteQuestions(db, () => now),
@@ -178,5 +181,14 @@ describe('close confirmation button', () => {
     await click('U_REQ', id, 'Cancel')
     expect(jobs.get(key)?.status).toBe('done')
     expect(said.at(-1)).toMatch(/cancelled/)
+  })
+
+  it.each([
+    ['ends the idle sandbox of a closed job', true],
+    ['keeps it when the job stays open', false],
+  ])('%s (#165)', async (_, saved) => {
+    if (!saved) result = unused
+    await click('U_REQ', await issue(), 'Close job')
+    expect(ended).toEqual(saved ? [key] : [])
   })
 })

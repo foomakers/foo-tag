@@ -1,14 +1,14 @@
 ---
 title: 'Sicherheitsmodell'
 description: 'Kein Netzwerk und keine Secrets in der Sandbox, Schreibzugriffe werden protokolliert, bevor sie passieren.'
-sourceRevision: 7dce73bc1115
+sourceRevision: 8d2f5bbccb76
 ---
 
 Die Sandbox gilt als nicht vertrauenswürdig: Inhalte von Tools können feindliche Anweisungen enthalten, daher verlässt sich das Design nie darauf, dass sich der Agent gut verhält.
 
 ## Fail-closed-Sandbox
 
-- Ein Container (oder eine verwaltete Sitzung) pro Job; nur der Dienst spricht mit dem Docker-Daemon.
+- Jede Sandbox für eine Unterhaltung gehört zu genau einem Thread. Nur der Dienst kommuniziert mit dem Docker-Daemon.
 - **Kein Netzwerk**: Der Container hat nur Loopback. Direktes TCP schlägt fehl.
 - **Keine Secrets**: API-Schlüssel existieren nur im Dienstprozess. Nichts wird aus der Umgebung des Hosts eingebunden.
 - Ist der Daemon nicht verfügbar oder schlagen die Isolationsprüfungen beim Start fehl, startet kein Job.

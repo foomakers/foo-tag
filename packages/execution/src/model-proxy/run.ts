@@ -6,7 +6,7 @@ import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
 import { openRoute, type Routes } from './routes.js'
 import { modelGate, type BudgetContract } from './gate.js'
-import { openSocketLease } from './server.js'
+import { socketChannels, type ProxySocket } from './server.js'
 import { createUsageSettlements } from './settlements.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
@@ -67,13 +67,17 @@ export function createModelProxy({
   }
   const { countTokens, inputBound } = forward
   const byDefault = gateFor({ model, provider, forward, countTokens, inputBound })
+  const channelFor = socketChannels(socketRoot, 'model-', modelSocketPath)
   return {
-    /** `requested` is the environment's route; without one the run uses the configured model. */
-    async open(requested?: ModelRoute) {
-      if (!requested) return openModelLease(socketRoot, { model, pi: piModel() }, byDefault)
+    /**
+     * `requested` is the environment's route; without one the run uses the configured model.
+     * `socket` is the one of an earlier lease closed with `keepSocket`: a container's mounts are fixed.
+     */
+    async open(requested?: ModelRoute, socket?: ModelSocket) {
+      if (!requested) return leaseOn(await channelFor(socket), { model, pi: piModel() }, byDefault)
       const { route, inputLimit, api, upstream } = await openRoute(requested, routes, transport)
-      return openModelLease(
-        socketRoot,
+      return leaseOn(
+        await channelFor(socket),
         { model: route.model, pi: piModel(route, inputLimit) },
         gateFor({ ...route, api, upstream }),
       )
@@ -81,29 +85,31 @@ export function createModelProxy({
   }
 }
 
-async function openModelLease(
-  socketRoot: string,
+type Gate = ReturnType<typeof modelGate>
+export type ModelSocket = ProxySocket
+type ModelChannel = Awaited<ReturnType<ReturnType<typeof socketChannels>>>
+
+/** The right of one run to use the socket. */
+function leaseOn(
+  { socket, serve, close }: ModelChannel,
   target: { model: string; pi: PiModel },
-  activate: (job: string, run: RunGeneration, token: string) => ReturnType<typeof modelGate>,
+  gateOf: (job: string, run: RunGeneration, token: string) => Gate,
 ) {
   const token = randomBytes(32).toString('hex')
-  let gate: ReturnType<typeof modelGate> | undefined
-  let closed = false
-  const socket = await openSocketLease(socketRoot, 'model-', (req, signal) =>
-    gate ? gate(req, signal) : Promise.resolve(new Response(null, { status: 403 })),
-  )
+  let used = false
   return {
     ...target,
     token,
-    socket: { hostPath: socket.hostPath, containerPath: modelSocketPath },
-    close() {
-      closed = true
-      gate = undefined
-      return socket.close()
+    socket,
+    /** Ends the capability, and the socket too unless the container stays for another run. */
+    close: async (keepSocket = false) => {
+      used = true
+      await close(keepSocket)
     },
     activate(job: string, run: RunGeneration = { id: randomUUID(), generation: 1 }) {
-      if (closed || gate) throw new Error('model proxy lease already activated or closed')
-      gate = activate(job, run, token)
+      if (used) throw new Error('model proxy lease already activated or closed')
+      used = true
+      serve(gateOf(job, run, token))
     },
   }
 }

@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: 4b77919edd67
+sourceRevision: a48c9d071f45
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -323,10 +323,11 @@ Das geschieht nur einmal. Ein zweiter Start oder andere Werte in diesen Variable
 
 Ein Org-Admin öffnet **Ambienti**, wählt **Nuovo ambiente**, füllt das Formular aus und klickt auf **Salva**. Schreibe eine Variable pro Zeile, zum Beispiel `NODE_ENV=test`. Alle anderen angemeldeten Personen können Umgebungen lesen, aber nicht ändern. Löschen ist nicht möglich. Eine Änderung gilt für später gestartete Sandboxes.
 
-![Konsolenseite „Ambienti“: drei Umgebungen, pi ist der Org-Standard, und das Formular von „Web app“ mit Agent, Anbieter, Modell, Effort, Setup-Skript und zwei Variablen](/images/console/environments.png)
+![Konsolenseite „Ambienti“: drei Umgebungen, pi ist der Org-Standard, und das Formular von „Web app“ mit Agent, Anbieter, Modell, Effort, Setup-Skript, zwei Variablen und einem Auto-Stop von 60 Minuten](/images/console/environments.png)
 
 - **Managed Agents nutzt nur Anthropic-Modelle.** pi akzeptiert jeden eingeschalteten Anbieter. Das Formular bietet nur Passendes an, und der Server lehnt alles andere mit den erlaubten Werten ab. [Claude Code](/docs/operations/sandbox-docker) erscheint nach der Aktivierung und benötigt den Anthropic-API-Schlüssel der Organisation.
 - **Keine Geheimnisse.** Eine Variable wird wegen ihres Namens abgelehnt, wenn ein Teil davon `SECRET`, `TOKEN`, `PASSWORD`, `KEY` oder `CREDENTIAL` ist: also `API_TOKEN=x` und auch `PUBLIC_KEY=x`. Wegen ihres Werts wird sie abgelehnt, wenn er wie ein Schlüssel aussieht. Auch das Setup-Skript wird geprüft. Die Meldung nennt die Variable, und nichts wird gespeichert.
+- **Auto-Stop**, nur pi: wie viele Minuten eine untätige Sandbox auf die nächste Anfrage ihres Threads wartet, 0 bis 240, standardmäßig 30. [Details](/docs/operations/sandbox-docker)
 - Grenzen: eindeutiger Name, Skript bis 10.000 Zeichen, 50 Variablen.
 
 ![Dasselbe Formular nach dem Speichern von API_TOKEN=x: Das Variablenfeld ist markiert, und die Meldung sagt, dass der Name API_TOKEN nach einem Geheimnis aussieht](/images/console/environment-refused.png)

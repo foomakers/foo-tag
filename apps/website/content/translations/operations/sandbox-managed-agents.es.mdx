@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Ejecuta cada job en una sesión en la nube gestionada por Anthropic, sin infraestructura de sandbox por tu parte.'
-sourceRevision: 2f8a59aab22a
+sourceRevision: 350bb4af1013
 ---
 
-Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **Managed Agents**. Cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
+Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **Managed Agents**. Cada sandbox usa una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
 
 ## Requisitos
 
@@ -51,6 +51,22 @@ Desde ese momento el hilo conserva repositorio, entorno, modelo y effort. `model
 ![Tune de un hilo con un sandbox Managed Agents: el panel “Sandbox creata”, con la etiqueta “Bloccato” (bloqueado), muestra Repo, Ambiente, Modello claude-example y Effort high desactivados; solo se pueden cambiar los Connectors](/images/console/tune-managed.png)
 
 Pruébalo: pide un cambio de código, envía `tune` y mira el panel bloqueado. Después envía `effort low`: la respuesta indica los valores fijos y no cambia nada. Si el arranque falla, el hilo dice que el sandbox no está disponible y no se bloquea nada.
+
+## Entre peticiones
+
+Una sesión inactiva espera en Anthropic y no hay nada que configurar: su entorno muestra **Auto-stop** como `automatico`. La siguiente petición del hilo que necesite código continúa la misma sesión, con sus archivos y su historial. El mensaje de progreso empieza por `Session resumed, with its files and history.`
+
+![Formulario del entorno Managed Agents en la página “Ambienti” de la consola: el campo “Auto-stop” está desactivado y dice “automatico”](/images/console/environment-managed.png)
+
+En cambio, arranca una sesión nueva cuando:
+
+- Anthropic rechaza la anterior, por ejemplo porque se archivó o se eliminó;
+- han pasado 30 días desde su inicio. Anthropic no [conserva los archivos](https://platform.claude.com/docs/en/managed-agents/events-and-streaming) más tiempo, sea cual sea la actividad;
+- alguien envió `stop`, `close` o `redo`, o la última ejecución falló.
+
+Se abre en el commit actual del repositorio y recibe las peticiones y los resultados anteriores del hilo. El mensaje de progreso empieza por `New sandbox at commit …`: los cambios anteriores sin guardar no están.
+
+Si la petición no llega a Anthropic, el hilo dice que el sandbox no está disponible. Envíala de nuevo: la sesión sigue ahí. `run <skill>` abre siempre una sesión propia.
 
 ## Herramientas de empresa
 

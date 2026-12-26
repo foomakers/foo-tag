@@ -11,34 +11,55 @@ const variableSchema = z.strictObject({
   value: z.string().regex(/^[^\r\n\0]*$/),
 })
 
+/** How long an idle pi sandbox is kept, for an environment that does not say. */
+export const DEFAULT_AUTO_STOP_MINUTES = 30
+
 /**
  * What a sandbox starts from. Nothing here is secret: strict schema, and `checkEnvironmentSecrets`
  * (execution) runs before every save.
  */
-export const environmentItemSchema = z.strictObject({
-  id: z.string().min(1),
-  name: z.string().trim().min(1).max(80),
-  agent: z.enum(agentIds),
-  /** The AI provider. */
-  provider: z.enum(providerIds),
-  model: z.string().min(1),
-  /** Absent: the provider's own default. */
-  effort: z.enum(efforts).optional(),
-  setupScript: z.string().max(10_000).default(''),
-  variables: z
-    .array(variableSchema)
-    .max(50)
-    .superRefine((variables, ctx) => {
-      const seen = new Set<string>()
-      variables.forEach(({ name }, index) => {
-        if (seen.has(name))
-          ctx.addIssue({ code: 'custom', path: [index, 'name'], message: 'duplicate name' })
-        seen.add(name)
+export const environmentItemSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    name: z.string().trim().min(1).max(80),
+    agent: z.enum(agentIds),
+    /** The AI provider. */
+    provider: z.enum(providerIds),
+    model: z.string().min(1),
+    /** Absent: the provider's own default. */
+    effort: z.enum(efforts).optional(),
+    setupScript: z.string().max(10_000).default(''),
+    variables: z
+      .array(variableSchema)
+      .max(50)
+      .superRefine((variables, ctx) => {
+        const seen = new Set<string>()
+        variables.forEach(({ name }, index) => {
+          if (seen.has(name))
+            ctx.addIssue({ code: 'custom', path: [index, 'name'], message: 'duplicate name' })
+          seen.add(name)
+        })
       })
-    })
-    .default([]),
-})
+      .default([]),
+    /** pi only: how long its sandbox waits for the next run; 0 ends it with its run. */
+    autoStopMinutes: z.number().int().min(0).max(240).optional(),
+  })
+  .refine(e => e.agent === 'pi' || e.autoStopMinutes === undefined, {
+    message: 'only pi has an auto-stop time',
+    path: ['autoStopMinutes'],
+  })
 export type EnvironmentItem = z.infer<typeof environmentItemSchema>
+
+/** What a sandbox starts with, read once at its start. Nothing in it is secret (ADR-019). */
+export type SandboxSnapshot = Omit<EnvironmentItem, 'id' | 'name'> & { environmentId: string }
+
+/** Claude Code and runs without an environment end with the job. */
+export const autoStopMinutesOf = (
+  environment: (Pick<EnvironmentItem, 'autoStopMinutes'> & { agent?: AgentId }) | undefined,
+): number => {
+  if (!environment || environment.agent === 'claude-code') return 0
+  return environment.autoStopMinutes ?? DEFAULT_AUTO_STOP_MINUTES
+}
 
 /** Two environments with the same key have the same name. */
 export const environmentNameKey = (name: string): string => name.trim().toLowerCase()

@@ -145,3 +145,45 @@ it.each([
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('leases the same socket to the next run with a new token; between runs it admits nobody', async () => {
+  const db = new Database(':memory:')
+  const root = await mkdtemp(join(tmpdir(), 'm-'))
+  const proxy = createModelProxy({
+    ...{ audit: new ProxyAuditStore(db), socketRoot: root, ttlMs: 10_000 },
+    ...{ model: 'claude', provider: 'anthropic', apiKey: 'service-key' },
+    budget: { requiresInputBound: () => false, check: () => ({ allowed: true }), record: () => 0 },
+    transport: async (input, init) =>
+      new URL(new Request(input, init).url).pathname === '/v1/messages/count_tokens'
+        ? Response.json({ input_tokens: 1 })
+        : new Response('data'),
+  })
+  const first = await proxy.open()
+  const { socket } = first
+  const call = (token: string) => callSocket(socket.hostPath, token, 'claude')
+  try {
+    const { ino } = await stat(socket.hostPath)
+    first.activate('j', { id: 'r1', generation: 1 })
+    expect(await call(first.token)).toBe(200)
+    await first.close(true)
+    expect(await call(first.token)).toBe(403)
+    expect(() => first.activate('j')).toThrow()
+
+    const next = await proxy.open(undefined, socket)
+    expect(next.socket).toEqual(socket)
+    expect(next.token).not.toBe(first.token)
+    expect(await call(next.token)).toBe(403)
+    next.activate('j', { id: 'r2', generation: 1 })
+    expect(await call(next.token)).toBe(200)
+    expect(await call(first.token)).toBe(403)
+    // A container mounts the socket itself, not its path.
+    expect((await stat(socket.hostPath)).ino).toBe(ino)
+    await next.close()
+    await expect(call(next.token)).rejects.toThrow()
+    await expect(proxy.open(undefined, socket)).rejects.toThrow()
+  } finally {
+    await first.close()
+    db.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

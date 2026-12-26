@@ -77,6 +77,7 @@ const options = (name: string) =>
   [...(field(name) as unknown as HTMLSelectElement).options].map(o => o.text)
 const chosen = (name: string) =>
   (field(name) as unknown as HTMLSelectElement).selectedOptions[0]?.text
+const AUTO_STOP = 'Auto-stop (minuti)'
 const FIELDS = [
   'Nome',
   'Agent',
@@ -85,6 +86,7 @@ const FIELDS = [
   'Effort',
   'Script di setup',
   'Variabili (non segrete)',
+  AUTO_STOP,
 ]
 
 describe('environments page', () => {
@@ -122,6 +124,7 @@ describe('environments page', () => {
           agent: 'pi',
           provider: 'openai',
           model: 'gpt-a',
+          autoStopMinutes: 30,
           setupScript: 'npm ci',
           variables: [
             { name: 'NODE_ENV', value: 'prod' },
@@ -149,6 +152,7 @@ describe('environments page', () => {
           agent: 'pi',
           provider: 'anthropic',
           model: 'claude-a',
+          autoStopMinutes: 30,
           setupScript: '',
           variables: [],
         },
@@ -182,10 +186,13 @@ describe('environments page', () => {
     await edit('Web')
     expect(options('Agent')).toContain('Claude Code')
     type('Agent', 'claude-code')
+    expect(field('Auto-stop').value).toBe('a fine run')
+    expect(field('Auto-stop').disabled).toBe(true)
     expect(options('Provider')).toEqual(['Anthropic'])
     expect(options('Modello di default')).toEqual(['claude-b'])
     click('Salva')
     await screen.findByRole('status')
+    expect(sent[0]![1]).not.toHaveProperty('autoStopMinutes')
     expect(sent).toMatchObject([
       [
         '/api/environments',
@@ -246,6 +253,65 @@ describe('environments page', () => {
     for (const name of FIELDS) expect(field(name).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: 'Salva' })).toBeNull()
   })
+})
+
+describe('auto-stop (#165)', () => {
+  const body = (sent: [string, unknown][]) => sent[0]![1] as Record<string, unknown>
+
+  it('lists the time of each pi environment, and automatico for Managed Agents', async () => {
+    const kept = (id: string, autoStopMinutes?: number) => ({
+      ...{ ...web, id, name: id },
+      ...(autoStopMinutes !== undefined && { autoStopMinutes }),
+    })
+    open([listed([kept('old'), kept('hour', 60), kept('one', 1), kept('none', 0), managed])])
+    expect((await card('old')).textContent).toContain('Spegnimento dopo 30 minuti')
+    expect((await card('hour')).textContent).toContain('Spegnimento dopo 60 minuti')
+    expect((await card('one')).textContent).toContain('Spegnimento dopo 1 minuto')
+    expect((await card('none')).textContent).toContain('Spegnimento a fine run')
+    expect((await card('Managed')).textContent).toContain('Spegnimento automatico')
+  })
+
+  it('saves the minutes of a pi environment', async () => {
+    const { sent } = open([listed([{ ...web, autoStopMinutes: 60 }])])
+    await edit('Web')
+    expect(field(AUTO_STOP).value).toBe('60')
+    expect(field(AUTO_STOP).inputMode).toBe('numeric')
+    type(AUTO_STOP, ' 0 ')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(body(sent)['autoStopMinutes']).toBe(0)
+  })
+
+  it('is automatico for Managed Agents, with nothing to save', async () => {
+    const { sent } = open([listed([managed])])
+    await edit('Managed')
+    expect(field('Auto-stop').value).toBe('automatico')
+    expect(field('Auto-stop').disabled).toBe(true)
+    type('Agent', 'pi')
+    expect(field(AUTO_STOP).value).toBe('30')
+    type('Agent', 'managed-agents')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(body(sent)).not.toHaveProperty('autoStopMinutes')
+  })
+
+  it.each(['', 'x', '-1', '241', '1.5'])(
+    'leaves %j to the server, which refuses it',
+    async text => {
+      const refused: Answer = {
+        ...{ status: 422, body: { error: 'invalid_field', field: 'autoStopMinutes' } },
+      }
+      const { sent } = open([listed([web])], refused)
+      await edit('Web')
+      type(AUTO_STOP, text)
+      click('Salva')
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Auto-stop.*da 0 a 240/)
+      expect(field(AUTO_STOP).getAttribute('aria-invalid')).toBe('true')
+      expect(field(AUTO_STOP).value).toBe(text)
+      const value = body(sent)['autoStopMinutes']
+      expect(Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 240).toBe(false)
+    },
+  )
 })
 
 describe('environment refusals and failures', () => {

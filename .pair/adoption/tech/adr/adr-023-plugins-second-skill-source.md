@@ -4,6 +4,8 @@
 
 Accepted in story [#168](https://github.com/foomakers/foo-tag/issues/168) (human approval at PR review, risk:red). Amends [ADR-003](./adr-003-sandbox-isolation.md) (one more read-only mount) and [ADR-021](./adr-021-sandbox-start-from-environment.md) (what travels with a start). Supersedes "skills only from the clone" of [decision-log/2026-11-01-run-repository-skill](../../decision-log/2026-11-01-run-repository-skill.md). ADR-022 is taken by #164.
 
+Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md) for sandbox reuse across runs.
+
 ## Date
 
 2026-12-24

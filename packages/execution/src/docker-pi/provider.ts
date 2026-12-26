@@ -10,6 +10,7 @@ import type { MountResolver, SessionMount } from '../managed-agents/provider.js'
 import { modelCommand } from '../model-proxy/command.js'
 import type { ModelLease, RunGeneration, RunModelProxy } from '../model-proxy/run.js'
 import type {
+  KeepSandbox,
   SandboxEvent,
   SandboxJob,
   SandboxJobStatus,
@@ -19,7 +20,12 @@ import type {
 } from '../sandbox-provider.js'
 import type { ConnectorLease, RunConnectorProxy } from '../sandbox-connectors/socket.js'
 import { UnknownJobError } from '../sandbox-provider.js'
-import { ISOLATION_PROFILE, type ContainerSpec, type DockerLifecycle } from './docker-lifecycle.js'
+import {
+  ISOLATION_PROFILE,
+  type ContainerSpec,
+  type DockerLifecycle,
+  type RpcStdio,
+} from './docker-lifecycle.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
@@ -48,17 +54,42 @@ export interface DockerPiProviderDeps {
   readonly connectorProxy: RunConnectorProxy
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number
-  /** Saves the job output; the workspace is removed only after a verified save (`settleWorkspace`). */
+  /** Saves the job output; the workspace is removed only once every output is verified as saved. */
   readonly settle?: (jobId: string, output: string) => Promise<{ readonly verified: boolean }>
+  /** Containers at once, running or kept: a start at the cap stops the one kept for longest. */
+  readonly maxSandboxes?: number
+  /** A kept sandbox was stopped: its time elapsed, the cap needed its place, or `stop`. */
+  readonly onStopped?: (key: string, sandboxId: string) => void
+}
+
+const MAX_SANDBOXES = 4
+
+type Lease = ReturnType<typeof withConnectors>
+
+/** A container with its working tree. One job at a time runs in it. */
+interface Box {
+  readonly id: string
+  readonly keep: KeepSandbox | undefined
+  readonly spec: Omit<ContainerSpec, 'command'>
+  readonly ownSkills: readonly string[]
+  readonly reservedSkillNames: SessionMount['reservedSkillNames']
+  readonly snapshot: StartJobRequest['snapshot']
+  readonly dispose: () => Promise<void>
+  /** Of the latest job. */
+  lease: Lease
+  /** An output of its jobs is saved nowhere else. */
+  unsaved: boolean
+}
+
+interface Kept {
+  readonly box: Box
+  readonly timer: ReturnType<typeof setTimeout>
 }
 
 interface JobState {
+  readonly box: Box
   readonly uncertain: ConnectorLease['uncertain']
-  readonly closeLease: () => Promise<void>
-  readonly containerId: string
-  readonly dispose: () => Promise<void>
   readonly adapter: PiRpcAdapter | ClaudeCodeAdapter
-  readonly disposePlugins: () => Promise<void>
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
   result?: Promise<SandboxResult>
@@ -66,49 +97,173 @@ interface JobState {
   done: Promise<void>
 }
 
-async function launchFor(
-  { agents, image }: DockerPiProviderDeps,
-  { snapshot, requester }: StartJobRequest,
-) {
-  if (!snapshot || snapshot.agent === 'pi') return { image, Adapter: PiRpcAdapter, requester }
+const standalone = ({
+  requester: _requester,
+  keep: _keep,
+  ...job
+}: StartJobRequest): StartJobRequest => job
+
+async function launchFor({ agents, image }: DockerPiProviderDeps, request: StartJobRequest) {
+  const { snapshot } = request
+  if (!snapshot || snapshot.agent === 'pi') return { image, request, pi: true }
   if (snapshot.agent !== 'claude-code' || !agents || !(await isClaudeCodeActive(agents)))
     throw new Error('Docker agent unavailable')
-  return {
-    image: dockerAgents[snapshot.agent].image,
-    Adapter: ClaudeCodeAdapter,
-    requester: undefined,
-  }
+  return { image: dockerAgents[snapshot.agent].image, request: standalone(request), pi: false }
 }
 
-/** One container per job, with the same isolation and accounting for both agents (ADR-024). */
+/** Both Docker agents share isolation and accounting. Only pi can reuse a container. */
 export class DockerPiSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
+  /** Kept sandboxes by thread, the one idle for longest first. */
+  private readonly waiting = new Map<string, Kept>()
+  /** Containers that exist or are being created. */
+  private boxes = 0
   private readonly logger: LeaseLogger
 
   constructor(private readonly deps: DockerPiProviderDeps) {
     this.logger = deps.logger ?? createLogger()
   }
 
-  async startJob(request: StartJobRequest): Promise<SandboxJob> {
-    const agent = await launchFor(this.deps, request)
-    const pi = request.snapshot?.agent !== 'claude-code'
-    const mount = await this.deps.resolveMount(request.repo, pi ? request : undefined)
-    const plugins = await this.mountPlugins(request, pi ? mount.plugins : undefined)
-    const workspaceDir = await this.prepare(request, mount, plugins.dispose)
-    const dispose = () => disposeWorkspace(workspaceDir)
-    const own = mount.skills.map(skill => `${ISOLATION_PROFILE.workspaceMount}/${skill}`)
-    const spec = { workspaceDir, pluginsDir: plugins.dir, skills: [...own, ...plugins.skills] }
-    const { container, ...leases } = await this.launch(request, agent, spec).catch(async e => {
-      await Promise.all([dispose(), plugins.dispose()])
+  async startJob(input: StartJobRequest): Promise<SandboxJob> {
+    const { image, request, pi } = await launchFor(this.deps, input)
+    const { keep } = request
+    const continued = keep && (await this.continueKept(keep, request))
+    if (continued) return { ...continued, restored: { state: 'same-sandbox' } }
+    await this.makeRoom()
+    const mount = await this.deps
+      .resolveMount(request.repo, pi ? request : undefined)
+      .catch(this.leaveRoom)
+    const { box, stdio } = await this.createBox(
+      request,
+      pi ? mount : { ...mount, plugins: [] },
+      image,
+    ).catch(this.leaveRoom)
+    const { commit } = mount
+    const job = await this.run(box, box.id, stdio, request.prompt).catch(async (e: unknown) => {
+      await this.remove(box)
       throw e
     })
-    const jobId = container.id
+    return input.keep ? { ...job, restored: { state: 'new-sandbox', commit } } : job
+  }
+
+  /** The sandboxes waiting for their thread's next run. */
+  get kept(): number {
+    return this.waiting.size
+  }
+
+  async stopKept(): Promise<void> {
+    await Promise.all([...this.waiting.keys()].map(key => this.stopWaiting(key)))
+  }
+
+  /** The next run of a kept sandbox; undefined when the thread needs a new one. */
+  private async continueKept(
+    keep: KeepSandbox,
+    request: StartJobRequest,
+  ): Promise<SandboxJob | undefined> {
+    const { key, resume } = keep
+    const box = this.waiting.get(key)?.box
+    if (!box) return undefined
+    if (box.id !== resume?.sandboxId) {
+      await this.stopWaiting(key)
+      return undefined
+    }
+    // A model that cannot be served is not the sandbox's fault: it keeps waiting.
+    const { socket } = box.lease.model
+    const modelLease = await this.deps.modelProxy.open(request.snapshot, socket).catch(error => {
+      if (this.waiting.get(key)?.box === box) throw error
+    })
+    if (!modelLease || this.waiting.get(key)?.box !== box) return undefined
+    this.take(key)
+    const jobId = `${box.id}-${randomUUID().slice(0, 8)}`
+    try {
+      box.lease = await this.openLeases(request, modelLease, box.lease.connector)
+      const skills = await this.refreshPlugins(box, request)
+      const stdio = await this.restart(box, jobId, skills)
+      return await this.run(box, jobId, stdio, request.prompt)
+    } catch {
+      this.logger.error({ event: 'sandbox.restart.failed', jobId }, 'kept sandbox replaced')
+      await this.remove(box)
+      return undefined
+    }
+  }
+
+  /** The clone stays pinned, but plugin grants and versions are read for each run. */
+  private async refreshPlugins(box: Box, request: StartJobRequest) {
+    const { pluginsDir } = box.spec
+    if (!pluginsDir) return box.ownSkills
+    const mount = await this.deps.resolveMount(request.repo, request)
+    const pinned = { ...mount, reservedSkillNames: box.reservedSkillNames }
+    const plugins = await this.mountPlugins(request, pinned, pluginsDir)
+    return [...box.ownSkills, ...plugins.skills]
+  }
+
+  /** A new pi and new capabilities on the same sockets, without repeating setup. */
+  private async restart(box: Box, jobId: string, skills: readonly string[]): Promise<RpcStdio> {
+    const variables = box.snapshot?.variables ?? []
+    // The setup script has already run: its effects are still in the container.
+    const command = modelCommand(box.lease.model, skills, { variables }, box.lease.connector)
+    const activate = () => box.lease.activate(jobId)
+    const { lifecycle } = this.deps
+    return (await lifecycle.restart(box.id, { ...box.spec, command }, activate)).stdio
+  }
+
+  private async createBox(request: StartJobRequest, mount: SessionMount, image: string) {
+    const { keep, snapshot } = request
+    const plugins = await this.mountPlugins(request, mount)
+    const workspaceDir = await this.prepare(request, mount, plugins.dispose)
+    const dispose = () => disposeWorkspace(workspaceDir)
+    const ownSkills = mount.skills.map(skill => `${ISOLATION_PROFILE.workspaceMount}/${skill}`)
+    let lease: Lease | undefined
+    try {
+      const model = await this.deps.modelProxy.open(snapshot)
+      lease = await this.openLeases(request, model)
+      const sockets = [lease.connector.socket, model.socket]
+      const spec = { image, workspaceDir, pluginsDir: plugins.dir, sockets }
+      const command = modelCommand(
+        model,
+        [...ownSkills, ...plugins.skills],
+        snapshot,
+        lease.connector,
+      )
+      const { id, stdio } = await this.deps.lifecycle.start({ ...spec, command }, lease.activate)
+      const box: Box = {
+        id,
+        keep,
+        spec,
+        ownSkills,
+        reservedSkillNames: mount.reservedSkillNames,
+        snapshot,
+        dispose,
+        lease,
+        unsaved: false,
+      }
+      return { box, stdio }
+    } catch (e) {
+      await Promise.all([lease?.close(), dispose(), plugins.dispose()])
+      throw e
+    }
+  }
+
+  private async openLeases(request: StartJobRequest, model: ModelLease, previous?: ConnectorLease) {
+    const bound = bindLease(model, this.logger, request)
+    const { connectorProxy } = this.deps
+    try {
+      const connector = previous
+        ? await connectorProxy.open(request.requester, previous.socket)
+        : await connectorProxy.open(request.requester)
+      return withConnectors(bound, connector, this.logger)
+    } catch (e) {
+      await bound.close()
+      throw e
+    }
+  }
+
+  private async run(box: Box, jobId: string, stdio: RpcStdio, prompt: string): Promise<SandboxJob> {
+    const Adapter = box.snapshot?.agent === 'claude-code' ? ClaudeCodeAdapter : PiRpcAdapter
     const state: JobState = {
-      ...leases,
-      containerId: container.id,
-      dispose,
-      disposePlugins: plugins.dispose,
-      adapter: new agent.Adapter(container.stdio),
+      box,
+      uncertain: box.lease.connector.uncertain,
+      adapter: new Adapter(stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       stopping: false,
@@ -116,43 +271,15 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
     try {
       state.events.push({ type: 'started', jobId })
-      state.adapter.prompt(request.prompt)
-      state.events.push({ type: 'input-received', jobId, text: request.prompt })
+      state.adapter.prompt(prompt)
+      state.events.push({ type: 'input-received', jobId, text: prompt })
     } catch (e) {
-      await this.reap(state)
+      closeQuietly(state.adapter)
       throw e
     }
     this.jobs.set(jobId, state)
     state.done = this.pump(jobId, state)
     return { jobId }
-  }
-
-  /** The container with its leases; a failed start leaves none open. */
-  private async launch(
-    { snapshot, ...request }: StartJobRequest,
-    { image, requester }: Awaited<ReturnType<typeof launchFor>>,
-    { skills, ...dirs }: Pick<ContainerSpec, 'workspaceDir' | 'pluginsDir'> & { skills: string[] },
-  ) {
-    let lease: ReturnType<typeof bindLease> | undefined
-    try {
-      const modelLease = await this.deps.modelProxy.open(snapshot)
-      lease = bindLease(modelLease, this.logger, request)
-      const connectorLease = await this.deps.connectorProxy.open(requester)
-      lease = withConnectors(lease, connectorLease, this.logger)
-      const container = await this.deps.lifecycle.start(
-        {
-          image,
-          ...dirs,
-          sockets: [connectorLease.socket, modelLease.socket],
-          command: modelCommand(modelLease, skills, snapshot, connectorLease),
-        },
-        lease.activate,
-      )
-      return { container, uncertain: connectorLease.uncertain, closeLease: lease.close }
-    } catch (e) {
-      await lease?.close()
-      throw e
-    }
   }
 
   private async prepare(
@@ -168,10 +295,26 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
   }
 
+  /** A kept container must also accept plugins enabled after its first start. */
+  private async pluginFiles(
+    plugins: NonNullable<SessionMount['plugins']>,
+    keep: boolean,
+    mounted?: string,
+  ) {
+    if (this.deps.copyPlugins && (plugins.length || (keep && !mounted)))
+      return this.deps.copyPlugins(plugins, mounted)
+    return { dir: mounted, ready: [], leftOut: plugins }
+  }
+
   /** The channel's plugin skills on this host, and where the container finds them. */
-  private async mountPlugins(request: StartJobRequest, plugins: SessionMount['plugins'] = []) {
-    const copy = plugins.length ? await this.deps.copyPlugins?.(plugins) : undefined
-    const { dir, ready = [], leftOut = plugins } = copy ?? {}
+  private async mountPlugins(
+    request: StartJobRequest,
+    { plugins = [], reservedSkillNames }: SessionMount,
+    mounted?: string,
+  ) {
+    const keep = mounted !== undefined || !!request.keep?.minutes
+    const allowed = plugins.filter(skill => !reservedSkillNames?.includes(skill.name))
+    const { dir, ready, leftOut } = await this.pluginFiles(allowed, keep, mounted)
     const dispose = async () => {
       if (dir) await disposeWorkspace(dir)
     }
@@ -183,7 +326,11 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
     const { pluginsMount } = ISOLATION_PROFILE
     const skills = ready.map(s => `${pluginsMount}/${pluginSkillPath(s)}/${SKILL_MANIFEST}`)
-    return { dir: ready.length ? dir : undefined, skills, dispose }
+    if (!keep && !ready.length) {
+      await dispose()
+      return { dir: undefined, skills, dispose }
+    }
+    return { dir, skills, dispose }
   }
 
   /** Whether this instance runs, or ran, the job. */
@@ -204,9 +351,11 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   async stop(jobId: string): Promise<void> {
     const state = this.require(jobId)
+    const key = state.box.keep?.key
+    if (key !== undefined && this.waiting.get(key)?.box === state.box) return this.stopWaiting(key)
     if (state.result || state.stopping) throw new Error(`job ${jobId} is not running`)
     state.stopping = true
-    void state.closeLease()
+    void state.box.lease.close()
     try {
       state.adapter.abort()
     } catch {
@@ -251,32 +400,100 @@ export class DockerPiSandboxProvider implements SandboxProvider {
 
   /** A forced stop and the stream share teardown. Completion releases a scheduler slot. */
   private finish(jobId: string, state: JobState, status: SandboxJobStatus): Promise<SandboxResult> {
-    state.result ??= this.reap(state, () => this.release(jobId, state)).then(() => {
+    state.result ??= this.end(jobId, state, status).then(kept => {
       if (status === 'stopped' || status === 'completed') state.events.push({ type: status, jobId })
       state.events.end()
-      return { jobId, status, output: state.outputs.join('') }
+      return { jobId, status, output: state.outputs.join(''), ...(kept && { kept: {} }) }
     })
     return state.result
   }
 
-  /** Without a saver the workspace goes; with one it stays unless the save is verified. */
-  private async release(jobId: string, state: JobState): Promise<void> {
-    const { settle } = this.deps
-    if (!settle) return state.dispose()
-    const save = await settle(jobId, state.outputs.join('')).catch(() => ({ verified: false }))
-    await settleWorkspace(save, state.dispose)
+  /** Ends the job; true when its sandbox is kept. */
+  private async end(jobId: string, state: JobState, status: SandboxJobStatus): Promise<boolean> {
+    const { box, adapter } = state
+    closeQuietly(adapter)
+    const idle = canContinue(state, status) && (await this.quiesce(box))
+    if (!idle) await this.deps.lifecycle.stop(box.id)
+    const [saved] = await Promise.all([
+      this.save(jobId, state),
+      idle ? undefined : box.lease.close(),
+    ])
+    if (!saved) box.unsaved = true
+    if (idle && box.keep) this.wait(box, box.keep)
+    else await this.remove(box)
+    return idle
   }
 
-  private async reap(state: JobState, release = state.dispose): Promise<void> {
+  /** No process and no capability is left; false when that cannot be confirmed. */
+  private async quiesce(box: Box): Promise<boolean> {
+    await box.lease.release()
     try {
-      state.adapter.close()
+      await this.deps.lifecycle.quiesce(box.id)
+      const dir = box.spec.pluginsDir
+      if (dir) {
+        for (const entry of await readdir(dir))
+          await rm(join(dir, entry), { recursive: true, force: true })
+      }
+      return true
     } catch {
-      // A broken stdio pipe must not prevent container removal.
+      return false
     }
+  }
+
+  /** Whether the output is safe without the workspace; without a saver nothing is lost. */
+  private async save(jobId: string, state: JobState): Promise<boolean> {
+    const { settle } = this.deps
+    if (!settle) return true
+    const save = settle(jobId, state.outputs.join(''))
+    return (await save.catch(() => ({ verified: false }))).verified
+  }
+
+  private wait(box: Box, { key, minutes }: KeepSandbox): void {
+    if (this.waiting.has(key)) void this.stopWaiting(key)
+    const timer = setTimeout(() => void this.stopWaiting(key), minutes * 60_000)
+    timer.unref()
+    this.waiting.set(key, { box, timer })
+  }
+
+  private take(key: string): Box | undefined {
+    const kept = this.waiting.get(key)
+    clearTimeout(kept?.timer)
+    this.waiting.delete(key)
+    return kept?.box
+  }
+
+  async stopWaiting(key: string): Promise<void> {
+    const box = this.take(key)
+    if (!box) return
+    await this.remove(box)
+    this.deps.onStopped?.(key, box.id)
+  }
+
+  /** Counts the container about to be created. */
+  private async makeRoom(): Promise<void> {
+    const max = this.deps.maxSandboxes ?? MAX_SANDBOXES
+    for (const key of this.waiting.keys()) {
+      if (this.boxes < max) break
+      await this.stopWaiting(key)
+    }
+    this.boxes++
+  }
+
+  private readonly leaveRoom = (error: unknown): never => {
+    this.boxes--
+    throw error
+  }
+
+  private async remove(box: Box): Promise<void> {
     try {
-      await this.deps.lifecycle.stop(state.containerId)
+      await this.deps.lifecycle.stop(box.id)
     } finally {
-      await Promise.all([state.closeLease(), release(), state.disposePlugins()])
+      this.boxes--
+      await Promise.all([
+        box.lease.close(),
+        box.spec.pluginsDir && disposeWorkspace(box.spec.pluginsDir),
+        settleWorkspace({ verified: !box.unsaved }, box.dispose),
+      ])
     }
   }
 
@@ -287,22 +504,35 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 }
 
+/** Without an answer from pi its setup may have failed: the next run needs a new sandbox. */
+const canContinue = ({ box, adapter }: JobState, status: SandboxJobStatus): boolean =>
+  !!box.keep?.minutes && status !== 'stopped' && adapter instanceof PiRpcAdapter && adapter.started
+
+/** A broken stdio pipe must not prevent container removal. */
+function closeQuietly(adapter: JobState['adapter']): void {
+  try {
+    adapter.close()
+  } catch {
+    // The container goes, or its processes are ended, anyway.
+  }
+}
+
 /** A close that never rejects, runs once and reports only a known errno code. */
 function reportedClose(
-  lease: { close(): Promise<void> },
+  lease: { close(keepSocket?: boolean): Promise<void> },
   report: (errorCode: string) => void,
-): () => Promise<void> {
+) {
   let closing: Promise<void> | undefined
-  async function close() {
+  async function close(keepSocket?: boolean) {
     try {
-      await lease.close()
+      await lease.close(keepSocket)
     } catch (error) {
       // Messages, paths and custom error fields may contain credentials.
       const code = error instanceof Error && 'code' in error ? error.code : undefined
       report(typeof code === 'string' && Object.hasOwn(constants.errno, code) ? code : 'UNKNOWN')
     }
   }
-  return () => (closing ??= close())
+  return (keepSocket = false) => (keepSocket ? close(true) : (closing ??= close()))
 }
 
 function bindLease(
@@ -314,6 +544,7 @@ function bindLease(
   const run: RunGeneration = { ...assigned, id: inThread(assigned.id) }
   let jobId: string | undefined
   return {
+    model: lease,
     activate(id: string) {
       jobId = id
       lease.activate(inThread(id), run)
@@ -338,7 +569,7 @@ function withConnectors(
   model: ReturnType<typeof bindLease>,
   lease: ConnectorLease,
   logger: LeaseLogger,
-): ReturnType<typeof bindLease> {
+) {
   let jobId: string | undefined
   const close = reportedClose(lease, errorCode =>
     logger.error(
@@ -347,11 +578,14 @@ function withConnectors(
     ),
   )
   return {
+    model: model.model,
+    connector: lease,
     activate(id: string) {
       jobId = id
       model.activate(id)
       lease.activate(id)
     },
+    release: async () => void (await Promise.all([model.close(true), close(true)])),
     close: async () => void (await Promise.all([model.close(), close()])),
   }
 }

@@ -20,6 +20,8 @@ interface Environment {
   effort?: string
   setupScript: string
   variables: { name: string; value: string }[]
+  /** pi only; absent: the default. */
+  autoStopMinutes?: number
   orgDefault: boolean
   invalid?: Constraint
 }
@@ -42,6 +44,8 @@ interface Draft {
   effort: string
   setupScript: string
   variables: string
+  /** As typed: the server judges it. */
+  autoStopMinutes: string
 }
 
 interface Reply {
@@ -73,7 +77,9 @@ const LABELS: Record<string, string> = {
   effort: 'Effort',
   setupScript: 'Script di setup',
   variables: 'Variabili (non segrete)',
+  autoStopMinutes: 'Auto-stop (minuti)',
 }
+const DEFAULT_AUTO_STOP = 30
 const FAILED = 'Modifica non riuscita. Riprova tra poco.'
 const REFUSALS: Record<string, string> = {
   org_admin_required: 'Solo un admin org può modificare gli ambienti.',
@@ -105,6 +111,8 @@ function secret({ field = '', variable, rule }: Reply['body']) {
 }
 
 function invalidField({ field = '', index }: Reply['body'], { variables }: Draft) {
+  if (field === 'autoStopMinutes')
+    return `Valore non valido: ${LABELS[field]}. Serve un numero intero da 0 a 240.`
   if (field !== 'variables' || index === undefined)
     return `Valore non valido: ${LABELS[field] ?? 'controlla i campi'}.`
   const name = variablesOf(variables)[index]?.name
@@ -171,11 +179,13 @@ function draftOf(environment: Environment | undefined, agents: Agents): Draft {
     const model = first?.models[0] ?? ''
     const provider = first?.provider ?? ''
     const empty = { name: '', effort: '', setupScript: '', variables: '' }
-    return { ...empty, agent: 'pi', provider, model }
+    const autoStopMinutes = String(DEFAULT_AUTO_STOP)
+    return { ...empty, autoStopMinutes, agent: 'pi', provider, model }
   }
   const { name, agent, provider, model, effort = '', setupScript, variables } = environment
   const lines = variables.map(v => `${v.name}=${v.value}`).join('\n')
-  return { name, agent, provider, model, effort, setupScript, variables: lines }
+  const autoStopMinutes = String(environment.autoStopMinutes ?? DEFAULT_AUTO_STOP)
+  return { name, agent, provider, model, effort, setupScript, variables: lines, autoStopMinutes }
 }
 
 /** Provider and model move to the first allowed one when the current is not. */
@@ -187,8 +197,14 @@ function fit(draft: Draft, agents: Agents): Draft {
   return { ...draft, provider: choice.provider, model }
 }
 
-const bodyOf = ({ effort, variables, ...draft }: Draft, id: string | undefined) => ({
+const minutesOf = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : text)
+
+const bodyOf = (
+  { effort, variables, autoStopMinutes, ...draft }: Draft,
+  id: string | undefined,
+) => ({
   ...draft,
+  ...(draft.agent === 'pi' && { autoStopMinutes: minutesOf(autoStopMinutes) }),
   ...(id && { id }),
   ...(effort && { effort }),
   variables: variablesOf(variables),
@@ -273,6 +289,25 @@ function Text({
   )
 }
 
+/** pi: how long an idle sandbox is kept. Anthropic manages its own sessions. */
+function AutoStop({ draft, change, disabled, marked }: FieldsProps) {
+  if (draft.agent !== 'pi') {
+    const value = draft.agent === 'claude-code' ? 'a fine run' : 'automatico'
+    return <TextField label='Auto-stop' value={value} onChange={() => {}} disabled />
+  }
+  return (
+    <TextField
+      label={LABELS['autoStopMinutes']!}
+      value={draft.autoStopMinutes}
+      onChange={autoStopMinutes => change({ autoStopMinutes })}
+      disabled={disabled}
+      invalid={marked === 'autoStopMinutes'}
+      inputMode='numeric'
+      hint='Da 0 a 240. Con 0 la sandbox si ferma a fine run.'
+    />
+  )
+}
+
 interface FormProps {
   environment: Environment | undefined
   list: List
@@ -320,6 +355,7 @@ function Form(props: FormProps) {
         <div className='flex flex-col gap-4'>
           <Text name='name' {...fields} />
           <Choices list={list} {...fields} />
+          <AutoStop {...fields} />
         </div>
         <div className='flex flex-col gap-4'>
           <Text name='setupScript' multiline {...fields} />
@@ -336,6 +372,12 @@ function Form(props: FormProps) {
       )}
     </Card>
   )
+}
+
+function autoStop({ agent, autoStopMinutes = DEFAULT_AUTO_STOP }: Environment): string {
+  if (agent === 'managed-agents') return 'Spegnimento automatico'
+  if (agent === 'claude-code' || autoStopMinutes === 0) return 'Spegnimento a fine run'
+  return `Spegnimento dopo ${autoStopMinutes} ${autoStopMinutes === 1 ? 'minuto' : 'minuti'}`
 }
 
 interface ItemProps {
@@ -361,6 +403,7 @@ function Item({ environment, editable, sending, open, makeDefault }: ItemProps) 
           {AGENTS[agent]} · {providerName(provider)} · {model}
           {effort && ` · effort ${effort}`}
         </p>
+        <p className='text-sm text-tag-muted'>{autoStop(environment)}</p>
         <div className='mt-auto flex flex-wrap gap-2'>
           <Button variant='ghost' aria-label={`${verb} ${name}`} onClick={open}>
             {verb}

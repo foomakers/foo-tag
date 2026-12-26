@@ -51,6 +51,8 @@ import { dockerFactory, repositorySnapshot } from './skills.js'
 export interface RunnerHandoff {
   skill: SkillExecutor
   conversation: (run: ConversationRun) => Promise<boolean>
+  /** Stops what the runner has for the thread, a waiting sandbox included. */
+  stop: (thread: ThreadKey) => Promise<void>
 }
 
 export interface SandboxOptions {
@@ -166,7 +168,7 @@ const pluginsAt =
 
 /** Another host runs pi: the plugin skills are resolved here, where the run was accepted. */
 function withPluginSkills(
-  { skill, conversation }: RunnerHandoff,
+  { skill, conversation, stop }: RunnerHandoff,
   ports: StoragePorts,
   checkout: RepositorySource['checkout'],
 ): RunnerHandoff {
@@ -178,6 +180,7 @@ function withPluginSkills(
     return plugins.length ? { plugins } : {}
   }
   return {
+    stop,
     skill: {
       run: async (invocation, ...rest) => {
         if (invocation.start?.snapshot?.agent === 'claude-code')
@@ -214,7 +217,14 @@ function dockerPi(
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
     // The local checkout is of one repository only: any other is read from its clone.
     const { commit, skills } = await checkout(repo).catch(() => repositorySnapshot(cloneUrl, repo))
-    const own = { commit, skills: skills.runnable.map(s => s.path) }
+    const own = {
+      commit,
+      skills: skills.runnable.map(s => s.path),
+      reservedSkillNames: request?.keep && [
+        ...skills.runnable.map(s => s.name),
+        ...skills.errors.map(e => e.skill),
+      ],
+    }
     return { ...own, ...(await pluginsOf(skills, request)) }
   }
   return () =>
@@ -301,12 +311,14 @@ export function sandboxControls({ provider, planner, handoff }: SandboxStarts) {
   const owner = (jobId: string, channelId: string) => provider.ownerOf(jobId) ?? provider(channelId)
   return {
     provider: {
+      stopWaiting: provider.stopWaiting,
       stop: async (jobId: string, channelId: string) => owner(jobId, channelId).stop(jobId),
       result: async (jobId: string, channelId: string) => owner(jobId, channelId).result(jobId),
     },
     planStart: planner.plan,
     providerOf: planner.providerOf,
-    ...(handoff && { handOff: handoff.conversation }),
+    ...(handoff && { handOff: handoff.conversation, stopOnRunner: handoff.stop }),
     managed: provider.managed,
+    kept: provider.kept,
   }
 }

@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
 import { plainText, type RunCheckpoint, type RunCheckpointRepository } from '@learnn/shared'
 import type { ResumeOutcome, ResumeRequest } from '@learnn/execution'
+import type { ThreadSandbox } from '@learnn/shared'
+import { jobKey } from '@learnn/session'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { RunControl } from '../continuation.js'
 import { conversationGroup, type QueueEnvelope } from '../queue.js'
 import { continueRun, RUN_CAP_TEXT, RUN_FAILED_TEXT, stopCheckpointed } from '../continue.js'
@@ -189,6 +192,14 @@ describe('continueRun', () => {
 })
 
 describe('stopCheckpointed', () => {
+  it('does not interrupt ended turns of the same session on stop', async () => {
+    const t = setup(done, 1000, checkpoint({ continuation: 0 }))
+    await t.checkpoints.put(checkpoint({ runId: 'run-s-2', posted: true }))
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual([])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
   it('interrupts the session and deletes the checkpoint', async () => {
     const t = setup(done)
     await stopCheckpointed(t.deps, message)
@@ -204,6 +215,156 @@ describe('stopCheckpointed', () => {
     await stopCheckpointed(t.deps, message)
     expect(t.checkpoints.items.size).toBe(0)
   })
+})
+
+describe('a run that continued an earlier session (#165)', () => {
+  const later = () => checkpoint({ runId: 'run-s-2', from: 'e0' })
+  const next = { ...q(1), runId: 'run-s-2' }
+
+  it('is checkpointed under its own id, so its hand-overs are not duplicates', async () => {
+    const t = setup(done)
+    t.deps.control.begin({ message, deadlineAt: 0 })
+    const state = { sessionId: 's', jobId: 's-2', from: 'e0', cursor: 'e1', answeredToolIds: [] }
+    await t.deps.control.save({ ...state, yielded: true })
+    expect(await t.checkpoints.get(group, 'run-s-2')).toMatchObject({
+      ...{ sessionId: 's', from: 'e0', continuation: 1 },
+    })
+  })
+
+  it('keeps its id and where it began across invocations', async () => {
+    const yielded: ResumeOutcome = {
+      ...{ status: 'yielded', output: '', cursor: 'e2', answeredToolIds: [] },
+    }
+    const t = setup(yielded, 1000, later())
+    await continueRun(t.deps, next, 5000)
+    expect(t.requests[0]).toMatchObject({
+      runId: 'run-s-2',
+      sessionId: 's',
+      from: 'e0',
+      cursor: 'e1',
+    })
+    expect([...t.checkpoints.items.values()]).toMatchObject([
+      { runId: 'run-s-2', from: 'e0', cursor: 'e2', continuation: 2 },
+    ])
+    expect(t.sent[0]?.deduplicationId).toBe('continue:run-s-2:2')
+  })
+})
+
+describe('the thread sandbox of a continued run (#165)', () => {
+  const thread = jobKey({ ...message, threadTs: '1.1' })
+  const running: ThreadSandbox = {
+    ...{ conversation: thread, agent: 'managed-agents', sandboxId: 's', state: 'active' },
+    ...{ startedAt: 1, cursor: 'e0', results: [] },
+    snapshot: {
+      ...{ environmentId: 'e', agent: 'managed-agents', provider: 'anthropic', model: 'm' },
+      ...{ setupScript: '', variables: [] },
+    },
+  }
+  async function kept(outcome: ResumeOutcome, now = 1000, sandbox = running) {
+    const store = openSqliteStorage().ports.execution.threadSandboxes
+    await store.put(sandbox)
+    const t = setup(outcome, now)
+    const deps = { ...t.deps, sandboxes: { store, now: () => now } }
+    return { ...t, deps, sandbox: () => store.get(thread) }
+  }
+
+  it('waits for the next request once the run completes, from its last event', async () => {
+    const t = await kept({ ...done, cursor: 'e9' })
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toEqual({
+      ...{ ...running, state: 'idle', cursor: 'e9', lastRunEndedAt: 1000 },
+      results: [{ at: 1000, text: 'answer' }],
+    })
+  })
+
+  it('repairs a failed sandbox save on redelivery without repeating the answer or result', async () => {
+    const t = await kept({ ...done, cursor: 'e9' })
+    const { store } = t.deps.sandboxes
+    vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('save failed'))
+    await expect(continueRun(t.deps, q(1), 5000)).rejects.toThrow('save failed')
+    vi.spyOn(t.checkpoints, 'delete').mockRejectedValueOnce(new Error('delete failed'))
+    await expect(continueRun(t.deps, q(1), 5000)).rejects.toThrow('delete failed')
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toMatchObject({
+      state: 'idle',
+      cursor: 'e9',
+      results: [{ at: 1000, text: 'answer' }],
+    })
+    expect(t.publisher.replies).toHaveLength(1)
+    expect(t.requests).toHaveLength(1)
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('keeps the restore line in the progress message, up to the result', async () => {
+    const t = await kept(done, 1000, { ...running, notice: 'Session resumed.' })
+    t.checkpoints.items.set(`${group}#run-s`, checkpoint({ progressTs: 'p1' }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.updates).toHaveLength(2)
+    expect(t.updates[0]).toBe('Session resumed.\n\nhi')
+    expect(t.updates[1]).toMatch(/^Session resumed\.\n\n[^]*answer/)
+    expect(await t.sandbox()).not.toHaveProperty('notice')
+  })
+
+  it('stays active while the run is handed over again', async () => {
+    const t = await kept({ ...done, status: 'yielded', cursor: 'e2' })
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toEqual(running)
+  })
+
+  it.each<[string, ResumeOutcome, number]>([
+    ['fails', { ...done, status: 'failed' }, 1000],
+    ['is stopped', { ...done, status: 'stopped' }, 1000],
+    ['exceeds its cap', done, 20_000],
+  ])('has ended when the run %s', async (_, outcome, now) => {
+    const t = await kept(outcome, now)
+    await continueRun(t.deps, q(1), 5000)
+    expect((await t.sandbox())?.state).toBe('stopped')
+  })
+
+  it('interrupts a live first invocation after a crash before handoff, only once', async () => {
+    const t = await kept(done)
+    await t.checkpoints.put(checkpoint({ continuation: 0, answeredToolIds: ['t1'], from: 'e0' }))
+    await t.checkpoints.put(checkpoint({ continuation: 0, runId: 'run-old', cursor: 'e0' }))
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual(['s'])
+    expect((await t.sandbox())?.state).toBe('stopped')
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('leaves a completed first invocation idle for the thread stop handler', async () => {
+    const t = await kept(done, 1000, { ...running, state: 'idle' })
+    await t.checkpoints.put(checkpoint({ continuation: 0, answeredToolIds: ['t1'] }))
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual([])
+    expect((await t.sandbox())?.state).toBe('idle')
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('has ended after a stop between invocations', async () => {
+    const t = await kept(done)
+    await stopCheckpointed(t.deps, message)
+    expect((await t.sandbox())?.state).toBe('stopped')
+  })
+
+  it('is left alone when the thread has another one', async () => {
+    const other = { ...running, sandboxId: 'other' }
+    const t = await kept(done, 1000, other)
+    await continueRun(t.deps, q(1), 5000)
+    expect(await t.sandbox()).toEqual(other)
+  })
+})
+
+it.each<[string, Partial<RunCheckpoint> | null, boolean]>([
+  ['handed over and not ended', {}, true],
+  ['only saved in its first invocation', { continuation: 0 }, false],
+  ['posted already', { posted: true }, false],
+  ['past its maximum duration', { startedAt: -10_001 }, false],
+  ['none', null, false],
+])('a thread is busy with a run %s: %#', async (_, cp, busy) => {
+  const { deps } = setup(done, 0, cp && checkpoint(cp))
+  const { teamId, channelId } = message
+  const thread = { teamId, channelId, threadTs: '1.1' }
+  expect(await deps.control.isBusy(thread, 10_000)).toBe(busy)
 })
 
 describe('writes left uncertain', () => {

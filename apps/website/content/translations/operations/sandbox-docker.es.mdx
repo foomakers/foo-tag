@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Docker'
-description: Ejecuta pi o Claude Code en un contenedor Docker aislado para cada tarea.
-sourceRevision: 7d5efa0a2da1
+description: Ejecuta pi o Claude Code en un contenedor Docker aislado.
+sourceRevision: d15e88cd5186
 ---
 
-El [entorno](/docs/operations/configuration#entornos) del hilo determina si se usa **pi** o **Claude Code**. Cada tarea tiene su propio contenedor y un clon del repositorio en un commit fijo. El servicio se ejecuta en el host como un proceso Node. Estos pasos preparan el agente predeterminado, `pi --mode rpc`.
+El [entorno](/docs/operations/configuration#entornos) del hilo determina si se usa **pi** o **Claude Code**. Cada sandbox empieza con un clon del repositorio en un commit fijo. El servicio se ejecuta en el host como un proceso Node. Estos pasos preparan el agente predeterminado, `pi --mode rpc`.
 
 ## Requisitos
 
@@ -41,7 +41,7 @@ PI_IMAGE=learnn-pi:1.4.0
 pnpm --filter @learnn/service start
 ```
 
-El servicio es el proxy de modelos: cada job recibe su propio socket de modelo privado en `/run/model-proxy.sock` y una capability con caducidad ligada al job, la ejecución y la generación. El servicio autoriza cada petición, acepta solo el proveedor, el modelo y el effort de la ejecución, aplica los [presupuestos](/docs/operations/budgets) y después llama a ese proveedor. Nunca prueba con otro. También abre un segundo socket privado por job, `/run/credential-proxy.sock`, para las [herramientas de empresa](#herramientas-de-empresa). No hay que crear ningún socket.
+El servicio es el proxy de modelos: cada contenedor recibe su propio socket de modelo privado en `/run/model-proxy.sock` y una capability con caducidad ligada al job, la ejecución y la generación. El servicio autoriza cada petición, acepta solo el proveedor, el modelo y el effort de la ejecución, aplica los [presupuestos](/docs/operations/budgets) y después llama a ese proveedor. Nunca prueba con otro. También abre un segundo socket privado por contenedor, `/run/credential-proxy.sock`, para las [herramientas de empresa](#herramientas-de-empresa). No hay que crear ningún socket.
 
 ## Agentes de programación
 
@@ -94,12 +94,30 @@ Desde ese momento el hilo conserva su repositorio y su entorno. El modelo y el e
 
 Pruébalo: pide un cambio de código, envía `tune`, elige otro effort y pulsa **Salva**. La siguiente petición lo usa. Si el arranque falla, el hilo dice que el sandbox no está disponible y no se bloquea nada.
 
+## Entre peticiones
+
+Claude Code se detiene al final de cada ejecución. Solo **pi** puede reutilizar un contenedor.
+
+Tras una ejecución, el contenedor y sus archivos esperan la siguiente petición del hilo que necesite código. Esperan los minutos de **auto-stop** de su entorno: de 0 a 240, 30 por defecto. Los fija un admin de la organización en la página **Ambienti** de la consola, y un cambio se aplica a los sandbox creados después. Con 0, o sin entorno, el contenedor termina con su ejecución.
+
+![Página “Ambienti” de la consola: Managed Agents dice “Spegnimento automatico”, pi “Spegnimento dopo 30 minuti”, Web app “Spegnimento dopo 60 minuti”; en el formulario de Web app el campo “Auto-stop (minuti)” contiene 60](/images/console/environments.png)
+
+| Siguiente petición | Qué ocurre |
+| --- | --- |
+| Dentro de los minutos | El mismo contenedor, con los cambios sin guardar. pi se reinicia y recibe las peticiones y los resultados anteriores del hilo |
+| Más tarde, o tras `stop`, `close`, `redo` o una caída | Un contenedor nuevo en el commit actual del repositorio, con la misma información. El mensaje de progreso empieza por `New sandbox at commit …`. Los cambios anteriores sin guardar no están |
+
+- Mientras espera, el contenedor no ejecuta ningún agente. Ambos sockets rechazan peticiones. Cada ejecución recibe credenciales nuevas y las skills actuales de los plugins.
+- Existen como máximo 4 contenedores, incluidos los que esperan. En el límite, un nuevo arranque detiene el que lleva más tiempo inactivo.
+- `run <skill>` recibe siempre un contenedor propio, que termina con la ejecución.
+- El runner EC2 del stack serverless tiene su propio temporizador. Se apaga `idleStopMinutes` (5 por defecto) después de que se detenga su último contenedor: con los valores por defecto, unos 35 minutos después de la última ejecución.
+
 ## Herramientas de empresa
 
 pi puede llamar a los [Connectors](/docs/operations/configuration#connectors) del canal del hilo, con las reglas del chat: las mismas herramientas, las mismas escrituras habilitadas, la misma auditoría. No hay nada que configurar en el host.
 
 1. Un admin concede una herramienta al canal, aquí `get_account` del Connector `crm` al canal C1.
-2. Cuando arranca el sandbox, pi registra las herramientas concedidas. Las llama a través de un socket que el servicio ha abierto solo para este job.
+2. En cada ejecución pi registra las herramientas concedidas y usa el socket del contenedor con un token válido solo para esa ejecución.
 3. En cada llamada el servicio vuelve a comprobar el permiso, añade la clave y devuelve el resultado. La clave nunca entra en el contenedor.
 
 ![Panel de la consola del Connector sintético crm: clave mostrada por sus 4 últimos caracteres, get_account marcada como lectura y activada, dos herramientas de escritura desactivadas, canal C1 elegido](/images/console/connector.png)
@@ -111,7 +129,7 @@ Si el admin quita C1 de `crm` durante la ejecución, la siguiente llamada se rec
 | `crm__get_account` con `{"id":"acme"}` | `Acme, active` | `ok` |
 | la misma, tras el cambio | error: `tool crm__get_account is not available` | `rejected-grant`, clave no leída |
 
-Estos resultados proceden de una reproducción automática con un Connector sintético, no de una herramienta real. Una herramienta añadida durante la ejecución se ofrece desde el siguiente arranque de un sandbox. Para detener todas las herramientas de empresa, quita el canal de sus Connectors. Los archivos de un repositorio pueden contener instrucciones hostiles y las escrituras habilitadas se ejecutan sin confirmación: consulta [Seguridad](/docs/concepts/security#credential-proxy).
+Estos resultados proceden de una reproducción automática con un Connector sintético, no de una herramienta real. Una herramienta añadida durante la ejecución se ofrece desde la siguiente ejecución. Para detener todas las herramientas de empresa, quita el canal de sus Connectors. Los archivos de un repositorio pueden contener instrucciones hostiles y las escrituras habilitadas se ejecutan sin confirmación: consulta [Seguridad](/docs/concepts/security#credential-proxy).
 
 ## Qué recibe el contenedor
 
@@ -137,7 +155,7 @@ Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, tod
 | --- | --- |
 | El servicio falla al arrancar nombrando `PI_IMAGE` | Vacía, con espacios o que empieza por `-`. Usa una referencia de imagen simple. |
 | pi no tiene herramientas de empresa | El canal no tiene ningún Connector, o la selección del hilo lo excluye: revisa los canales del Connector y `tune`. Las herramientas se leen al arrancar el sandbox. |
-| Una herramienta responde `connector request refused`, o queda una carpeta `conn-*` en el directorio temporal | El socket es de una ejecución terminada, o su capability de 24 horas ha caducado: inicia una nueva ejecución. Un fallo del servicio puede dejar la carpeta: bórrala cuando no haya ejecuciones activas. |
+| Una herramienta responde `connector request refused`, o queda una carpeta `conn-*` en el directorio temporal | El socket rechaza llamadas mientras el sandbox está inactivo o cuando caduca el token de 24 horas. Inicia otra ejecución para obtener un token nuevo. Tras un fallo, borra las carpetas residuales solo cuando se hayan detenido todos los contenedores, incluidos los inactivos. |
 | Job rechazado con un mensaje de recursos | El disco o la memoria libres están por debajo de `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, o hay 4 ejecuciones activas (queda en cola). |
 | `unsafe-spec` o rechazo por aislamiento | La especificación del contenedor no pasó el perfil de aislamiento (imagen, sockets). Revisa `PI_IMAGE`. Si es válida, trátalo como un bug e infórmalo. |
 | `checkpoint_failed` | Faltan `S3_*` o el bucket no existe. Consulta la [configuración](/docs/operations/configuration). |

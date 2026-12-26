@@ -11,6 +11,7 @@ import {
 interface FakeSession {
   readonly queue: AsyncQueue<ManagedAgentsEvent>
   closed: boolean
+  refusal?: number
   /** Every event ever emitted, with a stable id: what a resumed invocation reads back. */
   readonly log: HistoryEntry[]
 }
@@ -45,6 +46,7 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   async sendEvent(sessionId: string, text: string): Promise<void> {
     const session = this.require(sessionId)
     if (session.closed) throw new ManagedAgentsSessionError(`session ${sessionId} is closed`)
+    if (session.refusal) throw new ManagedAgentsSessionError('request failed', session.refusal)
     this.emit(session, { type: 'input-received', text })
     this.emit(session, { type: 'output', text: `echo: ${text}` })
   }
@@ -71,6 +73,16 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     session.closed = true
     this.emit(session, { type: 'stopped' })
     session.queue.end()
+  }
+
+  /** Refuse further input, as an archived or deleted session does (test helper). */
+  refuseSession(sessionId: string, status: number): void {
+    this.require(sessionId).refusal = status
+  }
+
+  /** End the turn; the session waits, idle, for the next input (test helper). */
+  completeTurn(sessionId: string): void {
+    this.emit(this.require(sessionId), { type: 'completed' })
   }
 
   /** Drive a session to clean completion (test helper). */

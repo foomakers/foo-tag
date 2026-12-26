@@ -82,6 +82,20 @@ it('ignores plugins even if resolved and refuses a request to run one before Doc
   await provider.stop(jobId)
 })
 
+it('never keeps a Claude Code container or grants tools even with a pi idle timer', async () => {
+  const { provider, runtime, grants, copies } = await setup()
+  const { jobId } = await provider.startJob({ ...job, keep: { key: 'thread', minutes: 30 } })
+  const io = runtime.pis.get(jobId)!
+  io.emit(success)
+  io.crash()
+  await Array.fromAsync(provider.events(jobId))
+  expect(await provider.result(jobId)).not.toHaveProperty('kept')
+  expect(provider.kept).toBe(0)
+  expect(runtime.running).toEqual([])
+  expect(grants).toEqual([])
+  expect(copies()).toBe(0)
+})
+
 it('selects the pinned image, gives no Connector access and waits for the skill argument reply', async () => {
   const { provider, runtime, agents, grants } = await setup()
   const prompt = 'Run the repository skill "refine".'

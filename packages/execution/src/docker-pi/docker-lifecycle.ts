@@ -34,6 +34,8 @@ export interface DockerRuntime {
   inspect(id: string): Promise<ContainerInspect>
   startIdle(id: string): Promise<void>
   verifyIsolation(id: string, spec: ContainerSpec): Promise<void>
+  /** Ends every process of the container but its first. */
+  quiesce(id: string): Promise<void>
   /** Launch the job in the verified container and attach its stdio. */
   attach(id: string, command: readonly string[]): Promise<RpcStdio>
   /** Force-remove; idempotent. */
@@ -258,9 +260,34 @@ export class DockerLifecycle {
     } catch (e) {
       throw new FailClosedError('create-failed', String(e))
     }
-    try {
+    return this.launch(id, spec, beforeAttach, async () => {
       await this.checkProfile(id, spec)
       await this.runtime.startIdle(id)
+    })
+  }
+
+  /** The next job of a kept container, under the checks of the first; a failure removes it. */
+  restart(
+    id: string,
+    spec: ContainerSpec,
+    beforeAttach?: (id: string) => void,
+  ): Promise<StartedContainer> {
+    return this.launch(id, spec, beforeAttach)
+  }
+
+  /** Ends the job's processes; the container and its files stay. */
+  quiesce(id: string): Promise<void> {
+    return this.runtime.quiesce(id)
+  }
+
+  private async launch(
+    id: string,
+    spec: ContainerSpec,
+    beforeAttach?: (id: string) => void,
+    prepare?: () => Promise<void>,
+  ): Promise<StartedContainer> {
+    try {
+      await prepare?.()
       await this.checkProfile(id, spec)
       await this.runtime.verifyIsolation(id, spec)
     } catch (e) {

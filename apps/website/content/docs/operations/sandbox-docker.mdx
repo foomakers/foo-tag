@@ -1,9 +1,9 @@
 ---
 title: Sandbox Docker
-description: Run pi or Claude Code in an isolated Docker container for each job.
+description: Run pi or Claude Code in an isolated Docker container.
 ---
 
-The thread’s [environment](/docs/operations/configuration#environments) selects **pi** or **Claude Code**. Each job gets a container and a clone at a fixed commit. The service runs on the host as a Node process. The steps below prepare the default agent, `pi --mode rpc`.
+The thread’s [environment](/docs/operations/configuration#environments) selects **pi** or **Claude Code**. Each sandbox starts with a clone at a fixed commit. The service runs on the host as a Node process. The steps below prepare the default agent, `pi --mode rpc`.
 
 ## Requirements
 
@@ -40,7 +40,7 @@ PI_IMAGE=learnn-pi:1.4.0
 pnpm --filter @learnn/service start
 ```
 
-The service is the model proxy: each job gets its own private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, accepts only the run's provider, model and effort, applies the [budgets](/docs/operations/budgets), then calls that provider. It never tries another one. It opens a second private socket per job, `/run/credential-proxy.sock`, for [company tools](#company-tools). There is no socket to create.
+The service is the model proxy: each container gets a private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, accepts only the run's provider, model and effort, applies the [budgets](/docs/operations/budgets), then calls that provider. It never tries another one. It opens a second private socket per container, `/run/credential-proxy.sock`, for [company tools](#company-tools). There is no socket to create.
 
 ## Coding agents
 
@@ -93,12 +93,30 @@ From then on the thread keeps its repository and environment. Model and effort c
 
 Try it: ask for a code change, send `tune`, set another effort and press **Salva**. The next request runs with it. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
 
+## Between requests
+
+Claude Code stops at the end of each run. Only **pi** can reuse a container.
+
+After a run, the container and its files wait for the thread's next request that needs code. They wait for the **auto-stop** minutes of its environment: 0 to 240, 30 by default. An org admin sets them on the console page **Ambienti**, and a change applies to sandboxes created later. With 0, or without an environment, the container ends with its run.
+
+![Console page “Ambienti”: Managed Agents says “Spegnimento automatico”, pi “Spegnimento dopo 30 minuti”, Web app “Spegnimento dopo 60 minuti”; in the form of Web app the field “Auto-stop (minuti)” holds 60](/images/console/environments.png)
+
+| Next request | What happens |
+| --- | --- |
+| Within the minutes | The same container, unsaved changes included. pi restarts and is told the thread's earlier requests and results |
+| Later, or after `stop`, `close`, `redo` or a crash | A new container at the repository's current commit, told the same. The progress message starts with `New sandbox at commit …`. Earlier unsaved changes are not in it |
+
+- While it waits, the container runs no agent. Both sockets refuse requests. Each run gets fresh credentials and the current plugin skills.
+- At most 4 containers exist, waiting ones included. At the limit, a new start stops the one idle for longest.
+- `run <skill>` always gets a container of its own, which ends with the run.
+- The EC2 runner of the serverless stack has a timer of its own. It powers off `idleStopMinutes` (5 by default) after its last container stopped: with the defaults, about 35 minutes after the last run.
+
 ## Company tools
 
 pi can call the [Connectors](/docs/operations/configuration#connectors) of the thread's channel, with the rules of the chat: same tools, same enabled writes, same audit. There is nothing to set up on the host.
 
 1. An admin grants a tool to the channel, here `get_account` of the Connector `crm` to channel C1.
-2. When the sandbox starts, pi registers the granted tools. It calls them through a socket the service opened for this job only.
+2. At each run, pi registers the granted tools and uses the container’s socket with a token for this run only.
 3. At every call the service checks the grant again, adds the key and returns the result. The key never enters the container.
 
 ![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
@@ -110,7 +128,7 @@ If the admin takes C1 off `crm` during the run, the next call is refused and the
 | `crm__get_account` with `{"id":"acme"}` | `Acme, active` | `ok` |
 | the same, after the change | error: `tool crm__get_account is not available` | `rejected-grant`, key not read |
 
-These results come from an automated replay with a synthetic Connector, not from a live tool. A tool added during the run is offered from the next sandbox start. To stop all company tools, take the channel off its Connectors. Repository files can carry hostile instructions, and enabled writes run without confirmation: see [Security](/docs/concepts/security#credential-proxy).
+These results come from an automated replay with a synthetic Connector, not from a live tool. A tool added during the run is offered from the next run. To stop all company tools, take the channel off its Connectors. Repository files can carry hostile instructions, and enabled writes run without confirmation: see [Security](/docs/concepts/security#credential-proxy).
 
 ## What the container gets
 
@@ -136,7 +154,7 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | --- | --- |
 | Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
 | pi has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
-| A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket belongs to a run that ended, or its 24-hour capability expired: start a new run. A service crash can leave the folder behind: delete it when no run is active. |
+| A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket refuses calls while the sandbox waits or after the run’s 24-hour token expires. Start a new run for a fresh token. After a crash, remove leftover folders only when all containers have stopped, including idle ones. |
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
 | `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, sockets). Re-check `PI_IMAGE`. If it is valid, treat it as a bug and report it. |
 | `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |

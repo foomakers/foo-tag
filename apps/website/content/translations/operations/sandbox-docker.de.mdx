@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Docker'
-description: Führe pi oder Claude Code für jeden Auftrag in einem isolierten Docker-Container aus.
-sourceRevision: 7d5efa0a2da1
+description: Führe pi oder Claude Code in einem isolierten Docker-Container aus.
+sourceRevision: d15e88cd5186
 ---
 
-Die [Umgebung](/docs/operations/configuration#umgebungen) des Threads bestimmt, ob **pi** oder **Claude Code** läuft. Jeder Auftrag erhält einen eigenen Container und einen Klon des Repositorys mit festem Commit. Der Dienst läuft als Node-Prozess auf dem Host. Die folgenden Schritte richten den Standardagenten `pi --mode rpc` ein.
+Die [Umgebung](/docs/operations/configuration#umgebungen) des Threads bestimmt, ob **pi** oder **Claude Code** läuft. Jede Sandbox startet mit einem Klon des Repositorys an einem festen Commit. Der Dienst läuft als Node-Prozess auf dem Host. Die folgenden Schritte richten den Standardagenten `pi --mode rpc` ein.
 
 ## Voraussetzungen
 
@@ -41,7 +41,7 @@ PI_IMAGE=learnn-pi:1.4.0
 pnpm --filter @learnn/service start
 ```
 
-Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, akzeptiert nur Anbieter, Modell und Effort des Laufs, wendet die [Budgets](/docs/operations/budgets) an und ruft dann diesen Anbieter auf. Einen anderen versucht er nie. Er öffnet pro Job einen zweiten privaten Socket, `/run/credential-proxy.sock`, für [Firmen-Tools](#firmen-tools). Ein Socket muss nicht angelegt werden.
+Der Dienst ist der Modell-Proxy: Jeder Container erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, akzeptiert nur Anbieter, Modell und Effort des Laufs, wendet die [Budgets](/docs/operations/budgets) an und ruft dann diesen Anbieter auf. Einen anderen versucht er nie. Er öffnet pro Container einen zweiten privaten Socket, `/run/credential-proxy.sock`, für [Firmen-Tools](#firmen-tools). Ein Socket muss nicht angelegt werden.
 
 ## Programmieragenten
 
@@ -94,12 +94,30 @@ Von da an behält der Thread sein Repository und seine Umgebung. Modell und Effo
 
 Probiere es aus: Bitte um eine Codeänderung, sende `tune`, wähle einen anderen Effort und drücke **Salva**. Die nächste Anfrage nutzt ihn. Scheitert der Start, meldet der Thread, dass die Sandbox nicht verfügbar ist, und nichts wird gesperrt.
 
+## Zwischen zwei Anfragen
+
+Claude Code beendet den Container nach jedem Lauf. Nur **pi** kann einen Container wiederverwenden.
+
+Nach einem Lauf warten der Container und seine Dateien auf die nächste Anfrage des Threads, die Code braucht. Sie warten die **Auto-Stop**-Minuten ihrer Umgebung: 0 bis 240, standardmäßig 30. Ein Org-Admin legt sie auf der Konsolenseite **Ambienti** fest, und eine Änderung gilt für später erstellte Sandboxes. Mit 0 oder ohne Umgebung endet der Container mit seinem Lauf.
+
+![Konsolenseite „Ambienti“: Managed Agents zeigt „Spegnimento automatico“, pi „Spegnimento dopo 30 minuti“, Web app „Spegnimento dopo 60 minuti“; im Formular von Web app steht im Feld „Auto-stop (minuti)“ 60](/images/console/environments.png)
+
+| Nächste Anfrage | Was passiert |
+| --- | --- |
+| Innerhalb der Minuten | Derselbe Container, samt nicht gespeicherter Änderungen. pi startet neu und erhält die früheren Anfragen und Ergebnisse des Threads |
+| Später oder nach `stop`, `close`, `redo` oder einem Absturz | Ein neuer Container beim aktuellen Commit des Repositorys, mit denselben Informationen. Die Fortschrittsnachricht beginnt mit `New sandbox at commit …`. Frühere nicht gespeicherte Änderungen sind nicht enthalten |
+
+- Während der Wartezeit läuft kein Agent im Container. Beide Sockets lehnen Anfragen ab. Jeder Lauf erhält neue Zugangsdaten und die aktuellen Plugin-Skills.
+- Es gibt höchstens 4 Container, wartende eingeschlossen. An der Grenze stoppt ein neuer Start den, der am längsten untätig ist.
+- `run <skill>` erhält immer einen eigenen Container, der mit dem Lauf endet.
+- Der EC2-Runner des Serverless-Stacks hat einen eigenen Timer. Er schaltet sich `idleStopMinutes` (Standard 5) nach dem Stopp seines letzten Containers aus: mit den Standardwerten etwa 35 Minuten nach dem letzten Lauf.
+
 ## Firmen-Tools
 
 pi kann die [Connectors](/docs/operations/configuration#connectors) des Kanals seines Threads aufrufen, nach den Regeln des Chats: dieselben Tools, dieselben aktivierten Schreibzugriffe, dasselbe Audit. Auf dem Host ist nichts einzurichten.
 
 1. Ein Admin gibt dem Kanal ein Tool frei, hier `get_account` des Connectors `crm` für Kanal C1.
-2. Beim Start der Sandbox registriert pi die freigegebenen Tools. Es ruft sie über einen Socket auf, den der Dienst nur für diesen Job geöffnet hat.
+2. Bei jedem Lauf registriert pi die freigegebenen Tools und nutzt den Socket des Containers mit einem nur für diesen Lauf gültigen Token.
 3. Bei jedem Aufruf prüft der Dienst die Freigabe erneut, ergänzt den Schlüssel und gibt das Ergebnis zurück. Der Schlüssel gelangt nie in den Container.
 
 ![Konsolenbereich des synthetischen Connectors crm: Schlüssel mit den letzten 4 Zeichen angezeigt, get_account als Lesezugriff markiert und aktiviert, zwei Schreib-Tools aus, Kanal C1 gewählt](/images/console/connector.png)
@@ -111,7 +129,7 @@ Nimmt der Admin C1 während des Laufs aus `crm` heraus, wird der nächste Aufruf
 | `crm__get_account` mit `{"id":"acme"}` | `Acme, active` | `ok` |
 | derselbe, nach der Änderung | Fehler: `tool crm__get_account is not available` | `rejected-grant`, Schlüssel nicht gelesen |
 
-Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetischen Connector, nicht aus einem echten Tool. Ein während des Laufs hinzugefügtes Tool steht ab dem nächsten Start einer Sandbox bereit. Um alle Firmen-Tools zu stoppen, nimm den Kanal aus seinen Connectors heraus. Dateien eines Repositorys können feindliche Anweisungen enthalten, und aktivierte Schreibzugriffe laufen ohne Bestätigung: siehe [Sicherheit](/docs/concepts/security#credential-proxy).
+Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetischen Connector, nicht aus einem echten Tool. Ein während des Laufs hinzugefügtes Tool steht ab dem nächsten Lauf bereit. Um alle Firmen-Tools zu stoppen, nimm den Kanal aus seinen Connectors heraus. Dateien eines Repositorys können feindliche Anweisungen enthalten, und aktivierte Schreibzugriffe laufen ohne Bestätigung: siehe [Sicherheit](/docs/concepts/security#credential-proxy).
 
 ## Was der Container bekommt
 
@@ -137,7 +155,7 @@ Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-D
 | --- | --- |
 | Der Dienst scheitert beim Start und nennt `PI_IMAGE` | Leer, mit Leerzeichen oder beginnt mit `-`. Nutze eine einfache Image-Referenz. |
 | pi hat keine Firmen-Tools | Der Kanal hat keinen Connector, oder die Auswahl des Threads lässt ihn weg: Prüfe die Kanäle des Connectors und `tune`. Die Tools werden beim Start der Sandbox gelesen. |
-| Ein Tool antwortet `connector request refused`, oder im temporären Verzeichnis bleibt ein Ordner `conn-*` zurück | Der Socket gehört zu einem beendeten Lauf, oder seine 24-Stunden-Capability ist abgelaufen: Starte einen neuen Lauf. Nach einem Absturz des Dienstes kann der Ordner zurückbleiben: Lösche ihn, wenn kein Lauf aktiv ist. |
+| Ein Tool antwortet `connector request refused`, oder im temporären Verzeichnis bleibt ein Ordner `conn-*` zurück | Der Socket lehnt Aufrufe ab, solange die Sandbox wartet oder wenn das 24 Stunden gültige Token abgelaufen ist. Starte einen neuen Lauf für ein neues Token. Lösche nach einem Absturz übrig gebliebene Ordner erst, wenn alle Container gestoppt sind, auch die inaktiven. |
 | Job mit einer Ressourcenmeldung abgelehnt | Freier Speicherplatz oder Arbeitsspeicher liegt unter `ADMISSION_MIN_DISK_BYTES` oder `ADMISSION_MIN_MEMORY_BYTES`, oder 4 Läufe sind aktiv (der Job wird eingereiht). |
 | `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Sockets). Prüfe `PI_IMAGE` erneut. Ist es gültig, behandle es als Bug und melde ihn. |
 | `checkpoint_failed` | `S3_*` fehlt oder der Bucket existiert nicht. Siehe [Konfiguration](/docs/operations/configuration). |

@@ -306,7 +306,10 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     } catch (error) {
       // Only an explicit rejection rules out a turn starting before the reply was lost.
       const status = error instanceof ManagedAgentsSessionError ? error.reason : undefined
-      if (typeof status === 'number' && [400, 401, 403, 404, 413, 422, 429].includes(status)) {
+      if (
+        typeof status === 'number' &&
+        [400, 401, 403, 404, 409, 410, 413, 422, 429].includes(status)
+      ) {
         throw error
       }
       throw new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })

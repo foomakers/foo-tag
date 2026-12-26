@@ -322,10 +322,11 @@ This happens once. A second start, or other values in these variables, changes n
 
 An org admin opens **Ambienti**, chooses **Nuovo ambiente**, fills the form and presses **Salva**. Write one variable per line, for example `NODE_ENV=test`. Everyone else signed in can read environments, not change them. There is no delete. A change applies to sandboxes started later.
 
-![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, setup script and two variables](/images/console/environments.png)
+![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, setup script, two variables and an auto-stop of 60 minutes](/images/console/environments.png)
 
 - **Managed Agents runs Anthropic models only.** pi takes any provider that is on. The form offers only what fits, and the server refuses the rest with the allowed values. [Claude Code](/docs/operations/sandbox-docker) appears after activation and requires the organization’s Anthropic API key.
 - **No secrets.** A variable is refused by name when a part of it is `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `CREDENTIAL`, so `API_TOKEN=x` and also `PUBLIC_KEY=x`. It is refused by value when that looks like a key. The setup script is checked too. The message names the variable and nothing is saved.
+- **Auto-stop**, pi only: how many minutes an idle sandbox waits for its thread's next request, from 0 to 240, 30 by default. [Details](/docs/operations/sandbox-docker#between-requests)
 - Limits: unique name, script up to 10,000 characters, 50 variables.
 
 ![The same form after saving API_TOKEN=x: the variables field is marked and the message says that the name API_TOKEN looks like a secret](/images/console/environment-refused.png)

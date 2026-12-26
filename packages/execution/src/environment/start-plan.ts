@@ -5,12 +5,12 @@ import {
   type EnvironmentItem,
   type ModelEntry,
   type SandboxProviderName,
+  type SandboxSnapshot,
   type ThreadSettings,
 } from '@learnn/shared'
 import { checkAgentConstraints } from './agent-constraints.js'
 
-/** What a sandbox starts with, read once at its start. Nothing in it is secret (ADR-019). */
-export type SandboxSnapshot = Omit<EnvironmentItem, 'id' | 'name'> & { environmentId: string }
+export type { SandboxSnapshot }
 
 /** A value that cannot start a sandbox, and the valid ones. */
 export interface StartRefusal {
@@ -66,7 +66,12 @@ export function planSandboxStart({
     environment,
     access.settings.models.find(m => m.id === model),
   )
-  const chosen = { agent, provider, model, ...(effort && { effort }) }
+  const { autoStopMinutes } = environment
+  const chosen = {
+    ...{ agent, provider, model },
+    ...(effort && { effort }),
+    ...(agent === 'pi' && autoStopMinutes !== undefined && { autoStopMinutes }),
+  }
   return {
     ok: true,
     provider: sandboxProviderOf[agent],
