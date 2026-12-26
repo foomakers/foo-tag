@@ -175,6 +175,7 @@ describe('a pi run on the serverless stack', () => {
     await run.say()
     expect(handOff).toHaveBeenCalledExactlyOnceWith({
       thread,
+      before: { eventId: 'Ev-1', eventTs: '9.000001' },
       repo: 'org/web',
       prompt: 'fix the login',
       userId: 'U_HUMAN',

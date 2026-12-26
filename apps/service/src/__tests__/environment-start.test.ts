@@ -118,6 +118,7 @@ describe('an environment on pi', () => {
     await run.say('fix the login')
     expect(run.conversation).toHaveBeenCalledExactlyOnceWith({
       thread,
+      before: { eventId: 'Ev-1', eventTs: '1700000001.000001' },
       repo: 'org/web',
       prompt: 'fix the login',
       userId: 'U_HUMAN',
