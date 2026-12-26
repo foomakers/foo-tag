@@ -23,7 +23,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - **Rules**: an optional `network` on the environment: `none`, `allowlist` with 1 to 50 domains, or `open`. A domain is a hostname (that host only) or `*.domain` (its subdomains only); no IP, port or path. Org admins only. The start snapshot is the only source: repository and tool content never change them.
 - **Default**: a new environment gets `none`. One without the field keeps the earlier behaviour: no network and no proxy on pi, the configured cloud environment on Managed Agents. Seeded environments have no field.
 - **pi**: a job with rules gets a third read-only socket, `/run/egress-proxy.sock`. The launcher exposes it on loopback and sets the proxy variables for the setup script and pi. The proxy checks level, domain and port (80, 443), then resolves the name itself, requires every address to be public and connects to the one it checked. Private, loopback, link-local and metadata addresses are always refused.
-- **Claude Code** shares the Docker provider ([ADR-024](./adr-024-agents-plugin-model.md)). It receives no egress socket or Connector grant, even if the start snapshot carries pi rules. Selecting Claude Code in the console resets the network to `none`.
+- **Claude Code** shares the Docker provider ([ADR-024](./adr-024-agents-plugin-model.md)). It receives no egress socket or Connector grant, even if the start snapshot carries pi rules. Saving Claude Code omits the network field. Switching back to pi or Managed Agents in the console defaults to `none`.
 - **Denials on pi**: 403, a log line and an `egressDenials` record with run, host, port and reason. Never path, headers or body. Allowed calls are not recorded.
 - **Managed Agents**: `none` and `allowlist` map to `limited` networking (package managers off, MCP servers on), `open` to `unrestricted`. Each start reuses the saved cloud id only for identical rules. Different rules require a fresh id because another worker may still be opening a session with the previous id. The API must confirm the id and exact rules before a session opens. Anthropic enforces them and reports no blocked call, so the service logs the rules applied to each session (`sandbox.network.applied`).
 - **Fail-closed**: proxy, socket or cloud environment unavailable ⇒ nothing starts. The self-test also checks, inside the container, that the egress proxy refuses.
@@ -37,7 +37,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - GitHub and package registries are not implicit in `allowlist`.
 - Concurrent starts or a failed store write can leave extra cloud environments. The store tracks only the latest id and rules. Each start uses the id it confirmed.
 - Cloud environments are never deleted by the service.
-- Rollback: set `Rete` to `Senza regole (come prima)`. Before going back to an older version do it for every environment: that version cannot read the field.
+- Before a rollback, set `Rete` to `Senza regole (come prima)` on pi and Managed Agents. Resave any Claude Code environments to clear previously stored rules. Older versions cannot read the field.
 - Real Anthropic environments and AWS are unverified.
 
 ## Adoption Impact

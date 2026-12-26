@@ -362,7 +362,7 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
    - pi reaches public addresses only, on ports 80 and 443, through `/run/egress-proxy.sock`. On the runner, instance metadata is always refused.
    - Nothing starts: the egress socket could not open, its self-test failed, or Anthropic did not confirm the rules.
    - A crash can leave stale `egress-*` folders in the temporary directory: delete them when no run is active.
-   - To revert, set `Senza regole (come prima)` on every environment before going back to an older version. The cloud environments named `foo-tag <environment id>` stay in the Anthropic account: delete them there.
+   - Before a downgrade, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules. The cloud environments named `foo-tag <environment id>` stay in the Anthropic account: delete them there.
    - Real Anthropic environments and AWS are unverified.
 9. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 

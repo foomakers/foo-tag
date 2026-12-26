@@ -102,6 +102,7 @@ export async function saveEnvironment(
   const parsed = environmentItemSchema.safeParse(item)
   if (!parsed.success) return invalid(parsed.error)
   const environment = parsed.data
+  if (environment.agent === 'claude-code') delete environment.network
   const { id } = environment
   if (!isNew(input) && !(await store.getEnvironment(id))) return { status: 'unknown' }
   const secret = findSecret(environment)

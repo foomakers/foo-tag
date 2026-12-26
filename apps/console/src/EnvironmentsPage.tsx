@@ -224,7 +224,7 @@ const bodyOf = (
   ...draft,
   ...(id && { id }),
   ...(effort && { effort }),
-  ...(network && { network: networkOf(network, domains) }),
+  ...(draft.agent !== 'claude-code' && network && { network: networkOf(network, domains) }),
   variables: variablesOf(variables),
 })
 
@@ -352,7 +352,7 @@ function useForm({ environment, list, send, saved }: FormProps) {
 
   const change = (part: Partial<Draft>) => {
     const next = { ...draft, ...part }
-    if (part.agent === 'claude-code') next.network = 'none'
+    if (part.agent && draft.agent === 'claude-code') next.network = 'none'
     setDraft('agent' in part || 'provider' in part ? fit(next, list.agents) : next)
   }
   const save = async () => {

@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 846ce49d62e1
+sourceRevision: 6de7098b6dcd
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -348,7 +348,7 @@ Essayez : choisissez `Limitata`, écrivez `github.com, https://npmjs.org` et app
 
 ![Le même formulaire après l’enregistrement de github.com, https://npmjs.org : le champ des domaines est marqué et le message dit que https://npmjs.org n’est pas un domaine valide](/images/console/environment-network.png)
 
-- Pour revenir en arrière, choisissez `Senza regole (come prima)`. Faites-le sur chaque environnement avant de revenir à une version sans règles réseau : cette version ne sait pas les lire.
+- Avant de revenir à une version sans règles réseau, choisissez `Senza regole (come prima)` pour chaque environnement pi et Managed Agents. Pour Claude Code, ouvrez chaque environnement et appuyez sur **Salva** pour supprimer les éventuelles règles masquées.
 - Ce qu’applique chaque agent : [Docker](/docs/operations/sandbox-docker#réseau), [Managed Agents](/docs/operations/sandbox-managed-agents#réseau), [Sécurité](/docs/concepts/security#règles-réseau).
 
 #### Choisir la valeur par défaut
