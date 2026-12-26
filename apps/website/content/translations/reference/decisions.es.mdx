@@ -1,7 +1,7 @@
 ---
 title: 'Decisiones de arquitectura'
 description: 'Resumen de los ADR aceptados detrás de FooTag.'
-sourceRevision: 2c3338053b85
+sourceRevision: 20c6ca15fec4
 ---
 
 | ADR     | Decisión                                                                                                                                                                                                                                                                                                                          |
@@ -32,5 +32,6 @@ sourceRevision: 2c3338053b85
 | ADR-024 | **Agentes de Docker** — pi sigue activo por defecto. Los administradores de la organización instalan una versión fija de Claude Code. El propietario acepta el coste de las llamadas de los usuarios a la API de Anthropic a través del proxy del servicio. Modifica ADR-004 y ADR-005. |
 | ADR-025 | **Un sandbox sobrevive a su ejecución**: un contenedor pi espera la siguiente petición del hilo durante el auto-stop de su entorno, una sesión de Managed Agents mientras acepte peticiones; si no, un sandbox nuevo recibe el contexto del hilo. Ninguna capability válida entre ejecuciones (modifica ADR-004, ADR-012 y ADR-021). |
 | ADR-026 | **Reglas de red de los sandboxes**: cada entorno no permite ningún destino, permite los dominios de la lista o cualquier destino público; pi sale solo por un egress proxy en un tercer socket por contenedor que registra los rechazos, Managed Agents por un entorno cloud creado por el servicio (modifica ADR-003). |
+| ADR-027 | Los **parches con nombre** conservan los cambios cuando el servicio detiene el sandbox. Docker usa Git aislado y Managed Agents usa archivos de sesión. Un miembro autorizado puede recuperar el parche en el mismo canal sobre el commit original durante 30 días de forma predeterminada. |
 
 El propio sitio web es una exportación estática en Cloudflare Pages, registrada como una entrada del decision log.

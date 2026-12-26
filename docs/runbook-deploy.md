@@ -50,6 +50,65 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
 8. **Channel access**. Set [the initial channel admin IDs](../README.md#channel-access) before
    starting the service with this release. A channel with no grants refuses every mention and command.
 
+### Named sandbox patches
+
+Configure the same private archive on the service, Lambda worker and Docker runner. Use the host
+`.env`, EC2 provider SecureString (§6) or serverless environment SecureString (§7) as appropriate.
+Keep keys out of agent environments. Set these values before accepting jobs and restart the processes
+after changes.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Required for saves | Use the run archive with permission to put and get `patches/*` in addition to existing run permissions |
+| `S3_REGION` | `us-east-1` | Signing region for the service archive. On AWS match the bucket and regional endpoint |
+| `PATCH_RETENTION_DAYS` | `30` | Positive whole days from save. Match the bucket rule below |
+| `PATCH_MAX_BYTES` | `5000000` | Positive whole bytes for the complete encoded diff (5 MB by default) |
+
+**AWS.** Each host stack and the serverless stack provision a retained private archive bucket.
+Use the `ArchiveBucket` stack output as `S3_BUCKET` for a new archive. For an existing archive
+keep its settings and add the same rule there. Never use the console bucket. Deploy with
+`-c patchRetentionDays=30` or your chosen value. Verify the rule on the bucket the service actually uses.
+
+```bash
+aws s3api get-bucket-lifecycle-configuration --bucket "$S3_BUCKET" --region "${S3_REGION:-us-east-1}"
+```
+
+Look for an enabled expiration rule with prefix `patches/` and the configured number of days.
+Preserve all other rules, including those for backups. For a versioned archive also expire noncurrent
+patch versions. [S3 rounds expiration to UTC midnight](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html).
+The service refuses restore at the recorded expiry even if storage cleanup runs later.
+
+**MinIO.** On the operator's configured `local` alias, inspect the rules first. If the patch rule is
+absent, [add it once](https://docs.min.io/aistor/reference/cli/mc-ilm-rule/mc-ilm-rule-add/).
+Use the same prefix on an existing bucket. Never apply this expiration to the whole bucket.
+
+```bash
+mc ilm rule ls "local/$S3_BUCKET"
+mc ilm rule add --prefix "patches/" --expire-days "${PATCH_RETENTION_DAYS:-30}" "local/$S3_BUCKET"
+mc ilm rule ls "local/$S3_BUCKET"
+```
+
+**Verify and recover.** On each deployed agent, edit a harmless file and stop the sandbox.
+The service records `save_patch` before putting a patch, reads it back, verifies SHA-256 and
+stores its name, base and expiry. Check for a verified operation and the matching thread notice.
+From another thread in the same channel, send `restore <name>` as an allowed member.
+Confirm the commit and file. Check refusal in a different channel and with an expired test record.
+A clean tree produces no patch notice.
+
+If the thread reports “not saved”, check the operation status, archive permissions, object size
+and temporary disk space. Nested Git repositories and submodules fail capture. On Docker, preserve
+the UUID workspace in the service's temporary directory on the host or runner before cleanup.
+Treat its contents as untrusted. Recover files in isolation without running its Git hooks or scripts.
+Managed Agents needs an extra turn and [session file access](https://platform.claude.com/docs/en/managed-agents/files).
+Check provider availability and the turn result. The provider controls the lifetime of session files.
+Restore uploads request a one-hour expiry. There is no retained host copy for that agent.
+
+**Rollback.** Drain queued restores before reverting worker, service and runner together.
+Older builds cannot restore patches. Leave the bucket and prefix rule in place for remaining
+objects, including any unverified upload. The SQLite `patches` table and DynamoDB `PATCHES` records
+can stay. Metadata distinguishes expired names from unknown ones. Before shortening a lifecycle,
+let patches with longer promised retention expire.
+
 ### Pilot configuration
 
 - `SLACK_THREAD_FOLLOW_HOURS` defaults to 24 hours after the latest authorized Slack mention. Set a positive number of hours to change the window or `off` to restore author-specific reply routing.
@@ -304,7 +363,8 @@ One stack per provider: `FooTag-docker-pi`, `FooTag-managed-agents`. No inbound 
 pnpm --filter @learnn/infra synth -c instanceType=t4g.large -c volumeGib=50 -c ref=v1.2.3
 ```
 
-Context keys: `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref`.
+Context keys include `instanceType`, `volumeGib` (positive integer), `repoUrl`, `ref` and
+[`patchRetentionDays`](#named-sandbox-patches).
 
 1. Before deploy, create the SecureStrings `/foo-tag/<provider>/env` (full `.env` content, § 1.5;
    `SANDBOX_PROVIDER` is appended by the host) and `/foo-tag/<provider>/clone-token` (read-only

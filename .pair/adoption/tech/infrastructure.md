@@ -31,6 +31,7 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 - SQLite on a local persistent volume, replicated by Litestream.
 - MinIO (local container) is the S3-compatible storage for database replication and job output/manifests; replaced by the provider's object storage on the VPC.
+- The private archive also holds [named sandbox patches](./adr/adr-027-named-sandbox-patches.md). Match the MinIO or CDK lifecycle on `patches/` to `PATCH_RETENTION_DAYS` (30 by default). The service caps each patch at `PATCH_MAX_BYTES` (5,000,000 by default). Keep replicas, run results and console assets outside this rule. See the [deploy runbook](../../../docs/runbook-deploy.md#named-sandbox-patches).
 
 ## CI/CD
 

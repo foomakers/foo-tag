@@ -125,6 +125,7 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 | `status` | Phase, sandbox (`none`, `active`, `idle`, `stopped`), blocks, last save, writes made, cost |
 | `stop` | Revoke execution and grants, keep inputs, add `manual_stop`. Between runs it only ends the idle sandbox |
 | `resume` | Remove `manual_stop` (other blocks stay) |
+| `restore <name>` | Any allowlisted member in the original channel can open a fresh sandbox on the patch's repository and base. Refuse an active or idle sandbox, a conflicting repository, an unknown name or an expired patch. Existing blocks stay |
 | `redo: <text>` | Stop, save, start a new run with that text as first input |
 | `close` | Archive after a verified save (confirmation, permission rechecked on click) |
 | `reopen` | Reopen the job with a new generation |
@@ -141,6 +142,8 @@ The other admin-only commands (`unblock`, `budget`, `connectors`) are available 
 Channel admins use `agent allowlist add|remove` and `agent admin add|remove` with a channel ID and a Slack user ID. The CLI [verifies the operator's Slack identity](../decision-log/2026-12-12-channel-access.md) before each change.
 
 ## Messages
+
+- A verified [patch](./adr/adr-027-named-sandbox-patches.md) gets one notice with the exact restore command and UTC expiry. A clean tree stays silent. On failure say “not saved”. Successful restore names the patch and short commit in the progress message. `resume` never applies a patch.
 
 - The bot replies **in the user's language**, Italian by default; command names stay in English.
 - In Slack, an authorized mention starts or renews a 24-hour follow window by default. Ordinary replies from any allowlisted member can be checked with up to ten earlier eligible inputs. A useful answer, correction, or suggestion appears once in the thread. Chatter and failed passive checks produce no message, reaction, or progress. Ignore `//` notes and ordinary replies outside the window. Commands and active jobs keep their normal handling.

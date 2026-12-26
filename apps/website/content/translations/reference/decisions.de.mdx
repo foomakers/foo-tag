@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter FooTag.'
-sourceRevision: 2c3338053b85
+sourceRevision: 20c6ca15fec4
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                                                                                                                                                                     |
@@ -32,5 +32,6 @@ sourceRevision: 2c3338053b85
 | ADR-024 | **Docker-Agenten** — pi bleibt standardmäßig aktiv. Org-Admins installieren eine festgelegte Version von Claude Code. Der Betreiber akzeptiert die Kosten der API-Aufrufe, die Nutzer über den Dienstproxy an Anthropic senden. Ergänzt ADR-004 und ADR-005. |
 | ADR-025 | **Eine Sandbox überdauert ihren Lauf**: Ein pi-Container wartet für den Auto-Stop seiner Umgebung auf die nächste Anfrage des Threads, eine Managed-Agents-Sitzung, solange sie Anfragen annimmt; sonst erhält eine neue Sandbox den Thread-Kontext. Zwischen zwei Läufen gibt es keine gültige Capability (ändert ADR-004, ADR-012 und ADR-021). |
 | ADR-026 | **Netzwerkregeln der Sandboxes**: Jede Umgebung erlaubt kein Ziel, die aufgeführten Domains oder jedes öffentliche Ziel; pi kommt nur über einen Egress-Proxy auf einem dritten Socket pro Container nach außen, der Ablehnungen protokolliert, Managed Agents über eine vom Dienst angelegte Cloud-Umgebung (ändert ADR-003). |
+| ADR-027 | **Benannte Patches** sichern Änderungen, wenn der Dienst die Sandbox beendet. Docker verwendet isoliertes Git, Managed Agents nutzt Sitzungsdateien. Berechtigte Mitglieder können den Patch im selben Kanal auf dem ursprünglichen Commit wiederherstellen, standardmäßig 30 Tage lang. |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.

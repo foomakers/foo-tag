@@ -41,7 +41,7 @@ Each run got a new sandbox. A second request in a thread lost the files of the f
 - The runner stays on up to `autoStopMinutes` plus `idleStopMinutes` after the last run (35 minutes by default, 5 before). Auto-stop 0 restores the previous cost.
 - A container of a crashed or redeployed service is removed at the next start of the service, from its record. Its workspace directory stays in the temporary directory.
 - A session keeps the repository grant it was opened with, which expires within an hour: a later `git fetch` inside it can fail.
-- Unsaved changes are lost with the sandbox until [#166](https://github.com/foomakers/foo-tag/issues/166).
+- [ADR-027](./adr-027-named-sandbox-patches.md) adds verified named patches when a sandbox stops. A member requests restore explicitly.
 - Run results are stored with the thread's record: the last five, up to 4,000 characters each.
 - Anthropic does not document the status of a refused session. A wrong guess costs one failed request: any other status leaves the session for a retry.
 - Rollback: set auto-stop to 0 on every pi environment. Before going back to an older version, remove the field from the stored environments: its strict schema refuses them ([runbook §7.1](../../../../docs/runbook-deploy.md)).

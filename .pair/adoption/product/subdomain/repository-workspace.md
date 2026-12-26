@@ -9,6 +9,7 @@ Give each job a working copy of the channel's repository with its own skills, an
 **Key Capabilities:**
 
 - Per-job clone at a recorded commit
+- Save edits, new files, deletions and local commits as one [named patch](../../tech/adr/adr-027-named-sandbox-patches.md) on stop. Exclude ignored files and every `.env*` path. Restore in the original channel on a fresh checkout of that commit.
 - Repository skills loaded only from the clone, validated
 - Shared skills from plugins of admin-added marketplaces, pinned by commit and switched on per channel; the repository's skill wins a name
 - Issue tracker resolution from the repository (or asked in the thread)
@@ -22,7 +23,7 @@ Operational necessity that makes the sandbox meaningful; standard techniques.
 Medium — clone time vs the 60 s start target, skill validation, tracker resolution.
 
 **Data Ownership:**
-Local repository copies, clone metadata (commit), per-repository tracker answers, marketplaces with their pin, where each plugin is on.
+Local repository copies, clone metadata (commit), channel-scoped patch records, per-repository tracker answers, marketplaces with their pin, where each plugin is on.
 
 **Dependencies:**
 
