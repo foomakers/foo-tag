@@ -1,6 +1,11 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
-import { plainText, type RunCheckpoint, type RunCheckpointRepository } from '@learnn/shared'
+import {
+  createLogger,
+  plainText,
+  type RunCheckpoint,
+  type RunCheckpointRepository,
+} from '@learnn/shared'
 import {
   ManagedAgentsSandboxProvider,
   type ResumeOutcome,
@@ -9,7 +14,7 @@ import {
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import type { ThreadKey, ThreadSandbox } from '@learnn/shared'
-import { jobKey } from '@learnn/session'
+import { jobKey, runConversation, type ThreadSandboxes } from '@learnn/session'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { RunControl } from '../continuation.js'
 import { conversationGroup, type QueueEnvelope } from '../queue.js'
@@ -82,6 +87,82 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 }
 
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
+
+it.each(['stream', 'history', 'continuation'])(
+  'saves changed files when a conversation without an environment ends (%s)',
+  async mode => {
+    const { ports, close } = openSqliteStorage()
+    onTestFinished(close)
+    const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
+    const control = new RunControl({ checkpoints, now: () => 1000 })
+    const { teamId, channelId, userId } = message
+    const thread = { teamId, channelId, threadTs: '1.1' }
+    const repo = 'org/app'
+    const commit = 'a'.repeat(40)
+    const objects = new InMemoryObjectStore()
+    const report = vi.fn()
+    const sdk = new FakeManagedAgentsSdk()
+    const capture = vi.spyOn(sdk, 'capturePatch').mockResolvedValueOnce('changed files')
+    const provider = new ManagedAgentsSandboxProvider({
+      sdk,
+      resolveMount: async () => ({ commit, skills: [] }),
+      patches: {
+        store: objects,
+        patches,
+        integrity: ports.integrity,
+        retentionDays: 7,
+        maxBytes: 512,
+        report,
+      },
+      ...(mode !== 'stream' && { continuation: control }),
+    })
+    const start = provider.startJob.bind(provider)
+    provider.startJob = async request => {
+      const job = await start(request)
+      if (mode !== 'continuation' || sdk.opened.length > 1) sdk.completeTurn(job.jobId)
+      return job
+    }
+    const sandboxes: ThreadSandboxes = {
+      store,
+      capture: (thread, box) =>
+        provider.captureChanges(box.sandboxId, {
+          thread,
+          repo: box.repo ?? '',
+          commit: box.commit,
+        }),
+    }
+    const { deps } = setup(done)
+    const logger = createLogger('silent')
+    const sandbox = { provider, logger, progress: deps.chat.progress }
+    const ask = (prompt: string) =>
+      runConversation({ sandbox, sandboxes, logger }, { thread, repo, prompt, userId })
+    control.begin({ message, deadlineAt: 0 })
+    await ask('edit a file')
+    if (mode === 'continuation') {
+      expect(capture).not.toHaveBeenCalled()
+      const { sessionId, runId } = control.yielded!
+      sdk.completeTurn(sessionId)
+      const resume = {
+        ...deps.resume,
+        resume: (_: string, r: ResumeRequest) => provider.resumeJob(r),
+      }
+      await continueRun({ ...deps, resume, control, sandboxes }, { ...q(1), runId }, 5000)
+    }
+    expect(await store.get(jobKey(thread))).toMatchObject({ state: 'stopped', commit })
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      thread,
+      expect.objectContaining({ status: 'saved' }),
+    )
+    expect([...objects.objects.values()]).toEqual(['changed files'])
+    expect(await patches.get(teamId, channelId, report.mock.calls[0]![1].name)).toMatchObject({
+      repo,
+      baseCommit: commit,
+    })
+    await ask('start over')
+    expect(sdk.opened).toHaveLength(2)
+    expect(report).toHaveBeenCalledOnce()
+  },
+)
 
 describe('continueRun', () => {
   it.each(['final reply', 'checkpoint', 'patch notice', 'run cap'])(
@@ -342,11 +423,32 @@ describe('the thread sandbox of a continued run (#165)', () => {
 
   it('waits for the next request once the run completes, from its last event', async () => {
     const t = await kept({ ...done, cursor: 'e9' })
-    await continueRun(t.deps, q(1), 5000)
+    const capture = vi.fn()
+    await continueRun({ ...t.deps, sandboxes: { ...t.deps.sandboxes, capture } }, q(1), 5000)
+    expect(capture).not.toHaveBeenCalled()
     expect(await t.sandbox()).toEqual({
       ...{ ...running, state: 'idle', cursor: 'e9', lastRunEndedAt: 1000 },
       results: [{ at: 1000, text: 'answer' }],
     })
+  })
+
+  it('captures an older checkpoint without a snapshot or one-shot metadata', async () => {
+    const sandbox: ThreadSandbox = {
+      conversation: thread,
+      sandboxId: 's',
+      state: 'active',
+      startedAt: 1,
+      results: [],
+      commit: 'a'.repeat(40),
+    }
+    const t = await kept(done, 1000, sandbox)
+    const capture = vi.fn()
+    await continueRun({ ...t.deps, sandboxes: { ...t.deps.sandboxes, capture } }, q(1), 5000)
+    expect(capture).toHaveBeenCalledExactlyOnceWith(
+      { teamId: message.teamId, channelId: message.channelId, threadTs: '1.1' },
+      sandbox,
+    )
+    expect((await t.sandbox())?.state).toBe('stopped')
   })
 
   it('repairs a failed sandbox save on redelivery without repeating the answer or result', async () => {
