@@ -116,6 +116,7 @@ export async function savePatch(
   if (!patch) return { status: 'unchanged' }
   const { integrity, store, patches, maxBytes, retentionDays } = deps
   let operation: number | undefined
+  let outcome: Extract<PatchNotice, { status: 'saved' }>
   try {
     operation = await recordOperation(integrity, { runId, type: 'save_patch', status: 'uncertain' })
     if (Buffer.byteLength(patch) > maxBytes) throw new Error('Patch exceeds size limit')
@@ -129,12 +130,20 @@ export async function savePatch(
     if (saved === undefined || hashOf(saved) !== hash) throw new Error('Patch verification failed')
     const record = { teamId, channelId, repo, baseCommit, name, expiresAt, objectKey, hash }
     if (!(await patches.create(record)).applied) throw new Error('Patch name in use')
-    await resolveOperation(integrity, operation, 'verified')
-    return { status: 'saved', name, expiresAt }
+    outcome = { status: 'saved', name, expiresAt }
   } catch {
     // A ledger outage leaves the operation uncertain. Never log workspace or store errors.
     if (operation !== undefined)
       await resolveOperation(integrity, operation, 'failed').catch(() => undefined)
     return { status: 'failed' }
   }
+  // Storage and metadata are verified. Retry only the local ledger acknowledgment.
+  // If it remains unavailable, leave its operation uncertain, not falsely failed.
+  const acknowledge = () => resolveOperation(integrity, operation, 'verified')
+  return acknowledge()
+    .catch(acknowledge)
+    .then(
+      () => outcome,
+      () => ({ status: 'failed' as const }),
+    )
 }

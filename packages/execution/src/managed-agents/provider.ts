@@ -652,7 +652,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const outcome = await (async () => {
       if (!commit || !repo || !sdk.capturePatch) throw new Error('Patch unavailable')
       const patch = await sdk.capturePatch(sessionId, commit, patches.maxBytes)
-      return savePatch(patches, {
+      const outcome = await savePatch(patches, {
         ...thread,
         repo,
         baseCommit: commit,
@@ -660,6 +660,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         runId: sessionId,
         name: reservedName,
       })
+      if (outcome.status === 'failed') {
+        const committed = await recoverPatchNotice(patches, reservedName, { thread, repo, commit })
+        if (committed) return committed
+      }
+      return outcome
     })().catch(() => ({ status: 'failed' as const }))
     if (outcome.status === 'unchanged') return resolveOperation(integrity, plan.id, 'verified')
     // A failed notification must retry the same name, without another capture turn or PUT.
@@ -951,10 +956,13 @@ async function deliverNotice(
   outcome: PatchNotice,
 ) {
   const { integrity } = patches
+  const operation = await integrity.getOperation(id)
+  if (!operation) throw new Error('Patch capture unconfirmed')
   const delivery = await integrity.planCall({
-    runId: String(id),
+    runId: operation.runId,
     type: 'patch_notice',
     callKey: JSON.stringify(['patch_notice', id]),
+    input: outcome.status === 'saved' ? { name: outcome.name } : {},
   })
   if (!delivery.planned && delivery.state === 'succeeded') return
   if (!(await integrity.transitionOperation(delivery.id, { from: 'planned', to: 'in_flight' })))
