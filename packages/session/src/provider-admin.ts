@@ -208,15 +208,16 @@ export async function saveSubscription(
   if (!deps) return { status: 'unavailable' }
   const { provider: id } = check
   const before = await deps.config.getSubscription(id)
-  const verdict = key ? await deps.checkKey(key) : 'accepted'
-  if (verdict !== 'accepted') return { status: `key-${verdict}` }
-
-  const access = key
-    ? { keyRef: await deps.secrets.put(`provider/${id}`, key), keyHint: keyHint(key) }
-    : before
-  if (!access) return { status: 'key-required' }
-  const { keyRef, keyHint: hint } = access
-  await deps.config.saveSubscription({ id, on, models, keyRef, keyHint: hint })
+  const settings = { id, on, models }
+  if (key) {
+    const verdict = await deps.checkKey(key)
+    if (verdict !== 'accepted') return { status: `key-${verdict}` }
+    const keyRef = await deps.secrets.put(`provider/${id}`, key)
+    await deps.config.saveSubscription({ ...settings, keyRef, keyHint: keyHint(key) })
+  } else {
+    if (!before) return { status: 'key-required' }
+    await deps.config.saveSubscription(settings)
+  }
   const fields: string[] = (['on', 'models'] as const).filter(
     field => JSON.stringify(before?.[field]) !== JSON.stringify(change[field]),
   )

@@ -66,6 +66,14 @@ export const subscriptionSettingsSchema = z.strictObject({
   keyHint: keyHintSchema,
 })
 export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>
+type SubscriptionWrite = SubscriptionSettings | Pick<SubscriptionSettings, 'id' | 'on' | 'models'>
+
+/** Resolve a keyless edit against the row protected by the adapter's atomic write. */
+export function subscriptionForSave(change: SubscriptionWrite, stored: unknown) {
+  if ('keyRef' in change || 'keyHint' in change) return subscriptionSettingsSchema.parse(change)
+  const { keyRef, keyHint } = subscriptionSettingsSchema.parse(stored)
+  return subscriptionSettingsSchema.parse({ ...change, keyRef, keyHint })
+}
 
 /** Keep the submitted id for the shared-use check, including named refusals. */
 export const subscriptionChangeSchema = subscriptionSettingsSchema
@@ -77,8 +85,8 @@ export const subscriptionChangeSchema = subscriptionSettingsSchema
   })
 
 export interface SubscriptionStore {
-  /** All-or-nothing write of settings and, when on, zero prices. Keep prior prices for running jobs. */
-  saveSubscription(settings: SubscriptionSettings): Promise<void>
+  /** Atomically retain the current reference and hint when omitted. Add zero prices when on and keep prior prices. */
+  saveSubscription(settings: SubscriptionWrite): Promise<void>
   getSubscription(id: SubscriptionSettings['id']): Promise<SubscriptionSettings | undefined>
 }
 

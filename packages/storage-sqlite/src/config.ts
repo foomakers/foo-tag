@@ -4,6 +4,7 @@ import {
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
+  subscriptionForSave,
   subscriptionSettingsSchema,
   connectorDefinitionSchema,
   githubAppSchema,
@@ -245,15 +246,15 @@ const agentStore = (db: Db): AgentStore => ({
 
 const subscriptionStore = (db: Db): SubscriptionStore => ({
   saveSubscription: async settings => {
-    const doc = subscriptionSettingsSchema.parse(settings)
     db.transaction(() => {
+      const doc = subscriptionForSave(settings, read(db, 'subscription', settings.id))
       upsert(db, 'subscription', doc.id, doc)
       if (!doc.on) return
       const activate = db.prepare(
         'INSERT INTO budget_subscription_tariffs (provider, model) VALUES (?, ?) ON CONFLICT DO NOTHING',
       )
       for (const model of doc.models) activate.run(doc.id, model)
-    })()
+    }).immediate()
   },
   getSubscription: async id => {
     const doc = read(db, 'subscription', id)

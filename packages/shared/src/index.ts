@@ -308,6 +308,7 @@ export {
   channelBindingItemSchema,
   channelDefaultsSchema,
   subscriptionChangeSchema,
+  subscriptionForSave,
   subscriptionProviderId,
   subscriptionSettingsSchema,
   githubAppSchema,

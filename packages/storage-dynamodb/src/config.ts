@@ -3,6 +3,7 @@ import {
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
+  subscriptionForSave,
   subscriptionSettingsSchema,
   connectorDefinitionSchema,
   githubAppSchema,
@@ -114,18 +115,22 @@ const agentStore = (t: Table): AgentStore => ({
 
 const subscriptionStore = (t: Table): SubscriptionStore => ({
   saveSubscription: async settings => {
-    const doc = subscriptionSettingsSchema.parse(settings)
-    const sk = subscriptionKey(doc.id)
-    // The console can Get and Put CONFIG items. Guard the union against concurrent activations.
+    const sk = subscriptionKey(settings.id)
+    // A rotation can leave pricedModels unchanged. Compare both on every conditional put.
     for (let attempt = 0; attempt < 8; attempt++) {
-      const previous = (await t.get(P.config, sk))?.['pricedModels'] as string[] | undefined
+      const item = await t.get(P.config, sk)
+      const doc = subscriptionForSave(settings, item?.['doc'])
+      const previous = item?.['pricedModels'] as string[] | undefined
       const pricedModels = [...new Set([...(previous ?? []), ...(doc.on ? doc.models : [])])]
-      const saved = await t.put(
-        { pk: P.config, sk, doc, pricedModels },
-        previous ? 'pricedModels = :previous' : 'attribute_not_exists(pricedModels)',
-        undefined,
-        previous ? { ':previous': previous } : undefined,
-      )
+      const next = { pk: P.config, sk, doc, pricedModels }
+      const saved = item
+        ? await t.put(
+            next,
+            '#doc = :doc AND pricedModels = :previous',
+            { '#doc': 'doc' },
+            { ':doc': item['doc'], ':previous': previous },
+          )
+        : await t.put(next, 'attribute_not_exists(pk)')
       if (saved) return
     }
     throw new StorageError('subscription save kept conflicting', { transient: true })
