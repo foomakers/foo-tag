@@ -34,7 +34,7 @@ const environment = (agent: AgentId, model: string): EnvironmentItem => ({
 })
 
 /** The serverless wiring: the sandbox settings come from the secrets, not from the process. */
-async function wire(agent: AgentId, model?: string) {
+async function wire(agent: AgentId, over: Partial<EnvironmentItem> = {}) {
   for (const name of ['SANDBOX_PROVIDER', 'ANTHROPIC_AGENT_ID', 'ANTHROPIC_ENVIRONMENT_ID'])
     vi.stubEnv(name, undefined)
   const db = openTestDb()
@@ -46,7 +46,7 @@ async function wire(agent: AgentId, model?: string) {
     commandAllowlist: ['U_HUMAN'],
     channels: [{ channelId, ...members }],
   })
-  const item = environment(agent, model ?? config.anthropic.model)
+  const item = { ...environment(agent, config.anthropic.model), ...over }
   await ports.config.putEnvironment(item)
   await ports.config.setOrgDefaultEnvironment(item.id)
   await ports.config.putChannelDefaults({ channelId, repos: ['org/web'], defaultRepo: 'org/web' })
@@ -133,6 +133,15 @@ describe('an environment on pi', () => {
     expect(await run.core.providerOf(thread)).toBe('docker-pi')
   })
 
+  it('hands its network rules over with both', async () => {
+    const network = { level: 'allowlist' as const, domains: ['github.com'] }
+    const run = await wire('pi', { network })
+    for (const [, text] of requests) await run.say(text)
+    const snapshot = expect.objectContaining({ network })
+    expect(run.conversation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ snapshot }))
+    expect(run.skill.invocations).toMatchObject([{ start: { snapshot } }])
+  })
+
   it('replies once if the queued turn cannot read its context, without starting a sandbox', async () => {
     const run = await wire('pi')
     vi.spyOn(run.ports.execution.threadSandboxes, 'get').mockRejectedValueOnce(
@@ -215,7 +224,7 @@ describe('an environment on Managed Agents', () => {
 it.each(requests)(
   'refuses %s when the model is not allowed, listing the valid ones',
   async (_, text) => {
-    const run = await wire('managed-agents', 'gone')
+    const run = await wire('managed-agents', { model: 'gone' })
     await run.say(text)
     expect(run.managed).not.toHaveBeenCalled()
     expect(run.said()).toMatch(/`gone` is not available in environment `Env managed-agents`/)

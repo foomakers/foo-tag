@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: Exécutez pi ou Claude Code dans un conteneur Docker isolé.
-sourceRevision: d15e88cd5186
+sourceRevision: ac192c168523
 ---
 
 L’[environnement](/docs/operations/configuration#environnements) du fil détermine le choix entre **pi** et **Claude Code**. Chaque sandbox démarre avec un clone du dépôt à un commit fixe. Le service tourne sur l’hôte dans un processus Node. Les étapes ci-dessous préparent l’agent par défaut, `pi --mode rpc`.
@@ -86,13 +86,37 @@ Le premier test provoque un échec de construction, puis réessaie avec la versi
 3. Le bot lit l’environnement du fil. Le `model` et l’`effort` du fil l’emportent sur ceux de l’environnement.
 4. Le conteneur démarre sur cet hôte. Dans la stack serverless, il démarre sur le runner EC2, jamais dans Lambda.
 
-Le script de configuration de l’environnement s’exécute d’abord, avec ses variables. Le conteneur n’a pas de réseau : un script qui télécharge des paquets échoue, et le run avec lui.
+Le script de configuration de l’environnement s’exécute d’abord, avec ses variables. Avec des règles réseau explicites, la configuration utilise Bash avec `-e` et `pipefail`. Une erreur non gérée bloque le démarrage même si la dernière commande du pipeline réussit. Utilisez `curl --fail` pour traiter un refus HTTP comme une erreur. Pour les téléchargements facultatifs, utilisez `||` et une copie locale de secours. Voir [règles réseau](#réseau).
 
 Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effort peuvent encore changer, pour le run suivant :
 
 ![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés ; Modello gpt-example et Effort high peuvent encore changer](/images/console/tune-pi.png)
 
 Essayez : demandez une modification de code, envoyez `tune`, choisissez un autre effort et appuyez sur **Salva**. La demande suivante l’utilise. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
+
+## Réseau
+
+Seul pi utilise le proxy de sortie. Claude Code et son script de configuration n’ont pas accès au réseau externe.
+
+Le conteneur n’a de réseau à aucun niveau. Quand son environnement a des [règles réseau](/docs/operations/configuration#règles-réseau), le service ouvre un troisième socket pour le conteneur, `/run/egress-proxy.sock`, et définit les variables de proxy (`HTTP_PROXY`, `HTTPS_PROXY`) pour le script de configuration et pour pi. Sans règles, il n’y a ni socket ni sortie.
+
+Avec `Limitata` et les domaines `github.com, *.npmjs.org` :
+
+| Appel | Résultat |
+| --- | --- |
+| `https://github.com` | Transmis |
+| `https://registry.npmjs.org` | Transmis |
+| `https://api.github.com`, `https://npmjs.org` | 403 `domain-not-allowed` |
+| `https://github.com:8443` | 403 `port-not-allowed` : 80 et 443 seulement |
+| Un nom autorisé qui se résout en adresse privée, de loopback ou de métadonnées | 403 `address-not-public` |
+
+`Nessuna` refuse tous les appels avec `network-none`. `Completa` n’applique que les deux dernières lignes. L’appelant voit 403 ; le service journalise `sandbox.egress.denied` avec le run, l’hôte, le port et le motif, jamais le chemin ni le corps. Le modèle et les outils de l’entreprise utilisent leurs propres sockets et fonctionnent toujours.
+
+- Utilisez des clients HTTP et HTTPS compatibles avec le proxy. Le conteneur n’a pas d’accès direct à Internet.
+- Avant d’ouvrir un tunnel `CONNECT`, le proxy vérifie le nom d’hôte, les adresses IP issues de la résolution DNS et le port (80 ou 443). Il transmet le trafic sans examiner le protocole utilisé dans le tunnel.
+- Si le socket ou sa vérification échoue, aucun conteneur n’exécute pi.
+
+![Page « Ambienti » de la console : l’environnement pi « Web app » est sur Limitata avec les domaines github.com et *.npmjs.org](/images/console/environments.png)
 
 ## Entre deux demandes
 
@@ -133,7 +157,7 @@ Ces résultats proviennent d’une relecture automatique avec un Connector synth
 
 ## Ce que reçoit le conteneur
 
-Pas de réseau, un utilisateur non root (10001), un système de fichiers racine en lecture seule, toutes les capabilities retirées, `no-new-privileges`, 1 GiB de mémoire, 256 processus, le clone du dépôt et deux sockets propres, pour le modèle et pour les outils de l’entreprise. Pas de clé API, pas de `.env`, pas de socket Docker. Le profil est vérifié à la création du conteneur : un conteneur qui dérive est refusé.
+Pas de réseau, un utilisateur non root (10001), un système de fichiers racine en lecture seule, toutes les capabilities retirées, `no-new-privileges`, 1 GiB de mémoire, 256 processus, le clone du dépôt et deux sockets propres, pour le modèle et pour les outils de l’entreprise, plus un pour le [réseau](#réseau) quand l’environnement a des règles. Pas de clé API, pas de `.env`, pas de socket Docker. Le profil est vérifié à la création du conteneur : un conteneur qui dérive est refusé.
 
 ## Vérifier que ça marche
 
@@ -156,6 +180,7 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 | Le service échoue au démarrage en nommant `PI_IMAGE` | Vide, avec des espaces ou commençant par `-`. Utilisez une référence d’image simple. |
 | pi n’a aucun outil de l’entreprise | Le canal n’a aucun Connector, ou la sélection du fil l’exclut : vérifiez les canaux du Connector et `tune`. Les outils sont lus au démarrage du sandbox. |
 | Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket refuse les appels quand le sandbox est inactif ou quand le jeton de 24 heures expire. Lancez une nouvelle exécution pour obtenir un nouveau jeton. Après un plantage, ne supprimez les dossiers résiduels qu’une fois tous les conteneurs arrêtés, y compris ceux qui étaient inactifs. |
+| Un téléchargement ou un script de configuration échoue avec 403 | Les règles de l’environnement bloquent l’hôte : cherchez `sandbox.egress.denied` dans le journal du service, puis demandez à un admin de l’organisation d’ajouter le domaine. |
 | Job refusé avec un message de ressources | Le disque ou la mémoire libre est sous `ADMISSION_MIN_DISK_BYTES` ou `ADMISSION_MIN_MEMORY_BYTES`, ou 4 runs sont actifs (il est mis en file). |
 | `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, sockets). Revérifiez `PI_IMAGE`. Si elle est valide, considérez-le comme un bug et signalez-le. |
 | `checkpoint_failed` | `S3_*` manquantes ou le bucket n’existe pas. Voir la [configuration](/docs/operations/configuration). |

@@ -7,6 +7,7 @@ import {
   type DockerPiSandboxProvider,
   type Continuation,
   type ConnectorsFor,
+  type ManagedAgentsProviderDeps,
   ManagedAgentsSandboxProvider,
   ManagedAgentsSessionError,
   type ReportLeftOut,
@@ -63,23 +64,22 @@ interface ProviderOptions {
   docker?: (() => PiOwner) | undefined
   /** Connector tools of the Managed Agents runs; docker-pi gets them from `docker`. */
   connectors?: ConnectorsFor | undefined
+  /** What Managed Agents needs to apply network rules; without it they are refused. */
+  cloud?: ManagedAgentsProviderDeps['cloud']
 }
 
 /**
  * The provider an environment names, else the channel's configured one. Resolved only for a sandbox
  * route, so its availability cannot disable read-only replies.
+ * A failed checkout falls back to the remote head. A null checkout refuses an unbound repository.
  */
 export function configuredProvider(
   config: AppConfig,
-  /**
-   * The checkout's commit and skills for a repository; failing falls back to the remote head,
-   * `null` refuses a repository no channel may use.
-   */
   checkedOut?: (repo: string, request?: StartJobRequest) => Promise<SessionMount | null> | null,
   options: ProviderOptions = {},
 ) {
   const { continuation, tokens = githubTokensFor(config), env = process.env } = options
-  const { docker, connectors, onLeftOut } = options
+  const { docker, connectors, cloud, onLeftOut } = options
   const resolveMount = async (repo: string, request?: StartJobRequest) => {
     const mount = checkedOut?.(repo, request)
     const checkout = mount && (await mount.catch(() => undefined))
@@ -100,6 +100,7 @@ export function configuredProvider(
       sdk: managedAgentsSdk(config, undefined, tokens, env),
       ...(continuation && { continuation }),
       ...(connectors && { connectors }),
+      ...(cloud && { cloud }),
       resolveMount,
       onLeftOut,
     }))

@@ -11,6 +11,8 @@ interface Constraint {
   allowed: string[]
 }
 
+type Level = 'none' | 'allowlist' | 'open'
+
 interface Environment {
   id: string
   name: string
@@ -20,6 +22,8 @@ interface Environment {
   effort?: string
   setupScript: string
   variables: { name: string; value: string }[]
+  /** Absent: saved before network rules, or without them. */
+  network?: { level: Level; domains?: string[] }
   /** pi only; absent: the default. */
   autoStopMinutes?: number
   orgDefault: boolean
@@ -35,7 +39,10 @@ interface List {
   editable: boolean
 }
 
-/** The form's values; `variables` is one `NAME=value` per line, an empty effort is no effort. */
+/**
+ * The form's values; `variables` is one `NAME=value` per line, an empty effort is no effort, an
+ * empty network is no rules.
+ */
 interface Draft {
   name: string
   agent: AgentId
@@ -44,6 +51,9 @@ interface Draft {
   effort: string
   setupScript: string
   variables: string
+  network: Level | ''
+  /** Separated by commas, spaces or lines. */
+  domains: string
   /** As typed: the server judges it. */
   autoStopMinutes: string
 }
@@ -75,10 +85,13 @@ const LABELS: Record<string, string> = {
   provider: 'Provider',
   model: 'Modello di default',
   effort: 'Effort',
+  network: 'Rete',
+  domains: 'Domini consentiti',
   setupScript: 'Script di setup',
   variables: 'Variabili (non segrete)',
   autoStopMinutes: 'Auto-stop (minuti)',
 }
+const LEVELS: Record<Level, string> = { none: 'Nessuna', allowlist: 'Limitata', open: 'Completa' }
 const DEFAULT_AUTO_STOP = 30
 const FAILED = 'Modifica non riuscita. Riprova tra poco.'
 const REFUSALS: Record<string, string> = {
@@ -96,6 +109,8 @@ const variablesOf = (text: string) =>
       return { name, value: value.join('=') }
     })
 
+const domainsOf = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+
 function notAllowed({ field, allowed }: Constraint) {
   if (field === 'agent')
     return `Agent non disponibile. Ammessi: ${allowed.map(agentName).join(', ') || 'nessuno'}.`
@@ -110,7 +125,11 @@ function secret({ field = '', variable, rule }: Reply['body']) {
   return `${variable}: ${part} sembra quello di un segreto. Qui vanno solo valori non segreti.`
 }
 
-function invalidField({ field = '', index }: Reply['body'], { variables }: Draft) {
+function invalidField({ field = '', index }: Reply['body'], { variables, domains }: Draft) {
+  if (field === 'network')
+    return index === undefined
+      ? 'Specifica da 1 a 50 domini.'
+      : `Dominio ${domainsOf(domains)[index]} non valido: solo nomi come github.com o *.github.com.`
   if (field === 'autoStopMinutes')
     return `Valore non valido: ${LABELS[field]}. Serve un numero intero da 0 a 240.`
   if (field !== 'variables' || index === undefined)
@@ -173,19 +192,33 @@ function useEnvironments(props: PageProps) {
   return { list, unavailable, sending, send }
 }
 
+const networkDraft = ({ network }: Environment) => ({
+  network: network?.level ?? ('' as const),
+  domains: network?.domains?.join(', ') ?? '',
+})
+
 function draftOf(environment: Environment | undefined, agents: Agents): Draft {
   if (!environment) {
     const first = agents.pi?.[0]
     const model = first?.models[0] ?? ''
     const provider = first?.provider ?? ''
-    const empty = { name: '', effort: '', setupScript: '', variables: '' }
-    const autoStopMinutes = String(DEFAULT_AUTO_STOP)
-    return { ...empty, autoStopMinutes, agent: 'pi', provider, model }
+    const empty = { name: '', effort: '', setupScript: '', variables: '', domains: '' }
+    return {
+      ...empty,
+      agent: 'pi',
+      provider,
+      model,
+      network: 'none',
+      autoStopMinutes: String(DEFAULT_AUTO_STOP),
+    }
   }
-  const { name, agent, provider, model, effort = '', setupScript, variables } = environment
-  const lines = variables.map(v => `${v.name}=${v.value}`).join('\n')
-  const autoStopMinutes = String(environment.autoStopMinutes ?? DEFAULT_AUTO_STOP)
-  return { name, agent, provider, model, effort, setupScript, variables: lines, autoStopMinutes }
+  const { name, agent, provider, model, effort = '', setupScript } = environment
+  return {
+    ...{ name, agent, provider, model, effort, setupScript },
+    variables: environment.variables.map(v => `${v.name}=${v.value}`).join('\n'),
+    ...networkDraft(environment),
+    autoStopMinutes: String(environment.autoStopMinutes ?? DEFAULT_AUTO_STOP),
+  }
 }
 
 /** Provider and model move to the first allowed one when the current is not. */
@@ -199,14 +232,18 @@ function fit(draft: Draft, agents: Agents): Draft {
 
 const minutesOf = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : text)
 
+const networkOf = (level: Level, domains: string) =>
+  level === 'allowlist' ? { level, domains: domainsOf(domains) } : { level }
+
 const bodyOf = (
-  { effort, variables, autoStopMinutes, ...draft }: Draft,
+  { effort, variables, network, domains, autoStopMinutes, ...draft }: Draft,
   id: string | undefined,
 ) => ({
   ...draft,
   ...(draft.agent === 'pi' && { autoStopMinutes: minutesOf(autoStopMinutes) }),
   ...(id && { id }),
   ...(effort && { effort }),
+  ...(draft.agent !== 'claude-code' && network && { network: networkOf(network, domains) }),
   variables: variablesOf(variables),
 })
 
@@ -276,7 +313,7 @@ function Text({
   change,
   disabled,
   marked,
-}: FieldsProps & { name: 'name' | 'setupScript' | 'variables'; multiline?: boolean }) {
+}: FieldsProps & { name: 'name' | 'setupScript' | 'variables' | 'domains'; multiline?: boolean }) {
   return (
     <TextField
       label={LABELS[name]!}
@@ -286,6 +323,37 @@ function Text({
       invalid={marked === name}
       multiline={multiline}
     />
+  )
+}
+
+function Network({
+  environment,
+  ...fields
+}: FieldsProps & { environment: Environment | undefined }) {
+  const { draft, change, disabled, marked } = fields
+  if (draft.agent === 'claude-code') return null
+  const levels = Object.entries(LEVELS).map(([value, label]) => ({ value, label }))
+  const unset = environment ? [{ value: '', label: 'Senza regole (come prima)' }] : []
+  return (
+    <>
+      <Field name='network'>
+        <Select
+          label={LABELS['network']!}
+          options={[...unset, ...levels]}
+          value={draft.network}
+          onChange={value => change({ network: value as Draft['network'] })}
+          disabled={disabled}
+        />
+      </Field>
+      {draft.network === 'allowlist' && (
+        <Text
+          name='domains'
+          multiline
+          {...fields}
+          marked={marked === 'network' ? 'domains' : marked}
+        />
+      )}
+    </>
   )
 }
 
@@ -322,6 +390,7 @@ function useForm({ environment, list, send, saved }: FormProps) {
 
   const change = (part: Partial<Draft>) => {
     const next = { ...draft, ...part }
+    if (part.agent && draft.agent === 'claude-code') next.network = 'none'
     setDraft('agent' in part || 'provider' in part ? fit(next, list.agents) : next)
   }
   const save = async () => {
@@ -358,6 +427,7 @@ function Form(props: FormProps) {
           <AutoStop {...fields} />
         </div>
         <div className='flex flex-col gap-4'>
+          <Network environment={environment} {...fields} />
           <Text name='setupScript' multiline {...fields} />
           <Text name='variables' multiline {...fields} />
           <p className='text-sm text-tag-muted'>Una variabile per riga, nella forma NOME=valore.</p>
@@ -389,7 +459,7 @@ interface ItemProps {
 }
 
 function Item({ environment, editable, sending, open, makeDefault }: ItemProps) {
-  const { name, agent, provider, model, effort, orgDefault, invalid } = environment
+  const { name, agent, provider, model, effort, orgDefault, invalid, network } = environment
   const verb = editable ? 'Modifica' : 'Vedi'
   return (
     <article aria-label={name}>
@@ -403,6 +473,11 @@ function Item({ environment, editable, sending, open, makeDefault }: ItemProps) 
           {AGENTS[agent]} · {providerName(provider)} · {model}
           {effort && ` · effort ${effort}`}
         </p>
+        {agent !== 'claude-code' && (
+          <p className='text-sm'>
+            Rete: {network ? LEVELS[network.level].toLowerCase() : 'senza regole'}
+          </p>
+        )}
         <p className='text-sm text-tag-muted'>{autoStop(environment)}</p>
         <div className='mt-auto flex flex-wrap gap-2'>
           <Button variant='ghost' aria-label={`${verb} ${name}`} onClick={open}>

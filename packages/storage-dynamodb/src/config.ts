@@ -11,12 +11,13 @@ import {
   type AgentStore,
   type ConfigStore,
   type EnvironmentStore,
+  type CloudEnvironmentStore,
   type MarketplaceStore,
   type SubscriptionStore,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
-import { environmentStore } from './environments.js'
+import { cloudEnvironmentStore, environmentStore } from './environments.js'
 import { P, subscriptionKey } from './keys.js'
 import { marketplaceStore } from './marketplaces.js'
 import { providerCapOp } from './session-budget.js'
@@ -139,6 +140,7 @@ type AssistantConfig = Omit<
   ConfigStore,
   | ChatConfig
   | keyof EnvironmentStore
+  | keyof CloudEnvironmentStore
   | keyof AgentStore
   | keyof MarketplaceStore
   | keyof SubscriptionStore
@@ -199,6 +201,7 @@ export const configStore = (t: Table): ConfigStore => ({
   ...chatConfig(t),
   ...assistantConfig(t),
   ...environmentStore(t),
+  ...cloudEnvironmentStore(t),
   ...agentStore(t),
   ...marketplaceStore(t),
   ...subscriptionStore(t),

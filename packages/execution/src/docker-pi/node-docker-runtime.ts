@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdtemp, realpath, rmdir, stat } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { runIsolationSelfTest } from './isolation-self-test.js'
+import { egressSocketPath } from '../egress-proxy/socket.js'
+import { runIsolationSelfTest, type ProbeTargets } from './isolation-self-test.js'
 import { ISOLATION_PROFILE, isolationArgs } from './docker-lifecycle.js'
 import type {
   ContainerInspect,
@@ -153,8 +154,12 @@ async function hostCheck<T>(name: string, operation: Promise<T>): Promise<T> {
 }
 
 function socketRole(containerPath: string): string {
+  if (containerPath === egressSocketPath) return 'egress socket'
   return containerPath.startsWith('/run/model') ? 'model socket' : 'credential socket'
 }
+
+const egressPath = ({ sockets }: ContainerSpec) =>
+  sockets.find(s => s.containerPath === egressSocketPath)?.containerPath
 
 // On Linux -1 is every process the caller may signal, except itself and the container's first.
 // ESRCH: there was none.
@@ -224,21 +229,21 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       identities.add(`${socket.dev}:${socket.ino}`)
     }
     if (identities.size !== spec.sockets.length) {
-      throw new Error('credential and model proxies must use distinct sockets')
+      throw new Error('proxies must use distinct sockets')
     }
     const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
-    await this.probeAndCleanUp(id, database, sibling)
+    await this.probeAndCleanUp(id, { database, workspace: sibling, egress: egressPath(spec) })
   }
 
-  private async probeAndCleanUp(id: string, database: string, sibling: string): Promise<void> {
+  private async probeAndCleanUp(id: string, targets: ProbeTargets): Promise<void> {
     let probeError: Error | undefined
     try {
-      await runIsolationSelfTest(this.exec, id, { database, workspace: sibling })
+      await runIsolationSelfTest(this.exec, id, targets)
     } catch (cause) {
       probeError = cause instanceof Error ? cause : new Error(String(cause))
     }
     try {
-      await hostCheck('workspace', rmdir(sibling))
+      await hostCheck('workspace', rmdir(targets.workspace))
     } catch (cleanup) {
       if (!probeError) throw cleanup
       const detail = cleanup instanceof Error ? cleanup.message : String(cleanup)
@@ -247,16 +252,24 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
     if (probeError) throw probeError
   }
 
-  async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
-    // A successful host-side spawn only proves the CLI exists. Wait for the
-    // process inside the verified container before handing stdin to the job.
+  async attach(
+    id: string,
+    command: readonly string[],
+    startup: ContainerSpec['startup'] = 'spawn',
+  ): Promise<RpcStdio> {
+    // Hold RPC output until the launcher confirms that setup succeeded and pi spawned.
     const launch = `
-      const child = require('node:child_process').spawn(process.argv[1], process.argv.slice(2),
-        { stdio: ['inherit', 'pipe', 'inherit'] })
-      child.once('spawn', () => { console.log('job-started'); child.stdout.pipe(process.stdout) })
+      const [startup, file, ...args] = process.argv.slice(1)
+      const stdio = ['inherit', 'pipe', 'inherit']
+      if (startup === 'ipc') stdio.push('ipc')
+      const child = require('node:child_process').spawn(file, args, { stdio })
+      const started = () => { console.log('job-started'); child.stdout.pipe(process.stdout) }
+      if (startup === 'ipc') child.once('message', msg => { if (msg === 'job-started') started() })
+      else child.once('spawn', started)
       child.once('close', code => { process.exitCode = code ?? 1 })
     `
-    const child = spawn('docker', ['exec', '-i', id, 'node', '-e', launch, '--', ...command], {
+    const args = ['exec', '-i', id, 'node', '-e', launch, '--', startup, ...command]
+    const child = spawn('docker', args, {
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     const lines = splitLines(child.stdout)
@@ -267,7 +280,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
         else fail(new Error('job executable did not start'))
       }, fail)
     })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+    const timer = setTimeout(() => child.kill('SIGKILL'), startup === 'ipc' ? 60_000 : 5000)
     try {
       await started
     } catch (error) {

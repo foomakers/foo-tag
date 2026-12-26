@@ -1,6 +1,6 @@
 ---
 title: Security model
-description: No network and no secrets in the sandbox, writes recorded before they happen.
+description: No network by default and no secrets in the sandbox, writes recorded before they happen.
 ---
 
 The sandbox is treated as untrusted: tool content can carry hostile instructions, so the design never relies on the agent behaving well.
@@ -8,9 +8,28 @@ The sandbox is treated as untrusted: tool content can carry hostile instructions
 ## Fail-closed sandbox
 
 - Each conversation sandbox belongs to one thread. Only the service talks to the Docker daemon.
-- **No network**: the container has loopback only. Direct TCP fails.
+- **No network by default**: the container has loopback only. Direct TCP fails. An org admin can [open it per environment](#network-rules).
 - **No secrets**: API keys exist only in the service process. Nothing is mounted from the host environment.
 - If the daemon is unavailable or the isolation checks fail at startup, no job starts.
+
+## Network rules
+
+An org admin sets **Rete** on an [environment](/docs/operations/configuration#network-rules). A change applies to sandboxes started later. The rules come only from the environment: a repository, a prompt or a tool result never changes them.
+
+| Level | pi | Managed Agents |
+| --- | --- | --- |
+| `Nessuna` (none), the default of a new environment | Nothing | Nothing |
+| `Limitata` (allowlist) | The listed domains, public addresses, ports 80 and 443 | The listed domains |
+| `Completa` (open) | Any public address, ports 80 and 443 | Any destination Anthropic allows |
+| `Senza regole` (unset), environments from before the rules | Nothing | The environment you created at Anthropic |
+
+- The model and the [Connectors](#credential-proxy) work at every level.
+- On pi the container still has no network. The way out is a proxy of the service, on a third Unix socket opened for the job. It resolves names itself and always refuses private, loopback and metadata addresses.
+- Each refusal on pi is recorded with run, host, port and reason, never with the path or the body. On Managed Agents Anthropic blocks the call and reports nothing: the service logs the rules applied to each session.
+- If the rules cannot be applied, nothing starts.
+- An allowed host can receive what the sandbox reads, the repository included. Allow only hosts you trust with it.
+
+![Console page “Ambienti”: each card shows its network level; “Web app” is set to Limitata with two allowed domains](/images/console/environments.png)
 
 ## Credential proxy
 

@@ -1,9 +1,11 @@
 import {
   channelDefaultsSchema,
+  cloudEnvironmentSchema,
   environmentItemSchema,
   environmentNameKey,
   sortEnvironments,
   StorageError,
+  type CloudEnvironmentStore,
   type EnvironmentItem,
   type EnvironmentSeed,
   type EnvironmentStore,
@@ -14,6 +16,7 @@ import { P } from './keys.js'
 const pk = P.environments
 const ENV = 'ENV#'
 const NAME = 'NAME#'
+const CLOUD = 'CLOUD#'
 const DEFAULT = 'DEFAULT'
 const SEED_ATTEMPTS = 10
 const ABSENT = 'attribute_not_exists(pk)'
@@ -112,4 +115,14 @@ export const environmentStore = (t: Table): EnvironmentStore => ({
     ]),
   getOrgDefaultEnvironment: async () => (await t.get(pk, DEFAULT))?.['id'] as string | undefined,
   applyEnvironmentSeed: seed => applySeed(t, seed),
+})
+
+export const cloudEnvironmentStore = (t: Table): CloudEnvironmentStore => ({
+  getCloudEnvironment: async environmentId => {
+    const item = await t.get(pk, CLOUD + environmentId)
+    return item && cloudEnvironmentSchema.parse(item['doc'])
+  },
+  putCloudEnvironment: async (environmentId, cloud) => {
+    await t.put({ pk, sk: CLOUD + environmentId, doc: cloudEnvironmentSchema.parse(cloud) })
+  },
 })

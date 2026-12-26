@@ -299,8 +299,9 @@ export function sandboxStarts(
     const own = { commit, skills: skills.runnable.map(s => s.name) }
     return { ...own, ...(await pluginsOf(skills, request)) }
   }
+  const cloud = { store: ports.config, logger }
   const onLeftOut = reportLeftOut(o.tell, 'managed-agents')
-  const options = { continuation, tokens, env, docker, connectors, onLeftOut }
+  const options = { continuation, tokens, env, docker, connectors, cloud, onLeftOut }
   const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue

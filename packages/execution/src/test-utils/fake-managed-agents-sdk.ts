@@ -3,6 +3,7 @@ import {
   ManagedAgentsSessionError,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
+  type ProvisionEnvironmentRequest,
   type HistoryEntry,
   type ManagedAgentsSession,
   type SessionDefinition,
@@ -28,11 +29,30 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   readonly opened: SessionDefinition[] = []
   /** Set to make the next `openSession` throw (session-open-fails edge case). */
   openError: Error | undefined
+  beforeNextOpen: (() => Promise<void>) | undefined
+
+  readonly provisionAttempts: ProvisionEnvironmentRequest[] = []
+  readonly provisioned: ProvisionEnvironmentRequest[] = []
+  missingCloudId: string | undefined
+  /** Set to make provisioning throw. */
+  provisionError: Error | undefined
+
+  async provisionEnvironment(request: ProvisionEnvironmentRequest): Promise<string> {
+    this.provisionAttempts.push(request)
+    if (this.provisionError !== undefined) throw this.provisionError
+    if (request.cloudId && request.cloudId === this.missingCloudId)
+      throw new ManagedAgentsSessionError('missing', 404)
+    this.provisioned.push(request)
+    return request.cloudId ?? `env_${this.provisioned.length}`
+  }
 
   private readonly sessions = new Map<string, FakeSession>()
   private counter = 0
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
+    const before = this.beforeNextOpen
+    this.beforeNextOpen = undefined
+    if (before) await before()
     if (this.openError !== undefined) throw this.openError
     const sessionId = `fake-session-${++this.counter}`
     this.opened.push(definition)

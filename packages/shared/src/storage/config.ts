@@ -4,6 +4,7 @@ import { githubAppRefSchema, keyHintSchema, newKeySchema, secretRefSchema } from
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import { networkSchema } from '../network.js'
 import { dockerImageSchema } from '../sandbox-config.js'
 import { repositoryNameSchema, type MarketplaceStore } from '../marketplace.js'
 
@@ -139,6 +140,21 @@ export interface EnvironmentStore {
   applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
 }
 
+/** The Managed Agents environment that carries an environment's network rules. */
+export const cloudEnvironmentSchema = z.strictObject({
+  cloudId: z.string().min(1),
+  /** The rules it was last given. */
+  network: networkSchema,
+})
+export type CloudEnvironment = z.infer<typeof cloudEnvironmentSchema>
+
+/** By environment id. */
+export interface CloudEnvironmentStore {
+  getCloudEnvironment(environmentId: string): Promise<CloudEnvironment | undefined>
+  /** Single-row upsert; rejects (nothing written) an item that fails the schema. */
+  putCloudEnvironment(environmentId: string, cloud: CloudEnvironment): Promise<void>
+}
+
 const claudeCode = {
   id: z.literal('claude-code'),
   image: dockerImageSchema,
@@ -177,6 +193,7 @@ export interface AgentStore {
 /** Workspace identity, channel bindings, settings, environments, agents and marketplaces. */
 export interface ConfigStore
   extends EnvironmentStore,
+    CloudEnvironmentStore,
     AgentStore,
     MarketplaceStore,
     SubscriptionStore {

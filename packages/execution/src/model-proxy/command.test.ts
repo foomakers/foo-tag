@@ -17,7 +17,7 @@ it('reads the scripts of the container only when a container starts', async () =
   const { modelCommand } = await import('./command.js')
   expect(scripts()).toEqual([])
   const socket = { hostPath: '/h/s', containerPath: '/run/s' }
-  modelCommand({ model: 'm', token: 't', socket }, [], {}, { token: 'c', socket })
+  modelCommand({ model: 'm', token: 't', socket }, [], {}, { connectors: { token: 'c', socket } })
   expect(scripts()).toEqual([
     expect.stringContaining('pi-launcher.mjs'),
     expect.stringContaining('pi-connectors.mjs'),

@@ -17,6 +17,14 @@ const request = (id = 'req-1'): RunRequest => ({
   },
 })
 
+const withNetwork = (network: unknown) => {
+  const snapshot = {
+    ...{ environmentId: 'e1', agent: 'pi', provider: 'anthropic', model: 'claude-x' },
+    ...{ setupScript: '', variables: [], network },
+  }
+  return { ...request(), snapshot } as RunRequest
+}
+
 describe('run request', () => {
   it('round-trips', () => {
     expect(decodeRequest(encodeRequest(request()))).toEqual(request())
@@ -25,6 +33,23 @@ describe('run request', () => {
   it('rejects a malformed body', () => {
     expect(() => decodeRequest('{"id":"x"}')).toThrow('Invalid run request')
     expect(() => decodeRequest('null')).toThrow('Invalid run request')
+  })
+
+  it.each([undefined, { level: 'none' }, { level: 'allowlist', domains: ['github.com'] }])(
+    'keeps the network rules %j',
+    network => {
+      const sent = withNetwork(network)
+      expect(decodeRequest(encodeRequest(sent))).toEqual(sent)
+    },
+  )
+
+  it.each([
+    null,
+    {},
+    { level: 'allowlist', domains: ['10.0.0.1'] },
+    { level: 'none', domains: ['github.com'] },
+  ])('rejects the network rules %j', network => {
+    expect(() => decodeRequest(encodeRequest(withNetwork(network)))).toThrow('Invalid run request')
   })
 })
 

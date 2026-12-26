@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { dockerAgents } from '../agents/catalogue.js'
+import type { EgressLease } from '../egress-proxy/socket.js'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import type { ConnectorLease } from '../sandbox-connectors/socket.js'
 import { piModel } from './pi-model.js'
@@ -8,14 +9,10 @@ import type { ModelLease } from './run.js'
 // Read per container: the Lambda bundles hold this module but not the scripts.
 const script = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
-export function modelCommand(
-  lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
-  /** Container paths of the manifests. */
-  skills: readonly string[],
-  settings: Partial<Pick<SandboxSnapshot, 'agent' | 'setupScript' | 'variables' | 'effort'>> = {},
-  connectors?: Pick<ConnectorLease, 'token' | 'socket'>,
-): string[] {
-  const { setupScript, variables, agent } = settings
+function launcher(
+  lease: Pick<ModelLease, 'token' | 'model' | 'socket'>,
+  agent: SandboxSnapshot['agent'] | undefined,
+) {
   const auth =
     agent === 'claude-code'
       ? JSON.stringify({
@@ -23,7 +20,7 @@ export function modelCommand(
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         })
       : lease.token
-  const launch = [
+  return [
     'node',
     '--input-type=module',
     '-e',
@@ -33,6 +30,23 @@ export function modelCommand(
     auth,
     lease.model,
   ]
+}
+
+export function modelCommand(
+  lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
+  /** Container paths of the manifests. */
+  skills: readonly string[],
+  settings: Partial<Pick<SandboxSnapshot, 'agent' | 'setupScript' | 'variables' | 'effort'>> = {},
+  {
+    connectors,
+    egress,
+  }: {
+    connectors?: Pick<ConnectorLease, 'token' | 'socket'>
+    egress?: Pick<EgressLease, 'socket'> | undefined
+  } = {},
+): string[] {
+  const { setupScript, variables, agent } = settings
+  const launch = launcher(lease, agent)
   if (agent === 'claude-code') {
     const { command } = dockerAgents[agent]
     return [
@@ -49,11 +63,16 @@ export function modelCommand(
   }
   return [
     ...launch,
-    JSON.stringify({ ...pi, setupScript, variables, connectors: tools }),
+    JSON.stringify({
+      ...{ ...pi, setupScript, variables, connectors: tools },
+      egress: egress?.socket.containerPath,
+    }),
     '--mode',
     'rpc',
     '--no-session',
     '--no-skills',
+    // Skip pi.dev startup checks to avoid spurious network denials.
+    ...(egress ? ['--offline'] : []),
     ...(effort ? ['--thinking', effort] : []),
     ...skills.flatMap(skill => ['--skill', skill]),
   ]

@@ -366,7 +366,16 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
 5. On the instance, build the image named by `PI_IMAGE` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without it every pi run answers that the sandbox is unavailable (unverified).
 6. A thread whose environment uses pi or Claude Code hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider and Connector keys saved in the console (`KEYS_PATH`); its role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, which carries the member id, thread context and plugin selection. Deploy worker and runner together: an older runner refuses a conversation request, and a request from an older worker runs without Connector tools. A runner from before ADR-025 ignores the thread context. Claude Code runs once without Connectors, plugins or container reuse.
 7. Connectors in pi sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no sandbox remains. Real servers and AWS are unverified.
-8. Going back to a version before ADR-025 (commands exercised on DynamoDB Local only): it refuses environments that have an auto-stop time, and then no sandbox starts. First remove the field from each pi environment, with `<id>` from the first command:
+8. Network rules ([ADR-026](../.pair/adoption/tech/adr/adr-026-sandbox-network-rules.md)): an org admin sets **Rete** on **Ambienti** for later pi and Managed Agents starts. Claude Code has no egress socket. `Nessuna` is the default of a new environment. `Senza regole (come prima)` is the earlier behaviour: no network on pi, `ANTHROPIC_ENVIRONMENT_ID` on Managed Agents. Deploy worker and runner together: an older one cannot read an environment with rules.
+   - A kept sandbox retains its initial network rules. Stop it before testing edits. An idle pi proxy refuses connections.
+   - Owner check, per agent and level: call an allowed and a blocked host. pi answers 403 and logs `sandbox.egress.denied` with run, host, port and reason. On Managed Agents the call fails at Anthropic; look for `sandbox.network.applied` in the worker log.
+   - pi reaches public addresses only, on ports 80 and 443, through `/run/egress-proxy.sock`. On the runner, instance metadata is always refused.
+   - Nothing starts: the egress socket could not open, its self-test failed, or Anthropic did not confirm the rules.
+   - With network rules and a setup script, Managed Agents needs a separate turn. A blocked command, a modified command or no confirmed Bash result within 60 seconds stops the start. Check the setup turn in Anthropic. The task and thread locks wait for success.
+   - A crash can leave stale `egress-*` folders in the temporary directory: delete them when no sandbox remains.
+   - Before a downgrade, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules. Delete unused `foo-tag <environment id>` environments in the Anthropic account after stopping their sessions. If you restore the rules and Anthropic returns 404 for a saved ID, the service tries once to create a new environment. It verifies the rules before saving the new ID and opening a session.
+   - Real Anthropic environments and AWS are unverified.
+9. Going back to a version before ADR-025 (commands exercised on DynamoDB Local only): it refuses environments that have an auto-stop time, and then no sandbox starts. First remove the field from each pi environment, with `<id>` from the first command:
 
    ```sh
    aws dynamodb query --table-name "$TABLE" --consistent-read \
@@ -379,7 +388,7 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
      --condition-expression 'attribute_exists(pk)'
    ```
 
-9. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
+10. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol
 

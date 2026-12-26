@@ -6,6 +6,7 @@ import { createLogger, type AgentStore, type Logger } from '@learnn/shared'
 import { dockerAgents } from '../agents/catalogue.js'
 import { isClaudeCodeActive } from '../agents/install.js'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
+import type { EgressLease, RunEgressProxy } from '../egress-proxy/socket.js'
 import type { MountResolver, SessionMount } from '../managed-agents/provider.js'
 import { modelCommand } from '../model-proxy/command.js'
 import type { ModelLease, RunGeneration, RunModelProxy } from '../model-proxy/run.js'
@@ -21,6 +22,7 @@ import type {
 import type { ConnectorLease, RunConnectorProxy } from '../sandbox-connectors/socket.js'
 import { UnknownJobError } from '../sandbox-provider.js'
 import {
+  FailClosedError,
   ISOLATION_PROFILE,
   type ContainerSpec,
   type DockerLifecycle,
@@ -52,6 +54,7 @@ export interface DockerPiProviderDeps {
   readonly logger?: LeaseLogger
   /** Fills the credential role with the job's Connector socket. */
   readonly connectorProxy: RunConnectorProxy
+  readonly egressProxy: RunEgressProxy
   /** How long `stop` waits for pi to settle the abort before forcing teardown. */
   readonly stopTimeoutMs?: number
   /** Saves the job output; the workspace is removed only once every output is verified as saved. */
@@ -64,7 +67,7 @@ export interface DockerPiProviderDeps {
 
 const MAX_SANDBOXES = 4
 
-type Lease = ReturnType<typeof withConnectors>
+type Lease = ReturnType<typeof bindSockets>
 
 /** A container with its working tree. One job at a time runs in it. */
 interface Box {
@@ -176,7 +179,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     this.take(key)
     const jobId = `${box.id}-${randomUUID().slice(0, 8)}`
     try {
-      box.lease = await this.openLeases(request, modelLease, box.lease.connector)
+      box.lease = await this.openLeases(request, modelLease, box.lease)
       const skills = await this.refreshPlugins(box, request)
       const stdio = await this.restart(box, jobId, skills)
       return await this.run(box, jobId, stdio, request.prompt)
@@ -201,7 +204,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   private async restart(box: Box, jobId: string, skills: readonly string[]): Promise<RpcStdio> {
     const variables = box.snapshot?.variables ?? []
     // The setup script has already run: its effects are still in the container.
-    const command = modelCommand(box.lease.model, skills, { variables }, box.lease.connector)
+    const command = modelCommand(box.lease.model, skills, { variables }, box.lease)
     const activate = () => box.lease.activate(jobId)
     const { lifecycle } = this.deps
     return (await lifecycle.restart(box.id, { ...box.spec, command }, activate)).stdio
@@ -217,14 +220,19 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     try {
       const model = await this.deps.modelProxy.open(snapshot)
       lease = await this.openLeases(request, model)
-      const sockets = [lease.connector.socket, model.socket]
-      const spec = { image, workspaceDir, pluginsDir: plugins.dir, sockets }
-      const command = modelCommand(
-        model,
-        [...ownSkills, ...plugins.skills],
-        snapshot,
-        lease.connector,
-      )
+      const sockets = [
+        lease.connectors.socket,
+        model.socket,
+        ...(lease.egress ? [lease.egress.socket] : []),
+      ]
+      const spec = {
+        image,
+        workspaceDir,
+        pluginsDir: plugins.dir,
+        sockets,
+        startup: 'ipc' as const,
+      }
+      const command = modelCommand(model, [...ownSkills, ...plugins.skills], snapshot, lease)
       const { id, stdio } = await this.deps.lifecycle.start({ ...spec, command }, lease.activate)
       const box: Box = {
         id,
@@ -244,16 +252,22 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     }
   }
 
-  private async openLeases(request: StartJobRequest, model: ModelLease, previous?: ConnectorLease) {
+  private async openLeases(request: StartJobRequest, model: ModelLease, previous?: Lease) {
     const bound = bindLease(model, this.logger, request)
-    const { connectorProxy } = this.deps
+    const { connectorProxy, egressProxy } = this.deps
+    const network = request.snapshot?.agent === 'pi' ? request.snapshot.network : undefined
+    let connectors: ConnectorLease | undefined
     try {
-      const connector = previous
-        ? await connectorProxy.open(request.requester, previous.socket)
+      connectors = previous
+        ? await connectorProxy.open(request.requester, previous.connectors.socket)
         : await connectorProxy.open(request.requester)
-      return withConnectors(bound, connector, this.logger)
+      // The mount and the rules belong to the container. Only the run identity changes.
+      const egress = previous
+        ? previous.egress
+        : network && (await openEgress(egressProxy, network))
+      return bindSockets(bound, connectors, egress, this.logger)
     } catch (e) {
-      await bound.close()
+      await Promise.all([bound.close(), connectors?.close()])
       throw e
     }
   }
@@ -262,7 +276,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const Adapter = box.snapshot?.agent === 'claude-code' ? ClaudeCodeAdapter : PiRpcAdapter
     const state: JobState = {
       box,
-      uncertain: box.lease.connector.uncertain,
+      uncertain: box.lease.connectors.uncertain,
       adapter: new Adapter(stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
@@ -564,29 +578,46 @@ function bindLease(
   }
 }
 
-/** Both leases of a job activate and close together. */
-function withConnectors(
+/** Network rules without their proxy start nothing (ADR-003). */
+async function openEgress(
+  proxy: RunEgressProxy,
+  network: Parameters<RunEgressProxy['open']>[0],
+): Promise<EgressLease> {
+  try {
+    return await proxy.open(network)
+  } catch (e) {
+    throw new FailClosedError('egress-unavailable', String(e))
+  }
+}
+
+function bindSockets(
   model: ReturnType<typeof bindLease>,
-  lease: ConnectorLease,
+  connectors: ConnectorLease,
+  egress: EgressLease | undefined,
   logger: LeaseLogger,
 ) {
   let jobId: string | undefined
-  const close = reportedClose(lease, errorCode =>
+  const report = (role: string) => (errorCode: string) =>
     logger.error(
-      { event: 'sandbox.connector_lease.close.failed', jobId, errorCode },
-      'connector lease cleanup failed',
-    ),
-  )
+      { event: `sandbox.${role}_lease.close.failed`, jobId, errorCode },
+      `${role} lease cleanup failed`,
+    )
+  const closeConnector = reportedClose(connectors, report('connector'))
+  const closeEgress = egress && reportedClose(egress, report('egress'))
+  const close = async (keep: boolean) =>
+    void (await Promise.all([model.close(keep), closeConnector(keep), closeEgress?.(keep)]))
   return {
     model: model.model,
-    connector: lease,
+    connectors,
+    egress,
     activate(id: string) {
       jobId = id
       model.activate(id)
-      lease.activate(id)
+      connectors.activate(id)
+      egress?.activate(id)
     },
-    release: async () => void (await Promise.all([model.close(true), close(true)])),
-    close: async () => void (await Promise.all([model.close(), close()])),
+    release: () => close(true),
+    close: () => close(false),
   }
 }
 

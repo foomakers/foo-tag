@@ -44,6 +44,15 @@ function effortOf(thread: Choices, environment: EnvironmentItem, model: ModelEnt
   return locked ? thread.effort : (thread.effort ?? environment.effort)
 }
 
+function networkOf(environment: EnvironmentItem, agent: AgentId) {
+  // Saving Claude Code clears the field. A locked agent must not inherit legacy cloud access.
+  const network: EnvironmentItem['network'] =
+    environment.agent === 'claude-code' && agent !== 'claude-code'
+      ? { level: 'none' }
+      : environment.network
+  return network ? { network } : {}
+}
+
 /** Thread over environment, per field. A value that does not fit is refused, never replaced. */
 export function planSandboxStart({
   environment,
@@ -87,6 +96,7 @@ export function planSandboxStart({
       ...(agent === 'pi' && autoStopMinutes !== undefined && { autoStopMinutes }),
       setupScript,
       variables,
+      ...networkOf(environment, agent),
     },
   }
 }
