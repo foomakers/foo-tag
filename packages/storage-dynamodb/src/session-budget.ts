@@ -5,6 +5,7 @@ import {
   monthCapReason,
   monthKey,
   providerMonthKey,
+  subscriptionProviderId,
   StorageError,
   withinLimits,
   worstCase,
@@ -17,9 +18,10 @@ import {
   type ProviderMonth,
   type SpendKeys,
   type Tariff,
+  type TokenUsage,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
-import { P, pad } from './keys.js'
+import { P, pad, subscriptionKey } from './keys.js'
 
 const SCOPES = ['run', 'job', 'day', 'month'] as const
 const MAX_ATTEMPTS = 8
@@ -163,8 +165,9 @@ async function decide(
       binding: 'provider',
       reason: `no provider for model ${req.model}`,
     }
-  const tariff = await tariffOf(t, req.model)
+  const tariff = await tariffOf(t, req.model, provider)
   const worst = worstCase(tariff, req.promptTokens, req.maxOutputTokens)
+  if (provider === subscriptionProviderId && worst === 0) return { allowed: true, worstCase: 0 }
   const keys = { run: req.runId, job: req.jobId, day: dayKey(at) }
   const month = providerMonthKey(provider, at)
   const verdict = withinLimits(worst, await spent(t, keys), await limits(t), {
@@ -184,7 +187,13 @@ async function decide(
   }
 }
 
-async function tariffOf(t: Table, model: string): Promise<Tariff | undefined> {
+async function tariffOf(t: Table, model: string, provider?: string): Promise<Tariff | undefined> {
+  if (provider === subscriptionProviderId) {
+    const models = (await t.get(P.config, subscriptionKey(provider)))?.['pricedModels']
+    return Array.isArray(models) && models.includes(model)
+      ? { inputMicroPerToken: 0, outputMicroPerToken: 0 }
+      : undefined
+  }
   const i = await t.get(P.tariffs, model)
   return i && { inputMicroPerToken: i['in'] as number, outputMicroPerToken: i['out'] as number }
 }
@@ -216,7 +225,7 @@ const config = (t: Table) => ({
       out: tariff.outputMicroPerToken,
     })
   },
-  getTariff: (model: string) => tariffOf(t, model),
+  getTariff: (model: string, provider?: string) => tariffOf(t, model, provider),
 })
 
 const sweeping = (t: Table) => ({
@@ -238,16 +247,23 @@ const sweeping = (t: Table) => ({
     return cleared
   },
   spent: (keys: LedgerKeys) => spent(t, keys),
-  addSpend: async (keys: SpendKeys, costMicro: number) => {
+  addSpend: async (keys: SpendKeys, costMicro: number, usage?: TokenUsage) => {
     assertMicro(costMicro, 'cost')
     const n = await t.nextSeq('ledger')
-    const ops = SCOPES.map(
-      (scope): TxOp => ({
+    const ops = SCOPES.map((scope): TxOp => {
+      const tokens = scope === 'month' && usage
+      return {
         update: { pk: P.ledger(scope), sk: keys[scope] },
-        expr: 'SET createdSeq = if_not_exists(createdSeq, :n) ADD spentMicro :c',
-        values: { ':n': n, ':c': costMicro },
-      }),
-    )
+        expr:
+          'SET createdSeq = if_not_exists(createdSeq, :n) ADD spentMicro :c' +
+          (tokens ? ', inputTokens :i, outputTokens :o' : ''),
+        values: {
+          ':n': n,
+          ':c': costMicro,
+          ...(tokens ? { ':i': tokens.inputTokens, ':o': tokens.outputTokens } : {}),
+        },
+      }
+    })
     if (keys.settlementId !== undefined)
       ops.push({
         put: { pk: P.budgetSettlements, sk: keys.settlementId },
@@ -302,17 +318,23 @@ const alertOf = (i: Item): CapAlert => ({
 const reports = (t: Table) => ({
   providerMonths: async (month: string): Promise<readonly ProviderMonth[]> => {
     const configured = await caps(t)
-    const used = new Map(
-      (await t.query(P.ledger('month'), `${month}:`)).map(i => [
-        i.sk.slice(month.length + 1),
-        i['spentMicro'] as number,
-      ]),
+    const rows = new Map(
+      (await t.query(P.ledger('month'), `${month}:`)).map(i => [i.sk.slice(month.length + 1), i]),
     )
-    return [...new Set([...used.keys(), ...Object.keys(configured)])].sort().map(provider => ({
-      provider,
-      used: used.get(provider) ?? 0,
-      ...(configured[provider] === undefined ? {} : { cap: configured[provider] }),
-    }))
+    return [...new Set([...rows.keys(), ...Object.keys(configured)])].sort().map(provider => {
+      const row = rows.get(provider)
+      return {
+        provider,
+        used: (row?.['spentMicro'] as number | undefined) ?? 0,
+        ...(configured[provider] === undefined ? {} : { cap: configured[provider] }),
+        ...(provider === subscriptionProviderId && row
+          ? {
+              inputTokens: Number(row['inputTokens'] ?? 0),
+              outputTokens: Number(row['outputTokens'] ?? 0),
+            }
+          : {}),
+      }
+    })
   },
   recordCapAlert: async (provider: string, at: Date): Promise<CapAlert | undefined> => {
     const capMicro = (await caps(t))[provider]

@@ -51,9 +51,11 @@ export interface ProviderCapChange {
   capMicro: number | undefined
 }
 
+export const subscriptionProviderId = 'opencode-go'
+
 /** Environment-only subscription. The key stays in the secrets service (ADR-018). */
 export const subscriptionSettingsSchema = z.strictObject({
-  id: z.literal('opencode-go'),
+  id: z.literal(subscriptionProviderId),
   on: z.boolean(),
   models: z
     .array(z.string().trim().min(1))
@@ -65,7 +67,7 @@ export const subscriptionSettingsSchema = z.strictObject({
 export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>
 
 export interface SubscriptionStore {
-  /** Single-row upsert by provider. Invalid settings leave the previous row untouched. */
+  /** All-or-nothing write of settings and, when on, zero prices. Keep prior prices for running jobs. */
   saveSubscription(settings: SubscriptionSettings): Promise<void>
   getSubscription(id: SubscriptionSettings['id']): Promise<SubscriptionSettings | undefined>
 }

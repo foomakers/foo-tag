@@ -1,4 +1,11 @@
-import { capAlertDue, monthKey, type BudgetStore, type CapAlert } from '@learnn/shared'
+import {
+  capAlertDue,
+  monthKey,
+  subscriptionProviderId,
+  type BudgetStore,
+  type CapAlert,
+  type ProviderMonth,
+} from '@learnn/shared'
 import type { Db } from './open.js'
 import { readIfPresent } from './read.js'
 
@@ -39,15 +46,18 @@ export function writeProviderCap(db: Db, provider: string, capMicro: number | un
 export const budgetCaps = (
   db: Db,
 ): Pick<BudgetStore, 'addSpend' | 'setProviderCap' | 'getProviderCaps'> => ({
-  addSpend: async (keys, costMicro) => {
+  addSpend: async (keys, costMicro, usage) => {
     assertMicro(costMicro, 'cost')
     const add = db.prepare(
       `INSERT INTO budget_ledger (scope, key, spent_micro) VALUES (?, ?, ?)
          ON CONFLICT(scope, key) DO UPDATE SET spent_micro = spent_micro + excluded.spent_micro`,
     )
     const addMonth = db.prepare(
-      `INSERT INTO budget_provider_months (month, provider, spent_micro) VALUES (?, ?, ?)
-         ON CONFLICT(month, provider) DO UPDATE SET spent_micro = spent_micro + excluded.spent_micro`,
+      `INSERT INTO budget_provider_months (month, provider, spent_micro, input_tokens, output_tokens)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(month, provider) DO UPDATE SET spent_micro = spent_micro + excluded.spent_micro,
+           input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens`,
     )
     const split = keys.month.indexOf(':')
     db.transaction(() => {
@@ -58,7 +68,13 @@ export const budgetCaps = (
         if (!claim.changes) return
       }
       for (const scope of SCOPES) add.run(scope, keys[scope], costMicro)
-      addMonth.run(keys.month.slice(0, split), keys.month.slice(split + 1), costMicro)
+      addMonth.run(
+        keys.month.slice(0, split),
+        keys.month.slice(split + 1),
+        costMicro,
+        usage?.inputTokens ?? 0,
+        usage?.outputTokens ?? 0,
+      )
     })()
   },
   setProviderCap: async (provider, capMicro) => writeProviderCap(db, provider, capMicro),
@@ -71,6 +87,29 @@ export const budgetCaps = (
     ),
 })
 
+interface MonthRow {
+  id: string
+  spent_micro: number | null
+  cap: number | null
+  input_tokens?: number | null
+  output_tokens?: number | null
+}
+
+const providerMonth = ({
+  id,
+  spent_micro,
+  cap,
+  input_tokens,
+  output_tokens,
+}: MonthRow): ProviderMonth => ({
+  provider: id,
+  used: spent_micro ?? 0,
+  ...(cap === null ? {} : { cap }),
+  ...(id === subscriptionProviderId && input_tokens != null && output_tokens != null
+    ? { inputTokens: input_tokens, outputTokens: output_tokens }
+    : {}),
+})
+
 export const capReports = (
   db: Db,
   { cap, monthSpent }: ReturnType<typeof capQueries>,
@@ -80,17 +119,15 @@ export const capReports = (
       (
         db
           .prepare(
-            `SELECT p.provider, COALESCE(m.spent_micro, 0) AS used, c.cap_micro AS cap
+            `SELECT m.*, p.provider AS id, c.cap_micro AS cap
              FROM (SELECT provider FROM budget_provider_months WHERE month = ?
                    UNION SELECT provider FROM budget_provider_caps) p
              LEFT JOIN budget_provider_months m ON m.provider = p.provider AND m.month = ?
              LEFT JOIN budget_provider_caps c ON c.provider = p.provider
              ORDER BY p.provider`,
           )
-          .all(month, month) as { provider: string; used: number; cap: number | null }[]
-      ).map(({ provider, used, cap }) =>
-        cap === null ? { provider, used } : { provider, used, cap },
-      ),
+          .all(month, month) as MonthRow[]
+      ).map(providerMonth),
     )
     return read.available ? read.value : []
   },

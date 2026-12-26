@@ -235,7 +235,14 @@ const agentStore = (db: Db): AgentStore => ({
 const subscriptionStore = (db: Db): SubscriptionStore => ({
   saveSubscription: async settings => {
     const doc = subscriptionSettingsSchema.parse(settings)
-    upsert(db, 'subscription', doc.id, doc)
+    db.transaction(() => {
+      upsert(db, 'subscription', doc.id, doc)
+      if (!doc.on) return
+      const activate = db.prepare(
+        'INSERT INTO budget_subscription_tariffs (provider, model) VALUES (?, ?) ON CONFLICT DO NOTHING',
+      )
+      for (const model of doc.models) activate.run(doc.id, model)
+    })()
   },
   getSubscription: async id => {
     const doc = read(db, 'subscription', id)

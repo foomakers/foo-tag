@@ -1,6 +1,13 @@
 import { worstCase, type LimitScope } from './arithmetic.js'
 import { getLimits, getTariff } from './config.js'
-import { providerMonthKey, type BudgetStore, type Logger, type PlacedBlock } from '@learnn/shared'
+import {
+  providerMonthKey,
+  subscriptionProviderId,
+  type BudgetStore,
+  type Logger,
+  type PlacedBlock,
+  type TokenUsage,
+} from '@learnn/shared'
 import { dayKey } from './reset.js'
 
 export interface BudgetRequest {
@@ -14,13 +21,11 @@ export interface BudgetRequest {
   readonly maxOutputTokens: number
 }
 
-export interface BudgetUsage {
+export interface BudgetUsage extends TokenUsage {
   readonly runId: string
   readonly jobId: string
   readonly model: string
   readonly provider: string | undefined
-  readonly inputTokens: number
-  readonly outputTokens: number
   readonly settlementId?: string | undefined
   /** When the usage happened (epoch ms); default now. */
   readonly at?: number | undefined
@@ -77,7 +82,7 @@ const toBlock = ({ id, binding, reason }: PlacedBlock): BudgetBlock => ({
 
 /** The 80% alert never fails the request: a failed write is logged and the next check retries. */
 async function alertCap(deps: BudgetDeps, provider: string | undefined, at: Date) {
-  if (provider === undefined) return
+  if (provider === undefined || provider === subscriptionProviderId) return
   try {
     const alert = await deps.store.recordCapAlert(provider, at)
     if (alert) deps.logger?.warn({ event: 'budget.cap_alert', ...alert })
@@ -93,7 +98,7 @@ export function createBudget(deps: BudgetDeps): Budget {
   return {
     async requiresInputBound(model, provider) {
       return (
-        !!(await getTariff(store, model))?.inputMicroPerToken &&
+        !!(await getTariff(store, model, provider))?.inputMicroPerToken &&
         (Object.keys(await getLimits(store)).length > 0 ||
           (provider !== undefined && provider in (await store.getProviderCaps())))
       )
@@ -114,7 +119,7 @@ export function createBudget(deps: BudgetDeps): Budget {
       if (provider === undefined) throw new Error(`no provider for model ${usage.model}`)
       const at = usage.at === undefined ? now() : new Date(usage.at)
       const cost = worstCase(
-        await getTariff(store, usage.model),
+        await getTariff(store, usage.model, provider),
         usage.inputTokens,
         usage.outputTokens,
       )
@@ -126,6 +131,7 @@ export function createBudget(deps: BudgetDeps): Budget {
           settlementId: usage.settlementId,
         },
         cost,
+        provider === subscriptionProviderId ? usage : undefined,
       )
       await alertCap(deps, provider, at)
       return cost

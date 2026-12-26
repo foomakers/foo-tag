@@ -6,6 +6,7 @@ import {
   subscriptionSettingsSchema,
   connectorDefinitionSchema,
   githubAppSchema,
+  StorageError,
   workspaceIdentitySchema,
   type AgentStore,
   type ConfigStore,
@@ -16,7 +17,7 @@ import {
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
 import { environmentStore } from './environments.js'
-import { P } from './keys.js'
+import { P, subscriptionKey } from './keys.js'
 import { marketplaceStore } from './marketplaces.js'
 import { providerCapOp } from './session-budget.js'
 
@@ -25,7 +26,6 @@ export { seedFromConfig } from '@learnn/shared'
 const WS = 'WORKSPACE#'
 const CH = 'CHANNEL#'
 const PROVIDERS = 'PROVIDERS'
-const SUBSCRIPTION = 'SUBSCRIPTION#'
 const CN = 'CONNECTOR#'
 const GITHUB_APP = 'GITHUB_APP'
 const AGENT = 'AGENT#'
@@ -114,10 +114,23 @@ const agentStore = (t: Table): AgentStore => ({
 const subscriptionStore = (t: Table): SubscriptionStore => ({
   saveSubscription: async settings => {
     const doc = subscriptionSettingsSchema.parse(settings)
-    await t.put({ pk: P.config, sk: SUBSCRIPTION + doc.id, doc })
+    const sk = subscriptionKey(doc.id)
+    // The console can Get and Put CONFIG items. Guard the union against concurrent activations.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const previous = (await t.get(P.config, sk))?.['pricedModels'] as string[] | undefined
+      const pricedModels = [...new Set([...(previous ?? []), ...(doc.on ? doc.models : [])])]
+      const saved = await t.put(
+        { pk: P.config, sk, doc, pricedModels },
+        previous ? 'pricedModels = :previous' : 'attribute_not_exists(pricedModels)',
+        undefined,
+        previous ? { ':previous': previous } : undefined,
+      )
+      if (saved) return
+    }
+    throw new StorageError('subscription save kept conflicting', { transient: true })
   },
   getSubscription: async id => {
-    const item = await t.get(P.config, SUBSCRIPTION + id)
+    const item = await t.get(P.config, subscriptionKey(id))
     return item && subscriptionSettingsSchema.parse(item['doc'])
   },
 })
