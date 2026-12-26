@@ -27,6 +27,10 @@ import {
   presentModelRefused,
   presentRepositorySelected,
   presentRepositorySetup,
+  presentIdleSandboxStopped,
+  presentSessionNotReady,
+  presentSessionOpenFailed,
+  presentStartRefused,
   presentBacklogRepositoryQuestion,
   presentClarification,
   parseThreadCommand,
@@ -71,7 +75,13 @@ import {
   type BudgetView,
 } from '@learnn/collaboration'
 import { revokeRun, type RunCapabilityStore, type SandboxProvider } from '@learnn/execution'
-import { openSandboxConversation, type SandboxConversationDeps } from './sandbox-conversation.js'
+import type { SandboxConversationDeps } from './sandbox-conversation.js'
+import {
+  runConversation,
+  type ConversationDeps,
+  type ConversationRun,
+  type SandboxPlanner,
+} from './sandbox-start.js'
 import { applySettingsCommand, type ModelSettingsDeps } from './settings-command.js'
 import { triageMention, isDeterministicCommand, type TriageOutcome } from './triage/index.js'
 import {
@@ -97,6 +107,8 @@ import {
 } from './coordinator.js'
 import type { ThreadRuns } from './next-run-input.js'
 import type { SandboxQueue } from './sandbox-queue.js'
+import { buildThreadContext } from './thread-context.js'
+import { currentState, stopIdleSandbox, type ThreadSandboxes } from './thread-sandbox.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { RunIssuer } from './sandbox-run.js'
@@ -200,6 +212,14 @@ export interface MentionPipelineDeps {
   /** Fresh repository access check. Resolves to a safe refusal reply when access is denied. */
   repositoryAccess?: (repo: RepoRef, use: InstallationTokenUse) => Promise<string | undefined>
   sandbox?: SandboxConversationDeps
+  /** What the thread's next sandbox starts with; absent ⇒ the channel's configured provider. */
+  planStart?: SandboxPlanner['plan']
+  /** Hands a pi run to the runner (serverless), false when it cannot; absent ⇒ it runs here. */
+  handOff?: (run: ConversationRun) => Promise<boolean>
+  /** Stops the pi sandbox that waits on the runner (serverless); absent ⇒ it waits here. */
+  stopOnRunner?: (thread: ThreadKey) => Promise<void>
+  /** The sandbox of each thread, kept between its runs; absent ⇒ each run gets a new one. */
+  sandboxes?: ThreadSandboxes
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
   activity?: PilotActivity
@@ -277,8 +297,10 @@ async function dispatchThreadCommand(
 
   const key = jobKey({ ...event, threadTs })
   const post = (text: string) => serializeReply(jobs, key, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
-  const reply = await serializeCommand(jobs, key, () => {
+  const thread = { teamId: event.teamId, channelId: event.channelId, threadTs }
+  const ctx: CommandCtx = { jobs, execution, key, thread, channelId: event.channelId, post }
+  const reply = await serializeCommand(jobs, key, async () => {
+    if (command === 'stop' && (await stopIdle(deps, ctx))) return presentIdleSandboxStopped()
     const job = jobs.get(key)
     return command === 'stop' ? applyStop(deps, ctx, job) : applyResume(ctx, job)
   })
@@ -299,22 +321,27 @@ async function dispatchLifecycle(
     return publish(presentError(deps.config.channel.botName))
   const key = jobKey({ ...event, threadTs })
   const post = (text: string) => serializeReply(jobs, key, () => publish(text))
-  const ctx: CommandCtx = { jobs, execution, key, channelId: event.channelId, post }
+  const thread = { teamId: event.teamId, channelId: event.channelId, threadTs }
+  const ctx: CommandCtx = { jobs, execution, key, thread, channelId: event.channelId, post }
   const stop = async (job: JobState): Promise<boolean> => {
     await applyStop(deps, ctx, job)
     const current = jobs.get(key)
     return current !== null && current.activeRunId === null && !current.stopPending
   }
-  const { reply, startRun } = await serializeCommand(jobs, key, () =>
-    runLifecycleCommand({ jobs, lifecycle, stop }, command, {
-      teamId: event.teamId,
-      channelId: event.channelId,
-      threadTs,
+  const { reply, startRun } = await serializeCommand(jobs, key, async () => {
+    // The runner or an earlier invocation held the job: only its idle sandbox is left to end.
+    if (command.kind !== 'reopen' && !jobs.get(key) && (await stopIdle(deps, ctx)))
+      return { reply: presentIdleSandboxStopped(), startRun: command.kind === 'redo' }
+    return runLifecycleCommand({ jobs, lifecycle, stop }, command, {
+      ...thread,
       requesterId: event.userId,
-    }),
-  )
+    })
+  })
   if (reply !== undefined) await post(reply)
-  if (startRun && command.kind === 'redo') await startRedoRun(deps, event, command.input)
+  if (!startRun || command.kind !== 'redo') return
+  // A redo starts over: not on what the last run left.
+  await stopIdle(deps, ctx)
+  await startRedoRun(deps, event, command.input)
 }
 
 /** The redo run starts outside the command lock; the job stays `runPending` until it registers or fails. */
@@ -344,8 +371,20 @@ interface CommandCtx {
   jobs: JobStore
   execution: RunCapabilityStore
   key: string
+  thread: ThreadKey
   channelId: string
   post: (text: string) => Promise<void>
+}
+
+/** Ends the sandbox that waits for the thread's next run; false when a run is active or none waits. */
+async function stopIdle(
+  { sandboxes, provider, stopOnRunner }: MentionPipelineDeps,
+  { jobs, key, thread }: Pick<CommandCtx, 'jobs' | 'key' | 'thread'>,
+): Promise<boolean> {
+  if (!sandboxes || jobs.get(key)?.activeRunId || startingRun(jobs, key)) return false
+  const stop = async (sandboxId: string) =>
+    stopOnRunner ? stopOnRunner(thread) : provider?.stop(sandboxId, thread.channelId)
+  return stopIdleSandbox({ sandboxes, stop }, key)
 }
 
 /** Apply the block to the latest state of the same run, preserving concurrent updates. */
@@ -723,7 +762,8 @@ function skillContext(deps: MentionPipelineDeps, work: WorkRepository) {
 }
 
 /** What `status` reads besides inputs and connectors. */
-const statusDeps = ({ budget, uncertainOperations }: MentionPipelineDeps) => ({
+const statusDeps = ({ budget, uncertainOperations, sandboxes }: MentionPipelineDeps) => ({
+  ...(sandboxes && { sandboxState: (key: string) => currentState(sandboxes, key) }),
   ...(budget && { budget }),
   ...(uncertainOperations && { uncertainOperations }),
 })
@@ -1771,43 +1811,25 @@ async function postAnswer(
   if (!failed) void deps.activity?.answered(conv.eventId)
 }
 
+type SandboxDeps = MentionPipelineDeps & { sandbox: SandboxConversationDeps }
+interface SandboxWork {
+  prompt: string
+  proposeMemory: ProposeMemory | undefined
+}
+
 async function runSandbox(
-  deps: MentionPipelineDeps & { sandbox: SandboxConversationDeps },
+  deps: SandboxDeps,
   event: ChannelMessage,
-  { prompt, proposeMemory }: { prompt: string; proposeMemory: ProposeMemory | undefined },
+  work: SandboxWork,
   reaction: Promise<void>,
 ): Promise<void> {
-  const { sandbox, inputs, timings, activity } = deps
-  const threadTs = replyThreadTs(event)
+  const { inputs } = deps
+  const { teamId, channelId } = event
+  const thread = { teamId, channelId, threadTs: replyThreadTs(event) }
   try {
     await inSandboxSlot(deps, event, async () => {
-      const { teamId, channelId } = event
-      const thread = { teamId, channelId, threadTs }
-      // Read again: the list may have changed while the run waited for its slot.
-      const work = await workRepository(deps, thread)
-      const text = work.kind === 'ready' ? work.notice : work.text
-      if (text) await deps.publisher.publishInThread({ channelId, threadTs, text })
-      if (work.kind !== 'ready') return
-      const { repo } = work
-      const opened = await openSandboxConversation(
-        {
-          ...sandbox,
-          requestedMs: timings?.now() ?? Date.now(),
-          ...(timings && { timings }),
-          ...(activity && { activity }),
-        },
-        {
-          channelId,
-          repo,
-          prompt,
-          ...(proposeMemory ? { proposeMemory } : {}),
-        },
-        thread,
-        reaction,
-      )
-      if (!opened.ok) return
-      await lockRepository(deps, thread, repo)
-      await opened.conversation.done
+      const text = await startWork(deps, event, work, reaction)
+      if (text) await deps.publisher.publishInThread({ ...reply(thread), text })
     })
   } catch (error) {
     // The sandbox has already handled this input. Recovery must not start another run.
@@ -1817,12 +1839,92 @@ async function runSandbox(
   }
 }
 
-/** The sandbox exists: its thread keeps the repository. A failure must not abandon the run. */
-async function lockRepository(deps: MentionPipelineDeps, thread: ThreadKey, repo: string) {
+const reply = ({ channelId, threadTs }: ThreadKey) => ({ channelId, threadTs })
+
+/** Runs the thread's work to its end, or answers why nothing was started. */
+async function startWork(
+  deps: SandboxDeps,
+  event: ChannelMessage,
+  { prompt, proposeMemory }: SandboxWork,
+  reaction: Promise<void>,
+): Promise<string | undefined> {
+  const thread = threadOf(event)
+  // Read again: the list may have changed while the run waited for its slot.
+  const work = await workRepository(deps, thread)
+  if (work.kind !== 'ready') return work.text
+  const plan = await startPlan(deps, thread)
+  if (typeof plan === 'string') return plan
+  const { repo, notice } = work
+  if (notice) await deps.publisher.publishInThread({ ...reply(thread), text: notice })
+  const request = {
+    thread,
+    repo,
+    prompt,
+    userId: event.userId,
+    snapshot: plan?.snapshot,
+    before: { eventId: event.eventId, eventTs: event.ts },
+  }
+  const context = await threadContext(deps, request)
+  const run = { ...request, ...(context && { context }) }
+  if (plan?.provider === 'docker-pi' && deps.handOff)
+    return (await deps.handOff(run)) ? undefined : presentSessionOpenFailed(UNAVAILABLE)
+  await runConversation(conversationDeps(deps), run, { reaction, proposeMemory })
+  return undefined
+}
+
+const threadOf = (event: ChannelMessage): ThreadKey => ({
+  ...{ teamId: event.teamId, channelId: event.channelId, threadTs: replyThreadTs(event) },
+})
+
+const conversationDeps = (deps: SandboxDeps): ConversationDeps => ({
+  sandbox: measured(deps),
+  threads: deps.repositories?.threads,
+  sandboxes: deps.sandboxes,
+  logger: deps.logger,
+})
+
+/** Characters of the thread a new sandbox is told. */
+const THREAD_CONTEXT_CAP = 12_000
+
+/** What a sandbox that replaces the thread's last one is told; nothing for the first. */
+export async function threadContext(
+  { sandboxes, inputs }: Pick<MentionPipelineDeps, 'sandboxes' | 'inputs'>,
+  { thread, before, context, userId }: ConversationRun,
+) {
+  if (!before) return context
+  const sandbox = await sandboxes?.store.get(jobKey(thread))
+  if (!sandbox) return undefined
+  const { eventId, eventTs } = before
+  const prior = await precedingInputs(inputs, {
+    ...thread,
+    eventId,
+    eventTs,
+    authorId: userId ?? '',
+  })
+  const accepted = prior
+    .filter(input => !input.passive && isModelInput(input.text))
+    .map(({ eventTs = '0', authorId, text }) => ({ at: sentAtMillis(eventTs), authorId, text }))
+  return buildThreadContext(accepted, sandbox.results, THREAD_CONTEXT_CAP)
+}
+
+const measured = ({ sandbox, timings, activity }: SandboxDeps): SandboxConversationDeps => ({
+  ...sandbox,
+  requestedMs: timings?.now() ?? Date.now(),
+  ...(timings && { timings }),
+  ...(activity && { activity }),
+})
+
+const UNAVAILABLE = 'the sandbox is unavailable'
+
+/** What to start with, or what the thread is told instead; undefined ⇒ as configured. */
+async function startPlan({ planStart, sandboxes, logger }: MentionPipelineDeps, thread: ThreadKey) {
   try {
-    await deps.repositories?.threads.lockRepository(thread, repo)
+    if (await sandboxes?.busy?.(thread)) return presentSessionNotReady()
+    const plan = await planStart?.(thread)
+    return !plan || plan.ok ? plan : presentStartRefused(plan.refusal)
   } catch (err) {
-    deps.logger.error({ event: 'repository.lock.failed', err }, 'thread repository not locked')
+    logger.error({ event: 'sandbox.plan.failed', err }, 'sandbox start not planned')
+    return presentSessionOpenFailed(UNAVAILABLE)
   }
 }
 

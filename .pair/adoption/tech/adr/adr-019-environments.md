@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted in story [#162](https://github.com/foomakers/foo-tag/issues/162). Amends the selection rule of [ADR-004](./adr-004-sandbox-provider-abstraction.md): from [#163](https://github.com/foomakers/foo-tag/issues/163) the effective environment, not `SANDBOX_PROVIDER`, decides how a sandbox starts.
+Accepted in story [#162](https://github.com/foomakers/foo-tag/issues/162). Amends the selection rule of [ADR-004](./adr-004-sandbox-provider-abstraction.md): the effective environment, not `SANDBOX_PROVIDER`, decides how a sandbox starts ([ADR-021](./adr-021-sandbox-start-from-environment.md)).
 
 ## Date
 
@@ -31,8 +31,7 @@ A sandbox starts from env vars: one provider, overridable per channel, and one m
 
 ## Consequences
 
-- Choices have no effect on runs until #163. The pages say so.
-- After the seed, changing `SANDBOX_PROVIDER` changes runs but not the environments, until #163 removes the difference.
+- After the seed, changing `SANDBOX_PROVIDER` changes neither the environments nor the runs.
 - The name rule refuses harmless names such as `PUBLIC_KEY`. The refusal names the variable, so it can be renamed.
 - `ANTHROPIC_MODEL` missing from `FOO_TAG_PROVIDERS` seeds an environment flagged invalid until an admin picks a model.
 - A version older than this one cannot read channel defaults that hold an environment, so they are cleared before a rollback.

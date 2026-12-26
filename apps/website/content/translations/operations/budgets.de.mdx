@@ -1,12 +1,21 @@
 ---
 title: 'Modellbudgets'
 description: 'Begrenze die Modellausgaben pro Lauf, Job, Tag und Anbietermonat.'
-sourceRevision: 64eba69076dd
+sourceRevision: 5d35754578ea
 ---
 
 Der Dienst misst Anfragen des Koordinators und Anfragen von Docker-pi, die über seinen Modell-Proxy laufen. Ein Slack-Ereignis ist ein Lauf des Koordinators; sein Thread ist der Job. Managed Agents führt seine eigene Modellschleife außerhalb des Proxys aus, deshalb weigert sich der Dienst, es zu starten, sobald ein Limit konfiguriert ist.
 
-Lege für jedes Modell einen Tarif fest, bevor du es nutzt: Fehlende Preise blockieren die Generierung. Beträge sind ganze Mikro-Dollar (ein Dollar sind 1.000.000).
+Was ein Limit mit einer Sandbox macht:
+
+| Agent | Mit einem Lauf-, Job- oder Tageslimit oder einer Obergrenze für seinen Anbieter |
+| --- | --- |
+| Managed Agents | Startet nie, weder für Anfragen noch für Skills. Der Thread erhält die Budgetsperre. |
+| pi | Startet. Jede Modellanfrage wird vorher geprüft; eine, die ein Limit überschreiten könnte, wird abgelehnt und der Lauf scheitert. |
+
+Für pi mit OpenAI oder OpenRouter wird jede Anfrage mit dem vollen `inputLimit` des Modells plus der angeforderten Ausgabe geprüft. Ein Lauf kann daher enden, bevor das Limit erreicht ist. Erfasst werden die Kosten der vom Anbieter gemeldeten Nutzung. Bricht eine Antwort vor dieser Meldung ab, werden das Gesendete und die angeforderte Ausgabe berechnet. Kein anderer Anbieter und kein anderes Modell springt ein.
+
+Lege für jedes Modell einen Tarif fest, bevor du es nutzt: Fehlende Preise blockieren die Generierung. Beträge sind ganze Mikro-Dollar (ein Dollar sind 1.000.000). Jedes Limit und jede Obergrenze muss das volle Eingabefenster des Modells plus die angeforderte Ausgabe abdecken, auch bei einem kurzen Prompt.
 
 ```sh
 agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
@@ -30,7 +39,7 @@ STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tar
 
 ## Monatsobergrenze pro Anbieter
 
-Eine Obergrenze legt fest, wie viel ein Anbieter (`anthropic`, `openai` oder `openrouter`) in einem Kalendermonat ausgeben darf, in ganzen Mikro-Dollar. Ohne Obergrenze ändert sich für diesen Anbieter nichts.
+Eine Obergrenze legt fest, wie viel ein Anbieter (`anthropic`, `openai` oder `openrouter`) in einem Kalendermonat ausgeben darf, in ganzen Mikro-Dollar. Ohne Obergrenze ändert sich für diesen Anbieter nichts. Im Serverless-Stack kann ein Org-Admin sie auch auf der Konsolenseite **Provider AI** in US-Dollar festlegen.
 
 ```sh
 agent budget set-cap anthropic 50000000
@@ -51,7 +60,7 @@ agent budget unset-cap anthropic
 
 ## Dashboard
 
-Die Startseite der [Webkonsole](/docs/getting-started/setup) zeigt, was der Assistent gerade tut und ausgibt. Sie liest nur, einmal pro Seitenaufruf: Lade die Seite neu, um sie zu aktualisieren.
+Die Seite **Dashboard** der [Webkonsole](/docs/getting-started/setup), nach abgeschlossenem Setup ihre Startseite, zeigt, was der Assistent gerade tut und ausgibt. Sie liest nur, einmal pro Seitenaufruf: Lade die Seite neu, um sie zu aktualisieren.
 
 ![Konsolen-Dashboard eines Org-Admins: Dienst in Betrieb, drei Threads laufend, wartend und blockiert, Monatsausgaben pro Anbieter und Warnungen](/images/console/dashboard.png)
 

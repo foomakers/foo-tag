@@ -5,7 +5,10 @@ import type { SkillSet } from '@learnn/execution'
 import { handleSkillCommand, SandboxSkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
-import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import {
+  InMemoryFakeSandboxProvider,
+  InMemoryRunCapabilityStore,
+} from '@learnn/execution/test-utils'
 
 const skill = (name: string, connectors: string[] = [], levels: string[] = []) => ({
   name,
@@ -134,6 +137,40 @@ describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
 })
 
 describe('SandboxSkillExecutor (drives a provider run, no model)', () => {
+  it.each(['pi', 'claude-code'] as const)(
+    'applies only permitted Connector grants during a %s skill',
+    async agent => {
+      const provider = new InMemoryFakeSandboxProvider()
+      const execution = new InMemoryRunCapabilityStore()
+      const run = new SandboxSkillExecutor(provider).run(
+        {
+          ...ctx,
+          skill: 'refine',
+          input: 'story 13',
+          grants: { connectors: ['github'], levels: ['write'] },
+          start: {
+            ok: true,
+            provider: 'docker-pi',
+            snapshot: {
+              environmentId: 'e1',
+              agent,
+              model: 'claude-sonnet-4-6',
+              provider: 'anthropic',
+              setupScript: '',
+              variables: [],
+            },
+          },
+        },
+        { ...ctx, execution },
+      )
+      await new Promise(resolve => setImmediate(resolve))
+      const grants = execution.grantsFor('run-fake-job-1')
+      await provider.complete('fake-job-1')
+      expect(await run).toMatchObject({ status: 'completed', output: 'echo: story 13' })
+      expect(grants).toEqual(agent === 'pi' ? ['github:write'] : [])
+    },
+  )
+
   it('starts a job, feeds the input and returns the terminal result', async () => {
     const provider = new InMemoryFakeSandboxProvider()
     const executor = new SandboxSkillExecutor(provider)
@@ -173,4 +210,32 @@ it('settles the allocated job if sending skill input fails', async () => {
   })
   expect(result).toMatchObject({ status: 'failed', output: '' })
   expect(await provider.result('fake-job-1')).toMatchObject({ status: 'stopped' })
+})
+
+describe('writes a skill left uncertain', () => {
+  const uncertain = [{ id: 7, type: 'crm.create', keyed: false }]
+  class UncertainWrites extends InMemoryFakeSandboxProvider {
+    override async result(jobId: string) {
+      return { ...(await super.result(jobId)), uncertain }
+    }
+  }
+
+  it.each(['completes', 'is stopped', 'cannot take its input'])(
+    'are stated in the thread when the run %s',
+    async end => {
+      const provider = new UncertainWrites()
+      if (end === 'cannot take its input')
+        provider.sendInput = () => Promise.reject(new Error('refused'))
+      const executor = new SandboxSkillExecutor(provider)
+      const publisher = new RecordingPublisher()
+      const { deps: d } = await deps(set([skill('refine')]))
+      const admission = await testAdmission(publisher, executor)
+      const run = handleSkillCommand({ ...d, publisher, admission }, ctx, 'run refine: go')
+      await new Promise(resolve => setImmediate(resolve))
+      if (end === 'completes') await provider.complete('fake-job-1')
+      if (end === 'is stopped') await provider.stop('fake-job-1')
+      await run
+      expect(plainText(publisher.replies.at(-1)?.text ?? '')).toContain('#7 `crm.create`')
+    },
+  )
 })

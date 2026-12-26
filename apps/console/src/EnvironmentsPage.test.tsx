@@ -9,6 +9,8 @@ const agents = {
   ],
   'managed-agents': [{ provider: 'anthropic', models: ['claude-a', 'claude-b'] }],
 }
+const active = { ...agents, 'claude-code': [{ provider: 'anthropic', models: ['claude-b'] }] }
+const agentUnavailable = { field: 'agent', allowed: ['pi', 'managed-agents'] }
 const web = {
   id: 'e-1',
   name: 'Web',
@@ -37,9 +39,9 @@ const old = { ...managed, id: 'e-3', name: 'Old', model: 'gone' }
 const stale = { ...old, invalid: { field: 'model', allowed: ['claude-a', 'claude-b'] } }
 
 type Answer = { status: number; body?: unknown } | 'network error'
-const listed = (environments: object[], editable = true): Answer => ({
+const listed = (environments: object[], editable = true, choices = agents): Answer => ({
   status: 200,
-  body: { environments, agents, efforts: ['low', 'medium', 'high'], editable },
+  body: { environments, agents: choices, efforts: ['low', 'medium', 'high'], editable },
 })
 const saved: Answer = { status: 200, body: { status: 'saved', id: 'e-1' } }
 
@@ -75,6 +77,7 @@ const options = (name: string) =>
   [...(field(name) as unknown as HTMLSelectElement).options].map(o => o.text)
 const chosen = (name: string) =>
   (field(name) as unknown as HTMLSelectElement).selectedOptions[0]?.text
+const AUTO_STOP = 'Auto-stop (minuti)'
 const FIELDS = [
   'Nome',
   'Agent',
@@ -83,6 +86,8 @@ const FIELDS = [
   'Effort',
   'Script di setup',
   'Variabili (non segrete)',
+  'Rete',
+  AUTO_STOP,
 ]
 
 describe('environments page', () => {
@@ -96,7 +101,7 @@ describe('environments page', () => {
     expect(within(second).queryByText('Default org')).toBeNull()
     expect(screen.getByRole('heading', { level: 1, name: 'Ambienti' })).toBeDefined()
     expect(screen.getByRole('link', { current: 'page' }).textContent).toBe('Ambienti')
-    expect(screen.getByRole('main').textContent).toMatch(/non sono ancora usati/)
+    expect(screen.getByRole('main').textContent).toMatch(/vale per le sandbox create dopo/)
   })
 
   it('edits one, starting from its values, and shows what the server has', async () => {
@@ -120,6 +125,7 @@ describe('environments page', () => {
           agent: 'pi',
           provider: 'openai',
           model: 'gpt-a',
+          autoStopMinutes: 30,
           setupScript: 'npm ci',
           variables: [
             { name: 'NODE_ENV', value: 'prod' },
@@ -147,8 +153,10 @@ describe('environments page', () => {
           agent: 'pi',
           provider: 'anthropic',
           model: 'claude-a',
+          autoStopMinutes: 30,
           setupScript: '',
           variables: [],
+          network: { level: 'none' },
         },
       ],
     ])
@@ -166,6 +174,53 @@ describe('environments page', () => {
     type('Provider', 'openai')
     expect(options('Modello di default')).toEqual(['gpt-a'])
     expect(chosen('Modello di default')).toBe('gpt-a')
+  })
+
+  it('keeps pi and Managed Agents when Claude Code is off, installing or failed', async () => {
+    open([listed([])])
+    fireEvent.click(await screen.findByRole('button', { name: 'Nuovo ambiente' }))
+    expect(options('Agent')).toEqual(['pi', 'Managed Agents'])
+    expect(chosen('Agent')).toBe('pi')
+  })
+
+  it('offers active Claude Code and saves its allowed Anthropic model', async () => {
+    const { sent } = open([listed([web], true, active)])
+    await edit('Web')
+    expect(options('Agent')).toContain('Claude Code')
+    type('Agent', 'claude-code')
+    expect(field('Auto-stop').value).toBe('a fine run')
+    expect(field('Auto-stop').disabled).toBe(true)
+    expect(options('Provider')).toEqual(['Anthropic'])
+    expect(options('Modello di default')).toEqual(['claude-b'])
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]![1]).not.toHaveProperty('autoStopMinutes')
+    expect(sent).toMatchObject([
+      [
+        '/api/environments',
+        { id: web.id, agent: 'claude-code', provider: 'anthropic', model: 'claude-b' },
+      ],
+    ])
+  })
+
+  it('keeps a disabled Claude Code visible as invalid until an admin replaces it', async () => {
+    const retired = { ...managed, name: 'Docs', agent: 'claude-code', invalid: agentUnavailable }
+    const { sent } = open([listed([retired])])
+    const item = await card('Docs')
+    expect(item.textContent).toContain('Non valido')
+    expect(item.textContent).toContain('Claude Code')
+    expect(within(item).queryByRole('button', { name: /default/ })).toBeNull()
+    click('Modifica Docs')
+    expect(field('Agent').getAttribute('aria-invalid')).toBe('true')
+    expect(chosen('Agent')).toMatch(/non più disponibile|seleziona|scegli/i)
+    expect(options('Agent')).not.toContain('Claude Code')
+    expect(sent).toEqual([])
+    type('Agent', 'pi')
+    expect(field('Agent').getAttribute('aria-invalid')).not.toBe('true')
+    expect(options('Agent')).toEqual(['pi', 'Managed Agents'])
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent).toMatchObject([['/api/environments', { id: retired.id, agent: 'pi' }]])
   })
 
   it('makes a valid one the org default', async () => {
@@ -202,7 +257,194 @@ describe('environments page', () => {
   })
 })
 
+describe('environment network rules', () => {
+  const limited = { ...web, network: { level: 'allowlist', domains: ['github.com', 'npmjs.org'] } }
+  const sentNetwork = (sent: [string, unknown][]) => (sent[0]?.[1] as { network?: object }).network
+
+  it('a new one starts with none', async () => {
+    open([listed([])])
+    fireEvent.click(await screen.findByRole('button', { name: 'Nuovo ambiente' }))
+    expect(chosen('Rete')).toBe('Nessuna')
+    expect(options('Rete')).toEqual(['Nessuna', 'Limitata', 'Completa'])
+    expect(screen.queryByLabelText('Domini consentiti')).toBeNull()
+  })
+
+  it('does not carry pi egress into Claude Code when changing agents', async () => {
+    const { sent } = open([listed([limited], true, active)])
+    await edit('Web')
+    type('Agent', 'claude-code')
+    expect(screen.queryByLabelText('Rete')).toBeNull()
+    expect(screen.queryByLabelText('Domini consentiti')).toBeNull()
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
+  it('clears hidden rules when resaving Claude Code and defaults to none on return to pi', async () => {
+    const claude = { ...managed, name: 'Docs', agent: 'claude-code', model: 'claude-b' }
+    const { sent } = open([listed([{ ...claude, network: { level: 'open' } }], true, active)])
+    await edit('Docs')
+    type('Agent', 'pi')
+    expect(chosen('Rete')).toBe('Nessuna')
+    type('Agent', 'claude-code')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).toMatchObject({ agent: 'claude-code' })
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
+  it('one saved without rules stays so', async () => {
+    const { sent } = open([listed([web])])
+    await edit('Web')
+    expect(chosen('Rete')).toBe('Senza regole (come prima)')
+    expect(options('Rete')).toEqual([
+      'Senza regole (come prima)',
+      'Nessuna',
+      'Limitata',
+      'Completa',
+    ])
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
+  it('one with rules can go back to none saved', async () => {
+    const { sent } = open([listed([limited])])
+    await edit('Web')
+    type('Rete', '')
+    expect(chosen('Rete')).toBe('Senza regole (come prima)')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
+  it('sends the domains split on commas, spaces and lines', async () => {
+    const { sent } = open([listed([web])])
+    await edit('Web')
+    type('Rete', 'allowlist')
+    type('Domini consentiti', 'github.com, *.github.com\n\nnpmjs.org pypi.org,')
+    click('Salva')
+    await screen.findByRole('status')
+    const domains = ['github.com', '*.github.com', 'npmjs.org', 'pypi.org']
+    expect(sentNetwork(sent)).toEqual({ level: 'allowlist', domains })
+  })
+
+  it('shows the saved domains, and drops them with another level', async () => {
+    const { sent } = open([listed([limited])])
+    await edit('Web')
+    expect(chosen('Rete')).toBe('Limitata')
+    expect(field('Domini consentiti').value.split(/[\s,]+/)).toEqual(limited.network.domains)
+    type('Rete', 'open')
+    expect(screen.queryByLabelText('Domini consentiti')).toBeNull()
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sentNetwork(sent)).toStrictEqual({ level: 'open' })
+  })
+
+  it.each<[string, object, string]>([
+    [
+      'a refused domain',
+      { index: 1 },
+      'Dominio 10.0.0.1 non valido: solo nomi come github.com o *.github.com.',
+    ],
+    ['an empty or too long list', {}, 'Specifica da 1 a 50 domini.'],
+  ])('%s says why and marks the domains', async (_, at, text) => {
+    const body = { error: 'invalid_field', field: 'network', ...at }
+    open([listed([limited])], { status: 422, body })
+    await edit('Web')
+    type('Domini consentiti', 'github.com, 10.0.0.1')
+    click('Salva')
+    expect((await screen.findByRole('alert')).textContent).toBe(text)
+    const marked = [...FIELDS, 'Domini consentiti'].filter(
+      f => field(f).getAttribute('aria-invalid') === 'true',
+    )
+    expect(marked).toEqual(['Domini consentiti'])
+  })
+
+  it.each<[string, object]>([
+    ['nessuna', { network: { level: 'none' } }],
+    ['limitata', { network: limited.network }],
+    ['completa', { network: { level: 'open' } }],
+    ['senza regole', {}],
+  ])('the card says Rete: %s', async (label, rules) => {
+    open([listed([{ ...web, ...rules }])])
+    expect((await card('Web')).textContent).toContain(`Rete: ${label}`)
+  })
+})
+
+describe('auto-stop (#165)', () => {
+  const body = (sent: [string, unknown][]) => sent[0]![1] as Record<string, unknown>
+
+  it('lists the time of each pi environment, and automatico for Managed Agents', async () => {
+    const kept = (id: string, autoStopMinutes?: number) => ({
+      ...{ ...web, id, name: id },
+      ...(autoStopMinutes !== undefined && { autoStopMinutes }),
+    })
+    open([listed([kept('old'), kept('hour', 60), kept('one', 1), kept('none', 0), managed])])
+    expect((await card('old')).textContent).toContain('Spegnimento dopo 30 minuti')
+    expect((await card('hour')).textContent).toContain('Spegnimento dopo 60 minuti')
+    expect((await card('one')).textContent).toContain('Spegnimento dopo 1 minuto')
+    expect((await card('none')).textContent).toContain('Spegnimento a fine run')
+    expect((await card('Managed')).textContent).toContain('Spegnimento automatico')
+  })
+
+  it('saves the minutes of a pi environment', async () => {
+    const { sent } = open([listed([{ ...web, autoStopMinutes: 60 }])])
+    await edit('Web')
+    expect(field(AUTO_STOP).value).toBe('60')
+    expect(field(AUTO_STOP).inputMode).toBe('numeric')
+    type(AUTO_STOP, ' 0 ')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(body(sent)['autoStopMinutes']).toBe(0)
+  })
+
+  it('is automatico for Managed Agents, with nothing to save', async () => {
+    const { sent } = open([listed([managed])])
+    await edit('Managed')
+    expect(field('Auto-stop').value).toBe('automatico')
+    expect(field('Auto-stop').disabled).toBe(true)
+    type('Agent', 'pi')
+    expect(field(AUTO_STOP).value).toBe('30')
+    type('Agent', 'managed-agents')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(body(sent)).not.toHaveProperty('autoStopMinutes')
+  })
+
+  it.each(['', 'x', '-1', '241', '1.5'])(
+    'leaves %j to the server, which refuses it',
+    async text => {
+      const refused: Answer = {
+        ...{ status: 422, body: { error: 'invalid_field', field: 'autoStopMinutes' } },
+      }
+      const { sent } = open([listed([web])], refused)
+      await edit('Web')
+      type(AUTO_STOP, text)
+      click('Salva')
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Auto-stop.*da 0 a 240/)
+      expect(field(AUTO_STOP).getAttribute('aria-invalid')).toBe('true')
+      expect(field(AUTO_STOP).value).toBe(text)
+      const value = body(sent)['autoStopMinutes']
+      expect(Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 240).toBe(false)
+    },
+  )
+})
+
 describe('environment refusals and failures', () => {
+  it('names the agent field when Claude Code was disabled during editing', async () => {
+    const docs = { ...managed, name: 'Docs', agent: 'claude-code', model: 'claude-b' }
+    open([listed([docs], true, active)], {
+      status: 422,
+      body: { error: 'not_allowed', ...agentUnavailable },
+    })
+    await edit('Docs')
+    click('Salva')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Agent.*pi.*Managed Agents/)
+    expect(field('Agent').getAttribute('aria-invalid')).toBe('true')
+    expect(chosen('Agent')).toBe('Claude Code')
+  })
+
   const secret = { error: 'secret', field: 'variables', variable: 'FLAGS' }
   it.each<[string, Answer, RegExp, string | undefined]>([
     [

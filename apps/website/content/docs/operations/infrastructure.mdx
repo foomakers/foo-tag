@@ -75,13 +75,13 @@ Remove it with `pnpm exec cdk destroy FooTag-docker-pi`.
 
 - The ingress verifies the Slack signature before anything else, then queues the event. The worker runs the core for one conversation at a time, up to 15 minutes, and, when a managed-agents run outlasts one invocation, saves a checkpoint in DynamoDB and continues it through the queue, up to `maxRunMinutes` (default 60, `-c maxRunMinutes=<n>`); past that it interrupts the run (ADR-013).
 - Configuration is one SSM SecureString, `/foo-tag/serverless/env`: a JSON object of strings with the Slack, model and GitHub keys. It is read at cold start and never enters the template.
-- Lambda cannot run a skill itself. For `docker-pi` channels the worker queues a request and starts the stopped runner instance, which runs one container per job (at most four at once), then powers itself off after `idleStopMinutes` idle (default 5).
+- Lambda never runs pi. The worker queues requests and starts the EC2 runner if needed. The runner keeps up to four containers, including idle ones. A thread can reuse its container until [auto-stop](/docs/operations/sandbox-docker#between-requests). Standalone skills use separate containers that stop when the skill ends. The runner powers off `idleStopMinutes` (default 5) after the last container stops.
 - The web console is a static site on a private S3 bucket behind CloudFront; `/api/*` goes to a third Lambda that checks the Google sign-in and the session. Its address is the `ConsoleUrl` output. Setup: [Setup from scratch](/docs/getting-started/setup) (ADR-015).
 
 | Context key | Default | Meaning |
 | --- | --- | --- |
 | `runnerInstanceType` | `t4g.medium` | Runner instance type |
-| `idleStopMinutes` | `5` | Idle minutes before the runner stops itself |
+| `idleStopMinutes` | `5` | Minutes with no container before the runner stops itself |
 | `volumeGib`, `repoUrl`, `ref` | as above | Runner volume, repository and ref it builds from |
 
 Deploy, all **unverified** on AWS (the emulator path works):

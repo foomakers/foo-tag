@@ -93,16 +93,9 @@ Use a **test** Slack workspace and a test repository.
    S3_ACCESS_KEY_ID=test
    S3_SECRET_ACCESS_KEY=test
    STORAGE_ENDPOINT=http://127.0.0.1:4566/_floci/health
-   PI_CREDENTIAL_PROXY_SOCKET=/tmp/learnn-credential-proxy.sock
    ```
 
-4. Create the socket file the sandbox requires:
-
-   ```bash
-   python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/tmp/learnn-credential-proxy.sock')"
-   ```
-
-5. Build, check and start:
+4. Build, check and start:
 
    ```bash
    pnpm build
@@ -113,7 +106,7 @@ Use a **test** Slack workspace and a test repository.
 
    Every line of `init` must start with `PASS`. The log is in `var/service.log`.
 
-6. In the Slack channel write `@FooTag skills`, then `@FooTag run <skill>: <request>`.
+5. In the Slack channel write `@FooTag skills`, then `@FooTag run <skill>: <request>`.
 
 **Success:** the bot replies in a thread and `docker ps` shows a sandbox container while it works.
 

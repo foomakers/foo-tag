@@ -1,5 +1,10 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { ChannelDefaults, ProviderSettings, ThreadSettings } from '@learnn/shared'
+import {
+  plainText,
+  type ChannelDefaults,
+  type ProviderSettings,
+  type ThreadSettings,
+} from '@learnn/shared'
 import { collaborationStore, openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { applySettingsCommand } from '../settings-command.js'
 
@@ -34,7 +39,7 @@ async function setup(
   const deps = { access: async () => access, threads, channels }
   const apply = (command: Parameters<typeof applySettingsCommand>[2]) =>
     applySettingsCommand(deps, thread, command)
-  return { apply, stored: () => threads.getThreadSettings(thread) }
+  return { apply, threads, stored: () => threads.getThreadSettings(thread) }
 }
 
 const show = (field: 'model' | 'effort') => ({ field, action: 'show' as const })
@@ -167,5 +172,34 @@ describe('effort on a model without effort support', () => {
   ])('$name says it is not sent', async ({ saved, command }) => {
     const { apply } = await setup(saved)
     expect(await apply(command)).toMatch(/not sent/i)
+  })
+})
+
+describe('once a sandbox exists', () => {
+  const lock = { environmentId: 'e1', model: 'claude-a', effort: 'low' } as const
+
+  it.each([set('model', 'gpt-b'), set('effort', 'high'), set('model', 'gone'), clear('model')])(
+    'on Managed Agents refuses %j with the locked values, saving nothing',
+    async command => {
+      const { apply, stored, threads } = await setup()
+      const locked = await threads.lockSandbox(thread, { agent: 'managed-agents', ...lock })
+      const reply = plainText(await apply(command))
+      for (const part of ['`claude-a`', '`low`', 'new thread']) expect(reply).toContain(part)
+      expect(await stored()).toEqual(locked)
+    },
+  )
+
+  it('still shows the value', async () => {
+    const { apply, threads } = await setup()
+    await threads.lockSandbox(thread, { agent: 'managed-agents', ...lock })
+    expect(await apply(show('model'))).toContain('Model: `claude-a` (thread)')
+  })
+
+  it('on pi saves model and effort for the next run', async () => {
+    const { apply, stored, threads } = await setup()
+    await threads.lockSandbox(thread, { agent: 'pi', ...lock })
+    await apply(set('model', 'gpt-b'))
+    await apply(set('effort', 'high'))
+    expect(await stored()).toMatchObject({ model: 'gpt-b', effort: 'high', lockedAgent: 'pi' })
   })
 })

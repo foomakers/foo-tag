@@ -25,6 +25,17 @@ The console page **Canali**. The table keeps the columns of the approved frame; 
 
 ![A channel just linked: no admins, an empty list of allowed users and the field to add one](../../../apps/website/public/images/console/channel-linked.png)
 
+## Setup
+
+The page **Setup** (`/setup`), org admins only, follows the [approved frames](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html). It is their home while a step is missing; every other page stays reachable.
+
+- Two steps, chat then provider. It opens at the first missing one, in any browser; nothing records progress.
+- A refusal is said at its field, with what stays in use. Tokens and keys are never shown again.
+- When both are done it becomes a summary, where the tokens can be replaced.
+- Any other role reads who can complete it.
+
+![Setup, Slack step with synthetic data](../../../apps/website/public/images/console/setup-slack.png)
+
 ## GitHub App
 
 The page **Connectors → GitHub App** (`/connectors/github-app`), org admins only, follows the [approved frame](https://github.com/foomakers/foo-tag/blob/7d40063adc173d629cbeb81c7d55201d4e7fbc46/docs/design/github-app-177/README.md). It is about repositories; company tools stay in the GitHub Connector.
@@ -35,9 +46,26 @@ The page **Connectors → GitHub App** (`/connectors/github-app`), org admins on
 
 ![GitHub App page with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](../../../apps/website/public/images/console/github-app.png)
 
+## Plugins
+
+The page **Plugins e Agents** (`/plugins`), org admins only, follows the [approved frame](../../../docs/mockups/plugins.png). Marketplace rules follow [ADR-023](./adr/adr-023-plugins-second-skill-source.md).
+
+- The table shows source and pinned commit. One card per plugin: state, number of skills, channels. Skills left out and unsupported plugins are said on their card.
+- Three dialogs, states of the page: add, activation (off, all, chosen channels), update.
+- **Aggiorna** only compares. Plugins that go off come first, and **Fissa** names the commit it pins. Editing the commit hides **Fissa** until the next comparison.
+- Any other role reads who can use the page.
+
+![Plugins e Agents with synthetic data: one marketplace and four plugins, one of them not supported](../../../apps/website/public/images/console/plugins.png)
+
+### Installed agents
+
+The **Agents installati** table follows [ADR-024](./adr/adr-024-agents-plugin-model.md). Org admins see pi as the active default and can install, retry or turn off Claude Code. A failed build shows the failed step. During installation **Aggiorna** refreshes the build state.
+
+**Ambienti** offers only active Docker agents, plus Managed Agents. When a Docker agent becomes unavailable, its saved environments remain visible with an error. The admin can repair an environment or reinstall the agent. See the [screens and steps](../../../docs/runbook-deploy.md#coding-agents).
+
 ## Dashboard
 
-The console home (`/`). Read-only: no control changes anything. It loads once; reload the page to refresh.
+The console home (`/`, and `/dashboard` while [setup](#setup) takes its place). Read-only: no control changes anything. It loads once; reload the page to refresh.
 
 | Card                   | Shows                                                                          | Who sees it                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -60,12 +88,31 @@ The console home (`/`). Read-only: no control changes anything. It loads once; r
 Rules: [ADL](../decision-log/2026-12-24-channel-repositories.md).
 
 - **Canali**: the table lists the allowed repositories, the default marked with `*`. The panel edits them as one `owner/name` per line (brand `TextArea`) plus a select for the optional default. A repository taken off the list stops being the default. Read-only for members.
-- **Tune**: the `Repo` select offers the channel default, `nessuno` and each allowed repository; hidden when the channel has none. Once the sandbox exists it is disabled, labelled **Bloccato**, and says to open a new thread.
+- **Tune**: the `Repo` select offers the channel default, `nessuno` and each allowed repository; hidden when the channel has none. Once the sandbox exists it moves to the locked panel below.
 - A refused repository keeps what was typed, says that nothing changed and links the GitHub App installation when that is the fix.
 - **Thread**: naming a repository needs no command. The bot confirms it, announces a default, proposes with **Use it** / **No**, or asks with the allowed list. Every refusal lists what is allowed or how to fix it.
 
 ![Canali: allowed repositories with the default marked, and the panel that edits them](../../../apps/website/public/images/console/channel-edit.png)
-![Tune of a thread with a sandbox: the repository is locked](../../../apps/website/public/images/console/tune-locked.png)
+
+## Tune once a sandbox exists
+
+Rules: [ADR-021](./adr/adr-021-sandbox-start-from-environment.md). Primitives: Card, Badge, Select (disabled: muted text and border).
+
+- The panel **Sandbox creata**, labelled **Bloccato**, lists the fixed values as disabled selects and says to open a new thread for others.
+- Managed Agents: repository, environment, model and effort. pi and Claude Code lock the repository and environment. Model and effort stay in the form and apply from the next run.
+- A page opened before the sandbox started gets the fixed values in the refusal. Nothing is saved.
+
+![Tune on Managed Agents: repository, environment, model and effort are locked](../../../apps/website/public/images/console/tune-managed.png)
+![Tune on pi: repository and environment are locked, model and effort are not](../../../apps/website/public/images/console/tune-pi.png)
+
+## Sandbox between requests
+
+Rules: [ADR-025](./adr/adr-025-sandbox-outlives-its-run.md). Primitives: TextField (numeric), Card.
+
+- **Ambienti**: each card says when its sandbox stops: `Spegnimento dopo 30 minuti`, `Spegnimento a fine run` for 0 or Claude Code, `Spegnimento automatico` for Managed Agents. The form has **Auto-stop (minuti)** for pi, 0–240; for Managed Agents **Auto-stop** is disabled and says `automatico`. A refused value stays in the field with the allowed range.
+- **Thread**: the progress message of a run starts with `Session resumed, with its files and history.` or ``New sandbox at commit `<sha>`. Earlier changes that were not saved are not in it.`` The line stays above output and result. A thread's first sandbox and a pi sandbox that is still there show none. An automatic stop posts nothing.
+
+![Ambienti: when the sandbox of each environment stops, and the auto-stop field of a pi environment](../../../apps/website/public/images/console/environments.png)
 
 ## Commands
 
@@ -73,16 +120,16 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 
 | Command | Effect |
 | ------- | ------ |
-| `run <skill>: <request>` | Start a job with that repository skill, skipping triage |
-| `skills` | List the skills available in the thread's repository and the connectors they use |
-| `status` | Phase, blocks, last save, writes made, cost |
-| `stop` | Revoke execution and grants, keep inputs, add `manual_stop` |
+| `run <skill>: <request>` | Start a job with that repository or plugin skill, skipping triage |
+| `skills` | List the skills of the thread's repository and of the channel's plugins, the connectors they use, and the plugin skills left out |
+| `status` | Phase, sandbox (`none`, `active`, `idle`, `stopped`), blocks, last save, writes made, cost |
+| `stop` | Revoke execution and grants, keep inputs, add `manual_stop`. Between runs it only ends the idle sandbox |
 | `resume` | Remove `manual_stop` (other blocks stay) |
 | `redo: <text>` | Stop, save, start a new run with that text as first input |
 | `close` | Archive after a verified save (confirmation, permission rechecked on click) |
 | `reopen` | Reopen the job with a new generation |
 | `model` / `effort` | Show the thread's current value and the allowed ones |
-| `model <id>` / `effort <level>` | Set it for the next chat answers in the thread. An unlisted value is refused and never echoed ([ADR-017](./adr/adr-017-multi-provider-model-access.md)) |
+| `model <id>` / `effort <level>` | Set it for the next chat answers and sandboxes of the thread. Refused with the fixed values once a Managed Agents sandbox exists ([ADR-021](./adr/adr-021-sandbox-start-from-environment.md)). An unlisted value is refused and never echoed ([ADR-017](./adr/adr-017-multi-provider-model-access.md)) |
 | `model default` / `effort default` | Clear the thread's choice |
 | `tune` | Personal signed link to the console's Tune page: model, effort, Connectors, repository and environment of the thread; each change is noted there ([ADL](../decision-log/2026-12-24-tune-link-and-save.md)). Any allowed member, no repository needed |
 | `link` | Link the requester's chat user to their Google account: signed console link, then confirmation in the thread ([ADL](../decision-log/2026-12-24-account-link-confirmation.md)). Any allowed member, no repository needed |

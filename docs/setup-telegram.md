@@ -10,7 +10,7 @@ Telegram runs next to Slack or instead of it: each adapter starts when its confi
 
 ## 2. Configure the service
 
-Set in the service env file (on the host: the SSM SecureString `/foo-tag/<provider>/env`):
+Set in the service env file (on the host: the SSM SecureString `/foo-tag/<provider>/env`; on the serverless stack: `/foo-tag/serverless/env`, also with the [guided setup](./runbook-deploy.md#712-guided-setup-from-the-console-adl), which connects Slack only):
 
 ```text
 TELEGRAM_BOT_TOKEN=<token from BotFather>
@@ -100,7 +100,7 @@ Unverified against live Telegram and AWS.
 
 The label next to a field says where its value comes from: **Thread**, then **Canale** (channel), then **Org**. Only allowed models and Connectors enabled for the group are offered. A model that takes no effort keeps the choice without using it, and the page and the note say so. Saves are applied in the order they were sent, and one that changes nothing posts no note.
 
-- **Repository**: **Repo** offers the allowed ones, the default and **nessuno**, which leaves the chain without a repository. It is locked once the sandbox exists.
+- **Repository**: **Repo** offers the allowed ones, the default and **nessuno**, which leaves the chain without a repository. It is locked once the sandbox exists, with the environment; on Managed Agents model and effort too.
 - **Clear a choice**: pick **Default (…)**, or tick **Usa il default** for the Connectors, then save. The chain follows the default again.
 - **Expired link**: the page shows no settings and nothing changes. The same goes for another person's link, another Google account, or a user removed from the allowlist, which is checked again on every open and save. Send `tune` for a new link.
 

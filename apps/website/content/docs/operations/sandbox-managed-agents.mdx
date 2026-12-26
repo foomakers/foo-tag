@@ -3,7 +3,7 @@ title: Sandbox Managed Agents
 description: Run each job in an Anthropic-managed cloud session, with no sandbox infrastructure on your side.
 ---
 
-With `SANDBOX_PROVIDER=managed-agents` each job is a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
+A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **Managed Agents**. Each sandbox uses a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ With `SANDBOX_PROVIDER=managed-agents` each job is a Claude Managed Agents sessi
 
 **1. Create the agent and environment** in your Anthropic account (console or API) and note their IDs.
 
-**2. Configure the host `.env`.**
+**2. Configure the host `.env`.** `SANDBOX_PROVIDER` creates the first environment, once; without any environment it selects the sandbox itself.
 
 ```dotenv
 SANDBOX_PROVIDER=managed-agents
@@ -41,6 +41,73 @@ pnpm --filter @learnn/service start
 
 For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCKET` to exist (the service does not read it).
 
+## When a sandbox starts
+
+1. A member's request needs code, or they send `run <skill>`. A chat answer starts nothing, and so does a request the bot is not sure about.
+2. The thread has a repository: named, confirmed or the channel default. Otherwise the bot asks which one.
+3. The session opens with the environment's model and effort, or the thread's own if it has them. They replace those of the agent you created, for that session only.
+4. The agent runs the environment's setup script, with its variables, as its first step. With network rules, the script runs in a separate turn. The service waits up to 60 seconds for Anthropic to confirm the exact foreground Bash command, its successful result and the end of the turn. A blocked or unconfirmed setup stops the start before the task is sent or the thread is locked.
+
+From then on the thread keeps repository, environment, model and effort. `model`, `effort` and Tune refuse a change and show the fixed values. For others, start a new thread.
+
+![Tune of a thread with a Managed Agents sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo, Ambiente, Modello claude-example and Effort high disabled; only the Connectors can be changed](/images/console/tune-managed.png)
+
+Try it: ask for a code change, send `tune` and look at the locked panel. Then send `effort low`: the reply names the fixed values and nothing changes. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
+
+## Network
+
+When the thread's environment has [network rules](/docs/operations/configuration#network-rules), the service creates an Anthropic cloud environment for it, named `foo-tag <environment id>`. If the rules change, the next session uses a new cloud environment. Sessions already starting keep their original rules.
+
+| Rete | Networking of the cloud environment |
+| --- | --- |
+| `Nessuna` | `limited`, no allowed host |
+| `Limitata` | `limited`, the listed domains |
+| `Completa` | `unrestricted` |
+| `Senza regole (come prima)` | The environment of `ANTHROPIC_ENVIRONMENT_ID`, as you configured it |
+
+- With `limited`, package managers get no exception: list their registries. The company tools always work.
+- With explicit network rules, setup runs in Bash with `-e` and `pipefail`. An unhandled error stops startup even if the last command in a pipeline succeeds. Use `curl --fail` so an HTTP refusal counts as an error. Handle optional downloads explicitly, for example with `||` and a local fallback.
+- Anthropic enforces the rules and reports no blocked call. The service logs the rules of each session as `sandbox.network.applied`.
+- If Anthropic does not confirm exactly those rules, no session opens.
+- Delete unused cloud environments in your Anthropic account. If Anthropic returns 404 for the saved ID, the service tries once to create a replacement with the same rules.
+
+![Console page “Ambienti”: the card “Managed Agents” says “Rete: senza regole”, so it uses the environment you created](/images/console/environments.png)
+
+## Between requests
+
+An idle session waits at Anthropic, and there is nothing to set: its environment shows **Auto-stop** as `automatico`. The thread's next request that needs code continues the same session, with its files and history. The progress message starts with `Session resumed, with its files and history.`
+
+![Form of the environment Managed Agents on the console page “Ambienti”: the field “Auto-stop” is disabled and says “automatico”](/images/console/environment-managed.png)
+
+A new session starts instead when:
+
+- Anthropic refuses the old one, for example because it was archived or deleted;
+- 30 days passed since it started. Anthropic [keeps its files](https://platform.claude.com/docs/en/managed-agents/events-and-streaming) no longer, whatever its activity;
+- someone sent `stop`, `close` or `redo`, or the last run failed.
+
+It opens at the repository's current commit and is told the thread's earlier requests and results. The progress message starts with `New sandbox at commit …`: earlier unsaved changes are not in it.
+
+If the request cannot reach Anthropic, the thread says that the sandbox is unavailable. Send it again: the session is still there. `run <skill>` always opens a session of its own.
+
+## Company tools
+
+The agent can call the [Connectors](/docs/operations/configuration#connectors) of the thread's channel, with the rules of the chat: same tools, same enabled writes, same audit. There is nothing to add to the agent you created.
+
+1. An admin grants a tool to the channel, here `get_account` of the Connector `crm` to channel C1.
+2. The session opens with the granted tools as custom tools. There is no tunnel and no public endpoint.
+3. The service answers every call: it checks the grant again, adds the key and sends the result back. The key never enters the session. A run that continues in a later invocation answers each call once, and an `uncertain` write is not sent again.
+
+![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
+
+If the admin takes C1 off `crm` during the run, the next call is refused and the run goes on:
+
+| Call | Result | Audit |
+| --- | --- | --- |
+| `crm__get_account` with `{"id":"acme"}` | `Acme, active` | `ok` |
+| the same, after the change | error: `tool crm__get_account is not available` | `rejected-grant`, key not read |
+
+These results come from an automated replay with a synthetic Connector, not from a live tool. A tool added during the run is offered from the next sandbox start. To stop all company tools, take the channel off its Connectors. Repository files can carry hostile instructions, and enabled writes run without confirmation: see [Security](/docs/concepts/security#credential-proxy).
+
 ## Verify it works
 
 1. `agent init`: the `sandbox` row reads `provider managed-agents` (configuration only).
@@ -52,17 +119,21 @@ For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCK
 | Symptom | Cause and fix |
 | --- | --- |
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` or `ANTHROPIC_ENVIRONMENT_ID` is empty. |
+| `The provider … is not available in environment …`, or the same for `model` or `agent` | Nothing started. The reply lists the valid values. Pick one with `tune`, or ask an org admin to fix the environment. |
 | Run blocked: `Managed Agents cannot enforce the <scope> budget limit` | A run, job or day limit is configured (`<scope>`). Remove it, see Limits. |
+| The agent has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
+| No session starts in a channel with a Connector named `mcp` or `ant` | Managed Agents reserves tool names that start with `mcp__` or `ant__`. Give the Connector another id. |
 | Repository not available in the session | Run `agent doctor` to check the App installation. In legacy mode, check the private repository's distinct `ANTHROPIC_GITHUB_READ_TOKEN`. |
 | Provider reported unavailable in the thread | Missing or wrong key or IDs, or no beta access. The service stays up; read-only replies still work. |
+| No session starts in an environment with network rules | Anthropic refused or did not confirm the rules. Check that the API key may create environments. |
 | `checkpoint_failed` | `S3_*` missing: the result is archived and verified before it is reported done. |
 | Pre-deploy refusal | `CREDENTIAL_PROXY_SOCKET` does not exist. |
 
 ## Limits
 
-- **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit, or a monthly `anthropic` cap, blocks every Managed Agents run. Without limits, remote spend is unmetered.
+- **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit, or a monthly `anthropic` cap, blocks every Managed Agents run, requests and skills alike. Without limits, remote spend is unmetered.
 - Claude only: no multi-model.
-- The sandbox and its network rules are Anthropic's, not yours; the service sends no API key into the session.
+- The sandbox is Anthropic's, not yours, and Anthropic enforces the network rules; the service sends no API key into the session.
 - Beta API: the header is pinned, expect changes.
 
 ## Which one to choose
@@ -71,8 +142,9 @@ For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCK
 | --- | --- | --- |
 | Infrastructure | Docker on your host, image, model socket | Nothing besides IDs |
 | Budgets | Enforced per run, job, day | Not supported |
-| Models | Any the service allows | Claude |
-| Network | None inside the container | Anthropic's environment |
+| Models | Any allowed from Anthropic, OpenAI or OpenRouter | Claude |
+| Model and effort in a thread | Can change, from the next run | Fixed once the sandbox exists |
+| Network | By [environment](/docs/operations/configuration#network-rules), through the service's proxy; refusals recorded | By environment, enforced by Anthropic; refusals not reported |
 | Data location | Your host | Anthropic cloud |
 
-Pick Docker when you need spend caps, isolation you control or data on your host. Pick Managed Agents to start fast with no sandbox infrastructure. You can mix them per channel with `SANDBOX_CHANNEL_PROVIDERS`. See [Sandbox Docker](/docs/operations/sandbox-docker).
+Pick Docker when you need spend caps, isolation you control or data on your host. Pick Managed Agents to start fast with no sandbox infrastructure. You can mix them: choose an environment per channel or thread. See [Sandbox Docker](/docs/operations/sandbox-docker).

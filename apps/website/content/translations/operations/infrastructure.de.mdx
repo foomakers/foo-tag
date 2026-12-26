@@ -1,7 +1,7 @@
 ---
 title: 'Infrastruktur'
 description: 'Die CDK-App in apps/infra: zwei Host-Stacks und ein Serverless-Stack auf Lambda.'
-sourceRevision: 557748995f54
+sourceRevision: bb130097374f
 ---
 
 `apps/infra` ist eine AWS-CDK-App mit zwei Deployment-Modi. Nur die CDK-Synthese und ein lokaler Emulator wurden erprobt; nichts davon wurde in einem echten AWS-Konto deployt, und jeder solche Schritt ist als **nicht verifiziert** gekennzeichnet.
@@ -11,20 +11,20 @@ sourceRevision: 557748995f54
 
 <Mermaid
   chart={`flowchart LR
-  subgraph hostmode[Host mode]
-    slackA[Slack] -- Socket Mode --> ec2[EC2 host<br/>foo-tag.service]
+  subgraph hostmode[Host-Modus]
+    slackA[Slack] -- Socket Mode --> ec2[EC2-Host<br/>foo-tag.service]
     ec2 --> sqlite[(SQLite + Litestream)]
-    ec2 --> s3a[(S3-compatible storage)]
+    ec2 --> s3a[(S3-kompatibler Speicher)]
   end
-  subgraph serverless[Serverless mode]
+  subgraph serverless[Serverless-Modus]
     slackB[Slack] -- HTTPS --> ingress[Ingress Lambda<br/>Function URL]
-    ingress --> fifo[SQS FIFO<br/>group = conversation]
+    ingress --> fifo[SQS FIFO<br/>Gruppe = Unterhaltung]
     fifo --> worker[Worker Lambda]
-    fifo -. after 3 receives .-> dlq[Dead-letter queue]
+    fifo -. nach 3 Empfängen .-> dlq[Dead-Letter-Queue]
     worker --> ddb[(DynamoDB)]
     worker --> ssm[SSM SecureString]
-    worker -- docker-pi jobs --> runq[Runner queue]
-    worker -- StartInstances --> runner[On-demand EC2 runner]
+    worker -- docker-pi-Jobs --> runq[Runner-Queue]
+    worker -- StartInstances --> runner[EC2-Runner bei Bedarf]
     runq --> runner
     runner --> ddb
   end`}
@@ -77,13 +77,13 @@ Entfernen mit `pnpm exec cdk destroy FooTag-docker-pi`.
 
 - Der Ingress prüft zuerst die Slack-Signatur und stellt dann das Event in die Queue. Der Worker führt den Kern jeweils für eine Konversation aus, bis zu 15 Minuten, und, wenn ein Managed-Agents-Lauf eine Invocation überschreitet, speichert er einen Checkpoint in DynamoDB und setzt ihn über die Queue fort, bis `maxRunMinutes` (Standard 60, `-c maxRunMinutes=<n>`); danach bricht er ihn ab (ADR-013).
 - Die Konfiguration ist ein einziger SSM-SecureString, `/foo-tag/serverless/env`: ein JSON-Objekt aus Strings mit den Slack-, Modell- und GitHub-Schlüsseln. Er wird beim Kaltstart gelesen und gelangt nie ins Template.
-- Lambda kann eine Skill nicht selbst ausführen. Für `docker-pi`-Kanäle stellt der Worker eine Anfrage in die Queue und startet die gestoppte Runner-Instanz, die einen Container pro Job ausführt (höchstens vier gleichzeitig) und sich nach `idleStopMinutes` Leerlauf ausschaltet (Standard 5).
+- Lambda führt pi nie selbst aus. Der Worker stellt Anfragen in die Warteschlange und startet bei Bedarf den EC2-Runner. Der Runner hält höchstens vier Container, einschließlich der inaktiven. Ein Thread kann seinen Container bis zum [automatischen Stopp](/docs/operations/sandbox-docker) wiederverwenden. Separat gestartete Skills nutzen eigene Container, die nach der Ausführung stoppen. Der Runner schaltet sich `idleStopMinutes` Minuten (Standard 5) nach dem Stopp des letzten Containers ab.
 - Die Webkonsole ist eine statische Website in einem privaten S3-Bucket hinter CloudFront; `/api/*` geht an eine dritte Lambda, die Google-Anmeldung und Sitzung prüft. Ihre Adresse ist die Ausgabe `ConsoleUrl`. Einrichtung: [Einrichtungsanleitung](/docs/getting-started/setup) (ADR-015).
 
 | Kontextschlüssel | Default | Bedeutung |
 | --- | --- | --- |
 | `runnerInstanceType` | `t4g.medium` | EC2-Runner: Instanztyp |
-| `idleStopMinutes` | `5` | Leerlaufminuten, bevor sich der Runner selbst stoppt |
+| `idleStopMinutes` | `5` | Minuten ohne Container, bevor sich der Runner selbst stoppt |
 | `volumeGib`, `repoUrl`, `ref` | wie oben | Volume, Repository und Ref, aus denen der Runner baut |
 
 Deployment, alles **nicht verifiziert** auf AWS (der Emulator-Pfad funktioniert):

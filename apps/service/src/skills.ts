@@ -1,10 +1,14 @@
 import { boundRepo, type AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
+  createConnectorProxy,
   createDockerPiFactory,
+  createEgressProxy,
   createModelProxy,
+  type ConnectorsFor,
   createProviderResolver,
   DockerLifecycle,
+  type DockerPiProviderDeps,
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
@@ -15,6 +19,7 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
+  endSandbox,
   readQueuedJobs,
   restoreRefusals,
   SandboxSkillExecutor,
@@ -28,11 +33,14 @@ import {
   type AppConfig,
   type Logger,
   type ConversationPublisher,
+  type SecretStore,
   type StoragePorts,
 } from '@learnn/shared'
-import { managedAgentsSdk } from './sandbox.js'
+import { channelSkills } from './channel-skills.js'
+import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
+import { modelRoutes } from './provider-access.js'
 import { repositoriesReader } from './repositories.js'
 
 export interface SkillRuntime {
@@ -44,38 +52,74 @@ export interface SkillRuntime {
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
-function dockerFactory(
+const recordStopped =
+  ({ execution }: StoragePorts, logger: Logger) =>
+  (conversation: string, sandboxId: string) =>
+    void endSandbox(execution.threadSandboxes, conversation, sandboxId).catch((err: unknown) =>
+      logger.error({ event: 'sandbox.stop.unrecorded', sandboxId, err }, 'stop not recorded'),
+    )
+
+const connectorProxy = (connectors: ConnectorsFor | undefined) =>
+  createConnectorProxy({
+    socketRoot: tmpdir(),
+    ttlMs: MODEL_LEASE_TTL_MS,
+    ...(connectors && { connectors }),
+  })
+
+const egressProxy = ({ execution }: StoragePorts, logger: Logger) =>
+  createEgressProxy({ socketRoot: tmpdir(), denials: execution.egressDenials, logger })
+
+type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | 'onLeftOut'> & {
+  workspace: ReturnType<typeof gitWorkspace>
+}
+
+/** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
+export function dockerFactory(
   config: AppConfig,
-  { ports, logger }: { ports: StoragePorts; logger: Logger },
-  docker: ReturnType<typeof loadDockerPiConfig>,
-  mount: {
-    resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
-    workspace: ReturnType<typeof gitWorkspace>
+  {
+    ports,
+    logger,
+    secrets,
+    settlementDir,
+    env = process.env,
+    connectors,
+  }: {
+    ports: StoragePorts
+    logger: Logger
+    secrets?: Pick<SecretStore, 'get'> | undefined
+    settlementDir?: string | undefined
+    env?: NodeJS.ProcessEnv | undefined
+    connectors?: ConnectorsFor | undefined
   },
+  docker: ReturnType<typeof loadDockerPiConfig>,
+  mount: DockerMount,
 ) {
-  const { resolveMount, workspace } = mount
+  const { workspace, ...mounts } = mount
+  const { model, apiKey } = sandboxAnthropic(config)
   return createDockerPiFactory({
-    lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
+    lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
+    agents: ports.config,
     image: docker.image,
     modelProxy: createModelProxy({
       audit: ports.execution.modelAudit,
       budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
-      model: config.anthropic.model,
+      settlementDir,
+      model,
       provider: 'anthropic',
-      apiKey: config.anthropic.apiKey,
+      apiKey,
+      routes: modelRoutes(config, ports.config, secrets),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
-    resolveMount,
+    ...mounts,
     prepareWorkspace: (repo, sha) =>
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
-    // The model socket is the per-job lease above; this fills the credential role.
-    sockets: [
-      { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
-    ],
-    settle: archiveOutput(ports.integrity, objectStoreFromEnv()),
+    connectorProxy: connectorProxy(connectors),
+    egressProxy: egressProxy(ports, logger),
+    settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
+    onStopped: recordStopped(ports, logger),
   })
 }
 
@@ -100,6 +144,7 @@ async function repositoryRuntime(
       new ManagedAgentsSandboxProvider({
         sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {
       'docker-pi': dockerFactory(config, deps, docker, { resolveMount, workspace }),
@@ -215,6 +260,7 @@ export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOp
   const runtimeFor = await runtimesFor(config, deps, runtime, tokens)
   const repositories = repositoriesReader(config, ports.config)
   const { load, known } = catalogue()
+  const withPlugins = channelSkills(ports.config)
   const allowedRuntime = async (channelId: string, repo: string) =>
     (await repositories(channelId)).allowed.includes(repo) ? runtimeFor(channelId, repo) : UNBOUND
   const executor: SkillExecutor = {
@@ -231,15 +277,19 @@ export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOp
     channels: config.channels,
     repositories,
     tracker,
-    skills: async (channelId, repo) => known(runtimeFor(channelId, repo)),
+    skills: async (channelId, repo) =>
+      withPlugins(channelId, await known(runtimeFor(channelId, repo))),
     executor,
     ...(publishSkill && { publishSkill }),
     limits: config.admission,
     botName: config.channel.botName,
   })
   const commandsFor = (channelId: string) => ({
-    skills: async (repo = boundRepo(config, channelId) ?? '') =>
-      load(await allowedRuntime(channelId, repo)),
+    skills: async (repo = boundRepo(config, channelId) ?? '') => {
+      const runtime = await allowedRuntime(channelId, repo)
+      const own = await load(runtime)
+      return runtime === UNBOUND ? own : withPlugins(channelId, own)
+    },
     executor,
     admission,
     ...(publishSkill && { publishSkill }),

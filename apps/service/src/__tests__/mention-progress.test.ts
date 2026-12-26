@@ -6,7 +6,7 @@ import { InMemoryObjectStore } from '@learnn/integrity'
 import { makeTestConfig, boundChannel } from '@learnn/shared/test-utils'
 import { recordingLogger } from '@learnn/session/test-utils'
 import { expectProgressBody } from './progress-body.js'
-import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
+import { openTestDb, SqliteInputStore, sqlitePorts } from '@learnn/storage-sqlite'
 
 const db = openTestDb()
 const base = makeTestConfig()
@@ -114,6 +114,8 @@ beforeAll(async () => {
     objectStoreFromEnv: () => new InMemoryObjectStore(),
   }))
   vi.stubEnv('SANDBOX_PROVIDER', 'docker-pi')
+  vi.stubEnv('ANTHROPIC_AGENT_ID', 'agent')
+  vi.stubEnv('ANTHROPIC_ENVIRONMENT_ID', 'env')
   vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
   await import('../main.js')
 })
@@ -123,7 +125,7 @@ beforeEach(() => {
   stops.length = 0
   db.exec('DELETE FROM raw_events; DELETE FROM inputs')
   db.exec('DELETE FROM connector_state; DELETE FROM connector_queue')
-  for (const table of ['manifests', 'published_results']) {
+  for (const table of ['manifests', 'published_results', 'thread_sandboxes']) {
     if (db.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table))
       db.exec('DELETE FROM ' + table)
   }
@@ -346,16 +348,20 @@ it('keeps stopped and interrupted notices visible after long output or a rejecte
   expect(warnings.length).toBeGreaterThan(0)
 })
 
-it('reports an unavailable configured provider without falling back', async () => {
-  vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', '{}')
+it('reports an environment whose agent is not installed without falling back', async () => {
+  const channels = sqlitePorts(db).config
+  const saved = await channels.getChannelDefaults(channel)
+  // The seed made one environment per configured provider; no Docker is set up here.
+  await channels.putChannelDefaults({ ...saved, channelId: channel, environmentId: 'pi' })
   try {
-    await deliver()
+    // Another thread: earlier sandboxes locked this one.
+    await deliver({ ...mention, ts: '9.2', thread_ts: '9.1' }, 'E-pi')
   } finally {
-    vi.stubEnv('SANDBOX_CHANNEL_PROVIDERS', JSON.stringify({ [channel]: 'managed-agents' }))
+    await channels.putChannelDefaults({ ...saved, channelId: channel })
   }
   expect(open).not.toHaveBeenCalled()
   expect(post).toHaveBeenCalledOnce()
-  expect(post.mock.lastCall?.[0].text).toMatch(/couldn't start/i)
+  expect(post.mock.lastCall?.[0].text).toMatch(/agent .*pi.* not available.*managed-agents/)
   expect(edit).not.toHaveBeenCalled()
 })
 

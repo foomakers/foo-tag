@@ -1,3 +1,4 @@
+import { fakeEgressSocket } from '../test-utils/fake-model-proxy.js'
 import { fakeProxySockets } from '../test-utils/fake-pi-rpc.js'
 import { describe, it, expect } from 'vitest'
 import { FakeDockerRuntime } from '../test-utils/index.js'
@@ -39,6 +40,34 @@ describe('DockerLifecycle', () => {
       'type=bind,src=/run/cred.sock,dst=/run/cred.sock,readonly',
       'type=bind,src=/run/model.sock,dst=/run/model.sock,readonly',
     ])
+  })
+
+  it('mounts the egress socket read-only and keeps the container without a network', async () => {
+    const runtime = new FakeDockerRuntime()
+    const sockets = [...fakeProxySockets, fakeEgressSocket]
+    const { id } = await new DockerLifecycle(runtime).start({ ...spec, sockets })
+    const { args } = runtime.created[0]!
+    expect(runtime.running).toEqual([id])
+    expect(args[args.indexOf('--network') + 1]).toBe('none')
+    expect(args.filter(a => a.startsWith('type=bind'))).toHaveLength(4)
+    expect(args).toContain('type=bind,src=/host/egress.sock,dst=/run/egress-proxy.sock,readonly')
+  })
+
+  it('adds the plugin copy read-only, and fails closed when it is writable', async () => {
+    const withPlugins = { ...spec, pluginsDir: '/data/plugins/j1' }
+    expect(buildCreateArgs(withPlugins)).toContain(
+      'type=bind,src=/data/plugins/j1,dst=/plugins,readonly,bind-recursive=disabled',
+    )
+    const runtime = new FakeDockerRuntime()
+    runtime.tamper = real => ({
+      ...real,
+      binds: real.binds.map(b => b.replace('/plugins:ro', '/plugins:rw')),
+    })
+    await expect(new DockerLifecycle(runtime).start(withPlugins)).rejects.toMatchObject({
+      reason: 'self-test-failed',
+    })
+    for (const pluginsDir of ['relative', spec.workspaceDir, '/var/run/docker.sock'])
+      expect(() => buildCreateArgs({ ...spec, pluginsDir })).toThrow('unsafe-spec')
   })
 
   it('fails closed when Docker is unavailable: nothing created', async () => {
@@ -104,6 +133,9 @@ describe('DockerLifecycle', () => {
       [fakeProxySockets[0]!],
       [fakeProxySockets[0]!, fakeProxySockets[0]!],
       [...fakeProxySockets, { hostPath: '/host/extra', containerPath: '/run/extra' }],
+      [fakeProxySockets[0]!, fakeEgressSocket],
+      [...fakeProxySockets, fakeEgressSocket, { ...fakeEgressSocket, hostPath: '/host/second' }],
+      [...fakeProxySockets, { ...fakeEgressSocket, hostPath: fakeProxySockets[1]!.hostPath }],
       [fakeProxySockets[0]!, { hostPath: 'relative', containerPath: '/run/model.sock' }],
     ].map(sockets => ({ sockets })),
   )('refuses invalid proxy bindings before creating a container', async ({ sockets }) => {

@@ -1,3 +1,4 @@
+import type { ModelRoute, RouteAccess } from '@learnn/execution'
 import type { ModelAccess } from '@learnn/session'
 import {
   isSecretRef,
@@ -16,7 +17,11 @@ type KeyReader = Pick<SecretStore, 'get'>
 
 /** What the environment says about providers: the settings and keys used until the console saves. */
 export const environmentProviders = (config: ProviderConfig) => ({
-  settings: config.providers ?? legacyProviderSettings(config.anthropic.model),
+  settings:
+    config.providers ??
+    (config.anthropic
+      ? legacyProviderSettings(config.anthropic.model)
+      : { models: [], defaultModel: '' }),
   hasKey: (p: ProviderId) => config[p] !== undefined,
 })
 
@@ -43,6 +48,22 @@ export async function providerKey(
   const ref = access?.[id]?.keyRef
   const key = ref && secrets ? await secrets.get(ref) : config[id]?.apiKey
   return key ?? ''
+}
+
+/** The routes a pi run may use now, with the key only the service holds. */
+export function modelRoutes(
+  config: ProviderConfig,
+  store: Pick<ConfigStore, 'getProviderSettings'>,
+  secrets: KeyReader | undefined,
+): (route: ModelRoute) => Promise<RouteAccess | undefined> {
+  const providers = currentProviders(store, config)
+  return async ({ provider, model }) => {
+    const { settings, isOn } = await providers()
+    const entry = settings.models.find(m => m.id === model && m.provider === provider)
+    if (!entry || !isOn(provider)) return undefined
+    const { inputLimit, effort } = entry
+    return { apiKey: await providerKey(config, secrets, settings, provider), inputLimit, effort }
+  }
 }
 
 /** Reads a Connector key by its reference: saved in the console, or an environment variable. */

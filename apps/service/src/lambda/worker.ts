@@ -2,32 +2,35 @@ import type { Context, SQSEvent } from 'aws-lambda'
 import {
   cachedSecrets,
   createLogger,
-  loadSandboxConfig,
+  type AgentStore,
   type AppConfig,
   type StoragePorts,
   replyThreadTs,
+  type ThreadKey,
   type ChannelMessage,
   type Logger,
   type MessageRoute,
   type RawEventStore,
 } from '@learnn/shared'
-import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
+import { dispatchAgentBuild, loadSkillSnapshotFromGitHub } from '@learnn/execution'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
 import {
   linkQuestion,
   parseThreadCommand,
+  presentIdleSandboxStopped,
   presentStopConfirmed,
   type applyTune,
   type ProgressSink,
   type TuneSave,
 } from '@learnn/collaboration'
-import { createTelegramClient } from '@learnn/telegram'
-import { resolveProviderName } from '@learnn/execution'
+import { currentState, endSandbox, jobKey, type ThreadSandboxes } from '@learnn/session'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
-import { routeChat, type Chat } from '../chat.js'
-import { createBootstrap, ssmSecrets } from './bootstrap.js'
+import { pluginSyncer } from '../plugin-sync.js'
+import { routeChat, telegramChat, type Chat } from '../chat.js'
+import { currentSlack, withSlack, type SlackAccess } from '../slack-access.js'
+import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
 import { conversationGroup, sqsQueue, type Queue, type QueueMessage } from './queue.js'
@@ -39,9 +42,9 @@ import {
   type ContinueDeps,
 } from './continue.js'
 import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
-import { handoffExecutor } from '../runner/handoff.js'
+import { handoffBuild, handoffConversation, handoffExecutor } from '../runner/handoff.js'
+import type { BuildRequest } from '../runner/request.js'
 import { ec2Starter, sqsRunQueue } from './runner-aws.js'
-import { handoffRuntime } from '../runner/runtime.js'
 import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
 
 export interface WorkerCore {
@@ -56,6 +59,8 @@ export interface WorkerCore {
   canStop?: (message: ChannelMessage) => Promise<boolean>
   /** Applies a Tune save and notes it in its thread. */
   tune: (save: TuneSave) => ReturnType<typeof applyTune>
+  /** Registers the plugin skills of a marketplace with Managed Agents. */
+  syncPlugins?: (repo: string) => Promise<void>
   rawEvents: RawEventStore
   chat: Chat
   logger?: Logger
@@ -65,8 +70,11 @@ export interface WorkerCore {
   continuation?: { control: RunControl; queue: Queue }
   /** The continuation handler's dependencies; set with `continuation`. */
   resume?: Omit<ContinueDeps, 'control' | 'queue' | 'chat'>
+  /** Where the sandbox of each thread is recorded. */
+  sandboxes?: ThreadSandboxes
   /** docker-pi runs live on the runner: a thread `stop` is recorded for it to poll. */
-  runner?: { stops: StopStore; isDockerPi: (channelId: string) => boolean }
+  runner?: { stops: StopStore; isDockerPi: (thread: ThreadKey) => boolean | Promise<boolean> }
+  agentBuild?: { store: AgentStore; dispatch: ReturnType<typeof handoffBuild> }
 }
 
 type WorkerContext = Pick<Context, 'getRemainingTimeInMillis'>
@@ -84,22 +92,30 @@ async function acknowledge(core: WorkerCore, m: ChannelMessage): Promise<void> {
 async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
   if (parseThreadCommand(message.text) !== 'stop' || !(await core.canStop?.(message))) return false
   if (await recordRunnerStop(core, message)) return true
-  const { continuation, resume } = core
+  const { continuation, resume, sandboxes, chat } = core
   if (continuation && resume)
-    await stopCheckpointed({ control: continuation.control, resume: resume.resume }, message)
+    await stopCheckpointed(
+      { control: continuation.control, resume: resume.resume, sandboxes, chat },
+      message,
+    )
   return false
 }
 
 /** A docker-pi `stop` is only recorded: the run lives on the runner, which polls for it. */
 async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
-  const { runner } = core
-  if (!runner?.isDockerPi(message.channelId)) return false
+  const { runner, sandboxes } = core
+  const { teamId, channelId } = message
   const threadTs = replyThreadTs(message)
-  await runner.stops.request({ teamId: message.teamId, channelId: message.channelId, threadTs })
+  const thread = { teamId, channelId, threadTs }
+  if (!runner || !(await runner.isDockerPi(thread))) return false
+  await runner.stops.request(thread)
+  const idle = sandboxes && (await currentState(sandboxes, jobKey(thread))) === 'idle'
+  // The thread's next request may reach the runner first.
+  if (sandboxes) await endSandbox(sandboxes.store, jobKey(thread))
   await core.chat.publisher.publishInThread({
-    channelId: message.channelId,
+    channelId,
     threadTs,
-    text: presentStopConfirmed(),
+    text: idle ? presentIdleSandboxStopped() : presentStopConfirmed(),
   })
   return true
 }
@@ -183,29 +199,36 @@ async function runNormalMessage(
 async function scheduleIfYielded(c: WorkerCore['continuation'], message: ChannelMessage) {
   const handedOver = c?.control.yielded
   if (c && handedOver) await scheduleContinuation(c.queue, message, handedOver)
+  else await c?.control.finish()
+}
+
+function queueBuild(target: WorkerCore['agentBuild'], request: BuildRequest) {
+  if (!target || request.build !== 'claude-code') throw new Error('Invalid agent build')
+  return dispatchAgentBuild(target.store, request.id, target.dispatch)
+}
+
+async function applyTuneSave(core: WorkerCore, save: TuneSave) {
+  const outcome = await core.tune(save)
+  core.logger?.info({ event: `tune.${outcome}` }, 'Tune save handled')
+}
+
+function continuationDeps({ continuation, resume, chat, sandboxes }: WorkerCore): ContinueDeps {
+  if (!continuation || !resume) throw new Error('Continuation is not configured')
+  return { ...continuation, ...resume, chat, sandboxes }
 }
 
 async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerContext) {
+  if (q.kind === 'agent-build') return queueBuild(core.agentBuild, q)
   if (q.kind === 'message') return runMessage(core, q, context)
   if (q.kind === 'change') return core.hooks.processChange(q.change)
-  if (q.kind === 'continue') {
-    const { continuation, resume } = core
-    if (!continuation || !resume) throw new Error('Continuation is not configured')
-    return continueRun(
-      { ...continuation, ...resume, chat: core.chat },
-      q,
-      context.getRemainingTimeInMillis(),
-    )
-  }
+  if (q.kind === 'continue')
+    return continueRun(continuationDeps(core), q, context.getRemainingTimeInMillis())
   if (q.kind === 'link-confirmation') {
     await core.hooks.questionActions.raise(linkQuestion(q.confirmation))
     return
   }
-  if (q.kind === 'tune') {
-    const outcome = await core.tune(q.save)
-    core.logger?.info({ event: `tune.${outcome}` }, 'Tune save handled')
-    return
-  }
+  if (q.kind === 'tune') return applyTuneSave(core, q.save)
+  if (q.kind === 'plugin-sync') return core.syncPlugins?.(q.repo)
   return receiveBlockAction(core.hooks.questionActions, q.answer, async () => {})
 }
 
@@ -222,25 +245,31 @@ export function createWorker(core: WorkerCore) {
 
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
-/** docker-pi channels hand runs to the on-demand runner, when the stack provides one (#141). */
+/** Docker runs and agent builds go to the on-demand runner, when the stack provides one. */
 function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
-  if (!queueUrl || !instanceId) return {}
-  const sandbox = loadSandboxConfig()
-  const isDockerPi = (channelId: string) => resolveProviderName(sandbox, channelId) === 'docker-pi'
-  const executor = handoffExecutor({
+  if (!queueUrl || !instanceId)
+    return {
+      dispatchBuild: async () => {
+        throw new Error('Runner is not configured')
+      },
+    }
+  const deps = {
     queue: sqsRunQueue(queueUrl),
     starter: ec2Starter(instanceId, undefined, undefined, dynamoDrainMarkerFromEnv(process.env)),
     runs,
     logger,
-  })
+  }
+  const stops = dynamoStopStoreFromEnv(process.env)
   return {
-    handoff: handoffRuntime(isDockerPi, executor),
-    runner: {
-      stops: dynamoStopStoreFromEnv(process.env),
-      isDockerPi,
+    dispatchBuild: handoffBuild(deps),
+    handoff: {
+      skill: handoffExecutor(deps),
+      conversation: handoffConversation(deps),
+      stop: (thread: ThreadKey) => stops.request(thread),
     },
+    stops,
   }
 }
 
@@ -252,12 +281,18 @@ export const requeue = (queue: Queue) => (message: ChannelMessage) =>
     deduplicationId: message.eventId,
   })
 
-/** Only to post (link confirmations): never started, the host's polling answers the click. */
-function telegramChat({ telegram }: AppConfig, ports: StoragePorts, logger: Logger) {
-  return (
-    telegram &&
-    createTelegramClient({ config: telegram, ...ports.telegram, logger, process: async () => {} })
-  )
+interface WorkerHost extends Bootstrapped {
+  logger: Logger
+  queueUrl: string
+  keys: ReturnType<typeof ssmKeys> | undefined
+}
+
+/** The clients that post; Slack only while it is connected. */
+function chatClients(config: AppConfig, ports: StoragePorts, logger: Logger) {
+  const slack = config.slack && createSlackWebClients(config.slack.botToken, logger)
+  const telegram = telegramChat(config, ports, logger)
+  const routed = routeChat({ ...(slack && { slack }), ...(telegram && { telegram }) })
+  return { routed, chat: slack ?? routed }
 }
 
 /** Skills from the GitHub API, with the credentials in force at each checkout. */
@@ -270,24 +305,15 @@ const snapshotWith = (source: ReturnType<typeof consoleGitHub>) => async (repo: 
   return { commit, skills, githubTracker, linearTeam, adoption }
 }
 
+const maxRunMs = () => (Number(process.env['MAX_RUN_MINUTES']) || DEFAULT_MAX_RUN_MINUTES) * 60_000
+
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
-async function initWorker(): Promise<ReturnType<typeof createWorker>> {
-  const logger = createLogger()
-  const { config, ports, env } = await createBootstrap({
-    env: process.env,
-    secrets: ssmSecrets(),
-  })()
-  const slack = config.slack
-  const queueUrl = process.env['QUEUE_URL']
-  const keysPath = process.env[KEYS_PATH_ENV]
-  if (!slack || !queueUrl) throw new Error('Slack config and QUEUE_URL are required')
-  const chat: Chat = createSlackWebClients(slack.botToken, logger)
-  const { handoff, runner } = runnerWiring(ports.session, logger)
+async function buildWorker({ config, ports, env, logger, queueUrl, keys }: WorkerHost) {
+  const { routed, chat } = chatClients(config, ports, logger)
+  const { handoff, stops, dispatchBuild } = runnerWiring(ports.session, logger)
   const queue = sqsQueue(queueUrl)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
-  const telegram = telegramChat(config, ports, logger)
-  const routed = routeChat({ slack: chat, ...(telegram && { telegram }) })
-  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
+  const secrets = keys && cachedSecrets(keys)
   const githubTokens = consoleGitHub(config, ports.config, secrets)
   const core = await compose(
     config,
@@ -300,21 +326,58 @@ async function initWorker(): Promise<ReturnType<typeof createWorker>> {
       connectorKey: ref => env[ref],
       ...(secrets && { secrets }),
       continuation: control,
+      sandboxBusy: thread => control.isBusy(thread, maxRunMs()),
       githubTokens,
-      ...(handoff && { runtime: handoff }),
+      env,
+      ...(handoff && { handoff }),
       checkout: snapshotWith(githubTokens),
     },
   )
-  const maxRunMinutes = Number(process.env['MAX_RUN_MINUTES']) || DEFAULT_MAX_RUN_MINUTES
   return createWorker({
     ...core,
     rawEvents: ports.slack.rawEvents,
     chat,
     logger,
     continuation: { control, queue },
-    resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
-    ...(runner && { runner }),
+    agentBuild: { store: ports.config, dispatch: dispatchBuild },
+    syncPlugins: pluginSyncer(config, ports.config, { source: githubTokens, env }),
+    resume: { resume: core.resume, maxRunMs: maxRunMs() },
+    ...(stops && {
+      runner: {
+        stops,
+        isDockerPi: async thread => (await core.providerOf(thread)) === 'docker-pi',
+      },
+    }),
   })
+}
+
+/** Bootstraps once; the core is rebuilt only when the Slack connection in force changes. */
+async function initWorker(): Promise<ReturnType<typeof createWorker>> {
+  const logger = createLogger()
+  const booted = await createBootstrap({ env: process.env, secrets: ssmSecrets() })()
+  const queueUrl = process.env['QUEUE_URL']
+  if (!queueUrl) throw new Error('QUEUE_URL is required')
+  const keysPath = process.env[KEYS_PATH_ENV]
+  const keys = keysPath ? ssmKeys(keysPath) : undefined
+  const connection = currentSlack({
+    store: booted.ports.config,
+    config: booted.config,
+    secrets: keys,
+    secret: 'botToken',
+  })
+  let built: { for: string; worker: ReturnType<typeof buildWorker> } | undefined
+  const workerFor = (access: SlackAccess | undefined) => {
+    const key = JSON.stringify(access ?? null)
+    if (built?.for === key) return built.worker
+    const config = withSlack(booted.config, access)
+    const worker = buildWorker({ ...booted, config, logger, queueUrl, keys })
+    built = { for: key, worker }
+    worker.catch(() => {
+      if (built?.worker === worker) built = undefined
+    })
+    return worker
+  }
+  return async (event, context) => (await workerFor(await connection()))(event, context)
 }
 
 /** The run's progress message is remembered, so a continuation updates it in place. */

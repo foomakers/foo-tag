@@ -61,6 +61,7 @@ export {
   type ChannelAccessDeps,
   type ChannelAccessOutcome,
 } from './change-channel-access.js'
+export type { SandboxLockView } from './tune-lock.js'
 export { readDashboard, type DashboardDeps } from './dashboard.js'
 export {
   isAllowedAnswerer,
@@ -155,6 +156,8 @@ export {
   presentUnlinkRefused,
   presentUnlinkClickExpired,
   presentStopConfirmed,
+  presentRestore,
+  presentIdleSandboxStopped,
   presentAlreadyStopped,
   presentResumeConfirmed,
   presentResumeStillBlocked,
@@ -183,6 +186,8 @@ export {
   presentRepositoryChoice,
   presentRepositoryDefault,
   presentRepositoryLocked,
+  presentStartRefused,
+  presentSandboxLocked,
   presentRepositoryNotAllowed,
   presentRepositorySelected,
   presentTrackerSaved,
@@ -198,6 +203,7 @@ export {
   presentAlreadyActedOn,
   presentSkillUnavailable,
   presentSkillList,
+  presentPluginSkillsLeftOut,
   presentStatus,
   presentUncertainOperations,
   type UncertainOperationView,
@@ -258,6 +264,13 @@ export {
   type SignInDeps,
   type SignInResult,
 } from './console/sign-in.js'
+export {
+  connectChat,
+  type ConnectChatDeps,
+  type ConnectChatOutcome,
+  type ChatTokenVerdict,
+} from './console/connect-slack.js'
+export { readSetupState, type SetupDeps, type SetupState } from './console/setup-state.js'
 export {
   issueLink,
   parseAccountCommand,

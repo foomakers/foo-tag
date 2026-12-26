@@ -3,6 +3,7 @@ import {
   ManagedAgentsSessionError,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
+  type ProvisionEnvironmentRequest,
   type HistoryEntry,
   type ManagedAgentsSession,
   type SessionDefinition,
@@ -11,6 +12,7 @@ import {
 interface FakeSession {
   readonly queue: AsyncQueue<ManagedAgentsEvent>
   closed: boolean
+  refusal?: number
   /** Every event ever emitted, with a stable id: what a resumed invocation reads back. */
   readonly log: HistoryEntry[]
 }
@@ -27,11 +29,30 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   readonly opened: SessionDefinition[] = []
   /** Set to make the next `openSession` throw (session-open-fails edge case). */
   openError: Error | undefined
+  beforeNextOpen: (() => Promise<void>) | undefined
+
+  readonly provisionAttempts: ProvisionEnvironmentRequest[] = []
+  readonly provisioned: ProvisionEnvironmentRequest[] = []
+  missingCloudId: string | undefined
+  /** Set to make provisioning throw. */
+  provisionError: Error | undefined
+
+  async provisionEnvironment(request: ProvisionEnvironmentRequest): Promise<string> {
+    this.provisionAttempts.push(request)
+    if (this.provisionError !== undefined) throw this.provisionError
+    if (request.cloudId && request.cloudId === this.missingCloudId)
+      throw new ManagedAgentsSessionError('missing', 404)
+    this.provisioned.push(request)
+    return request.cloudId ?? `env_${this.provisioned.length}`
+  }
 
   private readonly sessions = new Map<string, FakeSession>()
   private counter = 0
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
+    const before = this.beforeNextOpen
+    this.beforeNextOpen = undefined
+    if (before) await before()
     if (this.openError !== undefined) throw this.openError
     const sessionId = `fake-session-${++this.counter}`
     this.opened.push(definition)
@@ -45,6 +66,7 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   async sendEvent(sessionId: string, text: string): Promise<void> {
     const session = this.require(sessionId)
     if (session.closed) throw new ManagedAgentsSessionError(`session ${sessionId} is closed`)
+    if (session.refusal) throw new ManagedAgentsSessionError('request failed', session.refusal)
     this.emit(session, { type: 'input-received', text })
     this.emit(session, { type: 'output', text: `echo: ${text}` })
   }
@@ -73,6 +95,16 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
     session.queue.end()
   }
 
+  /** Refuse further input, as an archived or deleted session does (test helper). */
+  refuseSession(sessionId: string, status: number): void {
+    this.require(sessionId).refusal = status
+  }
+
+  /** End the turn; the session waits, idle, for the next input (test helper). */
+  completeTurn(sessionId: string): void {
+    this.emit(this.require(sessionId), { type: 'completed' })
+  }
+
   /** Drive a session to clean completion (test helper). */
   completeSession(sessionId: string): void {
     this.terminate(sessionId, { type: 'completed' })
@@ -99,6 +131,11 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   /** A custom tool call awaiting a result (resume-across-invocations test helper). */
   emitToolCall(sessionId: string, id: string, input: unknown): void {
     this.emit(this.require(sessionId), { type: 'memory-proposal', id, input })
+  }
+
+  /** A Connector tool call awaiting a result. */
+  emitConnectorCall(sessionId: string, id: string, name: string, input: unknown): void {
+    this.emit(this.require(sessionId), { type: 'connector-call', id, name, input })
   }
 
   async readHistory(sessionId: string): Promise<readonly HistoryEntry[]> {

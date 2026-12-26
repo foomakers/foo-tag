@@ -2,7 +2,8 @@ import type { ProviderSettings } from '@learnn/shared'
 import { InMemorySecrets, makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { connectorKeys, currentProviders, providerKey } from '../provider-access.js'
+import { connectorKeys, currentProviders, modelRoutes, providerKey } from '../provider-access.js'
+import { managedAgentsSdk } from '../sandbox.js'
 
 const config = makeTestConfig({ openai: { apiKey: 'env-openai' } })
 const settings: ProviderSettings = {
@@ -54,12 +55,47 @@ describe('providers in force', () => {
   })
 })
 
+it('grants a pi run its own route only, while the provider is on', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(() => close())
+  const { secrets, settings: after } = await saved()
+  await ports.config.putProviderSettings(after)
+  const routes = modelRoutes(config, ports.config, secrets)
+  const route = { provider: 'openai', model: 'gpt-x' } as const
+  expect(await routes(route)).toEqual({ apiKey: 'saved-openai', inputLimit: 1, effort: undefined })
+  expect(await routes({ ...route, model: 'gpt-y' })).toBeUndefined()
+  expect(await routes({ ...route, provider: 'openrouter' })).toBeUndefined()
+  await ports.config.putProviderSettings({ ...settings, access: { openai: { on: false } } })
+  expect(await routes(route)).toBeUndefined()
+})
+
 it('providers in force ignore settings seeded from a variable that is gone', async () => {
   const { ports, close } = openSqliteStorage()
   onTestFinished(() => close())
   await ports.config.putProviderSettings(settings)
   const now = await currentProviders(ports.config, makeTestConfig())()
   expect(now.settings.defaultModel).toBe(makeTestConfig().anthropic.model)
+})
+
+it('providers in force are none on a new installation, then the one the console saved (#174)', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(() => close())
+  const fresh = { ...makeTestConfig(), anthropic: undefined }
+  const now = currentProviders(ports.config, fresh)
+  const before = await now()
+  expect(before.settings.models).toEqual([])
+  expect(before.isOn('anthropic')).toBe(false)
+  const { secrets, settings: after } = await saved()
+  await ports.config.putProviderSettings(after)
+  const { settings: inForce, isOn } = await now()
+  expect([isOn('openai'), isOn('anthropic')]).toEqual([true, false])
+  expect(await providerKey(fresh, secrets, inForce, 'openai')).toBe('saved-openai')
+})
+
+it('a Managed Agents run without the environment key is refused, naming it (#174)', () => {
+  expect(() => managedAgentsSdk({ ...makeTestConfig(), anthropic: undefined })).toThrow(
+    /ANTHROPIC_API_KEY/,
+  )
 })
 
 it('a Connector key comes from where its reference points', async () => {

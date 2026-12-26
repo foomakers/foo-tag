@@ -29,3 +29,50 @@ chmod 755 "$workspace"
 PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 PI_WORKSPACE="$workspace" PI_SOCKET_ROOT=/tmp \
   pnpm --filter @learnn/execution test real-pi.contract.test.ts
 ```
+
+## Three provider routes (#163)
+
+On 2026-12-24 the contract ran again with Docker Engine 29.5.2 on Ubuntu 24.04 ARM64, Node 24.15.0 and pi 1.4.0, inside the Docker VM. **Scripted evidence**: no provider was called.
+
+| Route | Endpoint reached by the service | Result |
+| --- | --- | --- |
+| No environment | Anthropic `/v1/messages` | passed |
+| Anthropic, effort `low` | Anthropic `/v1/messages` | passed |
+| OpenAI, effort `low` | OpenAI `/v1/responses` | passed |
+| OpenRouter, a model without effort | OpenRouter `/api/v1/responses` | passed |
+
+Each run asserts one upstream call with the service key, one `forward` audit row, only loopback and the two sockets in the container, and no key in argv, environment or files.
+
+What pi sends and the service accepts:
+
+| | Anthropic | OpenAI and OpenRouter |
+| --- | --- | --- |
+| Format | Messages API | Responses API, `store: false` |
+| Effort | `output_config.effort`; a thinking budget on older models | `reasoning.effort`; the service drops the summary request |
+| Without an effort | pi's own level | `medium` for a model that takes one, none otherwise |
+| Refused | other model or effort, `fallbacks`, MCP servers, hosted tools, unknown betas | other model or effort, any field pi does not send (`models`, `provider`, `service_tier`, `previous_response_id`), hosted tools |
+| Input checked | the model's `max_input_tokens` when a limit is set | the configured `inputLimit`, always |
+| No usage reported | not charged | request bytes, at most `inputLimit`, plus the requested output |
+
+`real-pi-routes.integration.test.ts` runs the same pinned pi without Docker on every CI run: a tool call, the setup script and one usage record per generation. `budget-proxy.integration.test.ts` covers exact fit, over-limit, missing tariff, monthly cap and a provider switched off.
+
+## Egress socket (#167)
+
+An environment with network rules adds a third read-only socket, `/run/egress-proxy.sock`. The container still has only loopback. Without rules the container is the one above.
+
+On 2026-12-25, the isolation test and all five real pi cases passed on Docker Engine 29.5.2, Ubuntu 24.04 ARM64, Node 24.15.0 and pi 1.4.0. With rules enabled, pi starts with `--offline` to skip its catalog requests to `pi.dev`. Under `none`, the scripted model and Connector calls completed without an egress denial. Under `allowlist`, the test proxy forwarded an allowed CONNECT to a test double and recorded one refusal for a blocked host.
+
+Run both suites on the Docker host with the image and workspace above.
+
+```sh
+PI_ISOLATION_INTEGRATION=1 PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 \
+  PI_WORKSPACE="$workspace" PI_SOCKET_ROOT=/tmp \
+  pnpm --filter @learnn/execution test isolation.integration.test.ts real-pi.contract.test.ts
+```
+
+| Case | Expected | Covered by |
+| --- | --- | --- |
+| Proxy probe before pi starts | 403 from inside the container, else nothing starts | `isolation.integration.test.ts` (opt-in), `isolation-self-test.test.ts` |
+| Allowed host, port 80 or 443, public address | forwarded to the address that was checked | `egress-proxy/policy.test.ts`, `server.test.ts` |
+| Blocked host or port, private, loopback or metadata address | 403, one denial with run, host, port and reason | `egress-proxy/policy.test.ts`, `socket.test.ts` |
+| Socket cannot open | `egress-unavailable`, no container | `docker-pi/egress-lease.test.ts` |

@@ -1,21 +1,69 @@
 import { execFile } from 'node:child_process'
-import { cachedSecrets, createLogger } from '@learnn/shared'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { finishAgentBuild, NodeDockerRuntime } from '@learnn/execution'
+import { cachedSecrets, createLogger, type Logger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
-import { routeChat, type Chat } from '../chat.js'
+import { routeChat, telegramChat } from '../chat.js'
 import { compose } from '../compose.js'
 import { consoleGitHub } from '../github-source.js'
+import { currentSlack, withSlack } from '../slack-access.js'
 import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
-import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
+import { repositoriesReader } from '../repositories.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
 import { sqsRunQueue } from '../lambda/runner-aws.js'
+import { KEYS_PATH_ENV, ssmKeys } from '../lambda/ssm-secrets.js'
 import { dynamoStopStoreFromEnv } from './stop.js'
+
+const RUNNER_STATE_DIR = '/var/lib/foo-tag'
 
 /** Power off through the OS: with `InstanceInitiatedShutdownBehavior=stop` the instance stops. */
 const powerOff = () => execFile('/usr/bin/systemctl', ['poweroff'], () => {})
+
+/** The config and the chat with the Slack connection in force, read once at start. */
+async function connect(env: NodeJS.ProcessEnv, logger: Logger) {
+  const boot = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
+  const { ports, env: settings } = boot
+  const keysPath = env[KEYS_PATH_ENV]
+  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
+  const source = { store: ports.config, config: boot.config, secrets, secret: 'botToken' as const }
+  const access = await currentSlack(source)()
+  if (!access) throw new Error('Slack config is required')
+  const config = withSlack(boot.config, access)
+  const telegram = telegramChat(config, ports, logger)
+  const chat = routeChat({
+    slack: createSlackWebClients(access.value, logger),
+    ...(telegram && { telegram }),
+  })
+  return { config, ports, settings, secrets, chat }
+}
+
+async function runnerShutdown(env: NodeJS.ProcessEnv, logger: Logger) {
+  const drain = dynamoDrainMarkerFromEnv(env)
+  await drain.clear()
+  // Mark the drain before powering off so workers can see it while EC2 still reports running.
+  return async () => {
+    await drain.set().catch(error => logger.error({ err: error }, 'drain marker failed'))
+    powerOff()
+  }
+}
+
+function abortOnExit(): AbortSignal {
+  const abort = new AbortController()
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => abort.abort())
+  return abort.signal
+}
+
+/** Connector keys are stack settings, as for the worker. */
+const stackSettings = (settings: NodeJS.ProcessEnv) => ({
+  connectorKey: (ref: string) => settings[ref],
+  // Whatever the shared settings say, this host runs docker-pi.
+  env: { ...settings, SANDBOX_PROVIDER: 'docker-pi', SANDBOX_CHANNEL_PROVIDERS: undefined },
+})
 
 /**
  * Runner entry (ADR-012): the single-process core over DynamoDB, serving docker-pi runs that the
@@ -25,45 +73,41 @@ export async function main(env: Record<string, string | undefined> = process.env
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
-  const { config, ports } = await createBootstrap({ env, secrets: ssmSecrets(), seed: false })()
-  const slack = config.slack
-  if (!slack) throw new Error('Slack config is required')
-  const chat: Chat = createSlackWebClients(slack.botToken, logger)
-  const keysPath = env[KEYS_PATH_ENV]
-  const secrets = keysPath ? cachedSecrets(ssmKeys(keysPath)) : undefined
-  const core = await compose(config, logger, routeChat({ slack: chat }), {
-    storage: () => ({ ports, dataDir: '/var/lib/foo-tag' }),
+  const { config, ports, settings, secrets, chat } = await connect(env, logger)
+  // The isolation self-test proves that a container cannot reach this file: storage is DynamoDB.
+  if (settings['DB_PATH']) await writeFile(settings['DB_PATH'], '', { flag: 'a' })
+  const { jobControl, runtimeFor, converse } = await compose(config, logger, chat, {
+    storage: () => ({ ports, dataDir: RUNNER_STATE_DIR }),
+    settlementDir: join(RUNNER_STATE_DIR, 'model-settlements'),
     recovery: false,
     githubTokens: consoleGitHub(config, ports.config, secrets),
     seedEnvironments: false,
+    ...stackSettings(settings),
+    ...(secrets && { secrets }),
   })
-  const { jobControl } = core
   const deps: ExecuteDeps = {
-    runtimeFor: core.runtimeFor,
+    agents: ports.config,
+    buildAgent: attemptId => finishAgentBuild(ports.config, attemptId, new NodeDockerRuntime()),
+    repositories: repositoriesReader(config, ports.config),
+    threads: ports.collaboration.threadSettings,
+    runtimeFor,
     scope: { jobs: jobControl.jobs, pending: jobControl.pending, execution: jobControl.execution },
+    converse,
     provider: jobControl.provider,
     publisher: chat.publisher,
     botName: config.channel.botName,
     runs: ports.session,
     logger,
   }
-  const drain = dynamoDrainMarkerFromEnv(env)
-  await drain.clear()
-  /** Marker first so a worker sees the drain while EC2 still reports `running`; poweroff regardless. */
-  const shutdown = async () => {
-    await drain.set().catch(error => logger.error({ err: error }, 'drain marker failed'))
-    powerOff()
-  }
-  const abort = new AbortController()
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => abort.abort())
   await runLoop({
     queue: sqsRunQueue(queueUrl),
     claim: request => claimRun(ports.integrity, request),
     execute: request => executeRequest(deps, request),
     stops: dynamoStopStoreFromEnv(env),
     stopRun: target => stopRun(deps, target),
-    idle: new IdleStop(idleStopMs(env), shutdown),
-    signal: abort.signal,
+    kept: jobControl.kept,
+    idle: new IdleStop(idleStopMs(env), await runnerShutdown(env, logger)),
+    signal: abortOnExit(),
     logger,
   })
 }

@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { egressSocketPath } from '../egress-proxy/socket.js'
 
 /** Line-oriented stdio of the process inside a container (pi `--mode rpc`). */
 export interface RpcStdio {
@@ -34,10 +35,22 @@ export interface DockerRuntime {
   inspect(id: string): Promise<ContainerInspect>
   startIdle(id: string): Promise<void>
   verifyIsolation(id: string, spec: ContainerSpec): Promise<void>
+  /** Ends every process of the container but its first. */
+  quiesce(id: string): Promise<void>
   /** Launch the job in the verified container and attach its stdio. */
-  attach(id: string, command: readonly string[]): Promise<RpcStdio>
+  attach(
+    id: string,
+    command: readonly string[],
+    startup?: ContainerSpec['startup'],
+  ): Promise<RpcStdio>
   /** Force-remove; idempotent. */
   remove(id: string): Promise<void>
+}
+
+/** Host-only image operations. No repository or proxy sockets are needed for the probe. */
+export interface DockerBuildRuntime extends Pick<DockerRuntime, 'ping'> {
+  buildImage(tag: string, dockerfile: string): Promise<void>
+  imageVersion(tag: string, command: string): Promise<string>
 }
 
 /** ADR-003 isolation profile — one object so a profile change stays localized. */
@@ -50,6 +63,7 @@ export const ISOLATION_PROFILE = {
   memoryBytes: 1024 * 1024 * 1024,
   pidsLimit: 256,
   workspaceMount: '/workspace',
+  pluginsMount: '/plugins',
   home: '/tmp',
   idleCommand: ['-e', 'setInterval(() => {}, 60000)'],
 } as const
@@ -63,10 +77,14 @@ export interface ContainerSpec {
   readonly image: string
   /** Host dir with the repository clone; the ONLY writable path. */
   readonly workspaceDir: string
-  /** Proxy Unix sockets (credential/model proxy) — the only other mounts. */
+  /** Host dir with the plugin skills, mounted read-only (ADR-023). */
+  readonly pluginsDir?: string | undefined
+  /** Proxy Unix sockets (credential/model, egress under network rules) — the only other mounts. */
   readonly sockets: readonly SocketMount[]
   /** Command run in the container (e.g. `pi --mode rpc …`). */
   readonly command: readonly string[]
+  /** A launcher confirms the job over IPC. Direct executables are ready on spawn. */
+  readonly startup?: 'spawn' | 'ipc'
 }
 
 /** Isolation could not be established; no container is left running (ADR-003). */
@@ -74,6 +92,7 @@ export class FailClosedError extends Error {
   constructor(
     readonly reason:
       | 'docker-unavailable'
+      | 'egress-unavailable'
       | 'create-failed'
       | 'self-test-failed'
       | 'attach-failed'
@@ -90,15 +109,18 @@ const SANDBOX_HOME = `HOME=${ISOLATION_PROFILE.home}`
 // Moby v28.0.0, oci/defaults.go: the default Linux executable search path.
 const DOCKER_PATH = 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
+const pluginsOf = ({ pluginsDir }: ContainerSpec) => (pluginsDir === undefined ? [] : [pluginsDir])
+
 function expectedBinds(spec: ContainerSpec): string[] {
   return [
     `${spec.workspaceDir}:${ISOLATION_PROFILE.workspaceMount}:rw`,
+    ...pluginsOf(spec).map(dir => `${dir}:${ISOLATION_PROFILE.pluginsMount}:ro`),
     ...spec.sockets.map(s => `${s.hostPath}:${s.containerPath}:ro`),
   ]
 }
 
 function validateSpec(spec: ContainerSpec): void {
-  const sources = [spec.workspaceDir, ...spec.sockets.map(s => s.hostPath)]
+  const sources = [spec.workspaceDir, ...pluginsOf(spec), ...spec.sockets.map(s => s.hostPath)]
   const invalidPath = sources.some(
     path =>
       !posix.isAbsolute(path) ||
@@ -113,10 +135,12 @@ function validateSpec(spec: ContainerSpec): void {
     ['/run/cred.sock', '/run/credential-proxy.sock'].includes(path),
   )
   const model = roles.filter(path => ['/run/model.sock', '/run/model-proxy.sock'].includes(path))
+  const egress = roles.filter(path => path === egressSocketPath)
   if (
     invalidPath ||
     new Set(sources).size !== sources.length ||
-    roles.length !== 2 ||
+    egress.length > 1 ||
+    roles.length !== 2 + egress.length ||
     credential.length !== 1 ||
     model.length !== 1 ||
     !spec.image ||
@@ -124,19 +148,16 @@ function validateSpec(spec: ContainerSpec): void {
   ) {
     throw new FailClosedError(
       'unsafe-spec',
-      'expected a job directory, image and distinct credential/model proxy sockets',
+      'expected a job directory, image and distinct credential/model/egress proxy sockets',
     )
   }
 }
 
-/** `docker create` argv for a spec under the ADR-003 profile. */
-export function buildCreateArgs(spec: ContainerSpec): string[] {
-  validateSpec(spec)
+/** Shared by job containers and the installation version check. */
+export function isolationArgs(): string[] {
   const p = ISOLATION_PROFILE
   return [
-    'create',
     '--no-healthcheck',
-    '-i',
     '--network',
     p.network,
     '--user',
@@ -156,10 +177,25 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
     p.home,
     '--env',
     SANDBOX_HOME,
+  ]
+}
+
+/** `docker create` argv for a spec under the ADR-003 profile. */
+export function buildCreateArgs(spec: ContainerSpec): string[] {
+  validateSpec(spec)
+  const p = ISOLATION_PROFILE
+  return [
+    'create',
+    ...isolationArgs(),
+    '-i',
     '--workdir',
     p.workspaceMount,
     '--mount',
     `type=bind,src=${spec.workspaceDir},dst=${p.workspaceMount},bind-recursive=disabled`,
+    ...pluginsOf(spec).flatMap(dir => [
+      '--mount',
+      `type=bind,src=${dir},dst=${p.pluginsMount},readonly,bind-recursive=disabled`,
+    ]),
     ...spec.sockets.flatMap(s => [
       '--mount',
       `type=bind,src=${s.hostPath},dst=${s.containerPath},readonly`,
@@ -234,9 +270,34 @@ export class DockerLifecycle {
     } catch (e) {
       throw new FailClosedError('create-failed', String(e))
     }
-    try {
+    return this.launch(id, spec, beforeAttach, async () => {
       await this.checkProfile(id, spec)
       await this.runtime.startIdle(id)
+    })
+  }
+
+  /** The next job of a kept container, under the checks of the first; a failure removes it. */
+  restart(
+    id: string,
+    spec: ContainerSpec,
+    beforeAttach?: (id: string) => void,
+  ): Promise<StartedContainer> {
+    return this.launch(id, spec, beforeAttach)
+  }
+
+  /** Ends the job's processes; the container and its files stay. */
+  quiesce(id: string): Promise<void> {
+    return this.runtime.quiesce(id)
+  }
+
+  private async launch(
+    id: string,
+    spec: ContainerSpec,
+    beforeAttach?: (id: string) => void,
+    prepare?: () => Promise<void>,
+  ): Promise<StartedContainer> {
+    try {
+      await prepare?.()
       await this.checkProfile(id, spec)
       await this.runtime.verifyIsolation(id, spec)
     } catch (e) {
@@ -245,7 +306,10 @@ export class DockerLifecycle {
     }
     try {
       beforeAttach?.(id)
-      return { id, stdio: await this.runtime.attach(id, spec.command) }
+      const stdio = spec.startup
+        ? await this.runtime.attach(id, spec.command, spec.startup)
+        : await this.runtime.attach(id, spec.command)
+      return { id, stdio }
     } catch (e) {
       await this.stop(id)
       if (e instanceof FailClosedError) throw e

@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 6ab6a2317e64
+sourceRevision: 50bfd812bd01
 ---
 
 ## Mención y después hilo
@@ -23,7 +23,7 @@ En esta simulación, el agradecimiento de Bea queda sin respuesta y FooTag corri
 
 ### Prueba un hilo de conversación
 
-[Configura un canal sin `repo`](/docs/operations/onboarding). Desde una cuenta autorizada, pregunta a FooTag cómo empezar un taller de equipo. Responde en el hilo sin sandbox. Después pregunta qué hay en el backlog. El bot pregunta qué repositorio usar. Pide a un administrador que configure un repositorio autorizado y aplique la configuración actualizada del servicio. Después, repite la pregunta. Se aplican las reglas del gestor de incidencias del repositorio. En peticiones mixtas también responde a la parte general.
+[Configura un canal sin `repo`](/docs/operations/onboarding). Un canal [vinculado desde la consola](/docs/operations/onboarding#vincula-un-canal-desde-la-consola) empieza sin ninguno. Desde una cuenta autorizada, pregunta a FooTag cómo empezar un taller de equipo. Responde en el hilo sin sandbox. Después pregunta qué hay en el backlog. El bot pregunta qué repositorio usar. Pide a un administrador que configure un repositorio autorizado y aplique la configuración actualizada del servicio. Después, repite la pregunta. Se aplican las reglas del gestor de incidencias del repositorio. En peticiones mixtas también responde a la parte general.
 
 En un canal de solo chat, el bot procesa las respuestas normales de las personas autorizadas que ya se han dirigido a él en ese hilo.
 
@@ -52,9 +52,9 @@ FooTag  `example-org/secret` is not an allowed repository of this channel, so no
 
 Tras **No**, o si la pregunta caduca, no se fija nada. Un repositorio sin la GitHub App se rechaza con el enlace de instalación. [Tune](#ajusta-un-hilo-con-tune) también cambia el repositorio: **nessuno** deja el hilo sin ninguno, incluido el predeterminado, hasta que alguien nombre uno.
 
-Cuando el sandbox existe, el hilo conserva su repositorio. Para otro, abre un hilo nuevo.
+Cuando el sandbox existe, el hilo conserva su repositorio y su entorno. Para usar otros, abre un hilo nuevo.
 
-![Página Tune de un hilo con sandbox: el menú Repo está desactivado en example-org/api, con la etiqueta “Bloccato” (bloqueado) y una nota para abrir un hilo nuevo si se quiere otro repositorio](/images/console/tune-locked.png)
+![Tune de un hilo con un sandbox pi: el panel “Sandbox creata”, con la etiqueta “Bloccato” (bloqueado), muestra Repo example-org/api y Ambiente Web app desactivados, con una nota para abrir un hilo nuevo si se quieren otros](/images/console/tune-pi.png)
 
 ## Comandos
 
@@ -62,10 +62,10 @@ Escríbelos en el hilo (o después de una mención):
 
 | Comando                   | Efecto                                           |
 | ------------------------- | ------------------------------------------------ |
-| `run <skill>: <petición>` | Ejecuta explícitamente una skill del repositorio |
-| `skills`                  | Lista las skills del repositorio                 |
-| `status`                  | Muestra el estado y el progreso del job          |
-| `stop`                    | Detiene el job en ejecución                      |
+| `run <skill>: <petición>` | Ejecuta explícitamente una skill del repositorio o de un plugin |
+| `skills`                  | Lista las skills disponibles en el canal         |
+| `status`                  | Muestra el estado del job, el sandbox y el progreso |
+| `stop`                    | Detiene el job en ejecución, o el sandbox inactivo |
 | `resume`                  | Reanuda un job detenido                          |
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
@@ -74,6 +74,32 @@ Escríbelos en el hilo (o después de una mención):
 | `link` / `unlink`         | Vincula tu cuenta de Google, o la desvincula     |
 
 `run`, `stop`, `resume`, `redo`, `close` y `reopen` requieren un permiso asignado por un operador. En un canal de solo chat, esos comandos y `skills` explican cómo configurar un repositorio.
+
+### Skills de plugins
+
+`skills` y `run` incluyen también los [plugins](/docs/concepts/how-it-works#skills-de-plugins) que un admin de la organización activó para el canal, así que el mismo comando puede responder distinto en dos canales. Una skill del repositorio prevalece sobre la de un plugin con el mismo nombre, y un nombre compartido por dos plugins no lo aporta ninguno.
+
+![Diálogo del plugin release-notes: Attivazione está en canales elegidos, #product está marcado y #eng no](/images/console/plugin-scope.png)
+
+Con `planning` activo en todos los canales y `release-notes` solo en `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Si un sandbox arranca sin algunas skills de plugins, el bot las nombra en el hilo. Un `run` que pide una de ellas no se inicia.
 
 ### Modelo y effort
 
@@ -92,7 +118,31 @@ Cualquier persona de la allowlist del canal puede elegir el modelo y el effort d
 - Si el modelo del hilo se elimina de la configuración, el bot rechaza la siguiente pregunta y enumera los modelos permitidos. Ningún otro modelo responde en su lugar. Elige uno o envía `model default`.
 - Si el modelo predeterminado del canal ya no está permitido, los hilos sin elección propia se rechazan del mismo modo. En ese caso `model default` no sirve: elige un modelo para el hilo o pide a un administrador del canal que cambie el valor predeterminado.
 
-Estos comandos solo cambian las respuestas del chat. Los [jobs en sandbox](https://github.com/foomakers/foo-tag/issues/163) mantienen el modelo definido por el operador y las [suscripciones](https://github.com/foomakers/foo-tag/issues/170) no forman parte de esta elección.
+Estos comandos también definen el modelo y el effort del sandbox del hilo. Sin ellos, el sandbox usa los de su [entorno](/docs/operations/configuration#entornos). Con [Managed Agents](/docs/operations/sandbox-managed-agents) quedan fijos cuando el sandbox existe; con pi un cambio vale desde la siguiente ejecución. Las [suscripciones](https://github.com/foomakers/foo-tag/issues/170) no forman parte de esta elección.
+
+### El sandbox entre peticiones
+
+El sandbox de un hilo espera la siguiente petición que necesite código. `status` lo muestra como `none`, `active`, `idle` o `stopped`. Cuánto espera depende del agent: [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La primera línea del mensaje de progreso dice dónde trabaja una ejecución:
+
+| Primera línea | Significado |
+| --- | --- |
+| `Session resumed, with its files and history.` | Continúa la misma sesión de Managed Agents |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | El sandbox anterior ya no existe. El nuevo conoce las peticiones y los resultados del hilo, no los archivos modificados |
+| Nada | El primer sandbox del hilo, o un sandbox pi que sigue ahí con sus archivos |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (al día siguiente, en Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+`stop` entre ejecuciones termina el sandbox inactivo y sus cambios sin guardar. No bloquea nada: la siguiente petición que necesite código inicia uno nuevo.
 
 ## Vincula tu cuenta de Google
 
@@ -126,7 +176,7 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Ajusta un hilo con Tune
 
-`tune` abre una página de la [consola](/docs/operations/configuration#web-console) con el modelo, el effort, los Connectors, el [repositorio](#elige-el-repositorio) y el [entorno](/docs/operations/configuration#entornos) de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
+`tune` abre una página de la [consola](/docs/operations/configuration#consola-web) con el modelo, el effort, los Connectors, el [repositorio](#elige-el-repositorio) y el [entorno](/docs/operations/configuration#entornos) de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
 
 1. Escribe `tune` en el hilo (menciona al bot si hace falta). La respuesta trae un enlace personal para ese hilo. Vale 10 minutos por defecto, tantas veces como necesites.
 2. Ábrelo e inicia sesión con Google. Si tu usuario de chat aún no está vinculado, la página te lleva antes a [vincular la cuenta](#vincula-tu-cuenta-de-google); después vuelve a abrir el enlace de Tune.
@@ -178,4 +228,4 @@ En el stack serverless la pregunta puede durar más que la petición. En ese cas
 
 ## Acceso
 
-Cada canal tiene **administradores** y una **allowlist**. Un canal sin permisos rechaza todas las menciones. Las menciones de personas fuera de la allowlist se rechazan sin crear un job.
+Cada canal tiene **administradores** y una **allowlist**. Un canal sin permisos rechaza todas las menciones. Las menciones de personas fuera de la allowlist se rechazan sin crear un job. En el stack serverless, gestiona ambos en la página [**Canali**](/docs/operations/onboarding#vincula-un-canal-desde-la-consola) de la consola.

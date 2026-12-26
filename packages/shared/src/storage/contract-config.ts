@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { loadConfig } from '../config.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import type { Marketplace, MarketplacePlugin } from '../marketplace.js'
 import {
   seedFromConfig,
   type ChannelBindingItem,
+  type CloudEnvironment,
   type ConfigStore,
   type WorkspaceIdentity,
 } from './config.js'
@@ -44,6 +47,7 @@ const settings: ProviderSettings = {
 
 export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
+  describeSlackConnection(factory)
   describeProviderSettings(factory)
   describeProviderSeed(factory)
   describeConnectorConfig(factory)
@@ -53,8 +57,13 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConsoleSaves(factory)
   describeConsoleSavesFailing(factory)
   describeEnvironments(factory)
+  describeAgents(factory)
   describeConsoleLinks(factory)
   describeGitHubApp(factory)
+  describeBindings(factory)
+}
+
+function describeBindings(factory: StorageFactory): void {
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -89,6 +98,84 @@ export function describeConfigContract(factory: StorageFactory): void {
       await config.putBinding({ ...binding, repo: 'org/other' })
       expect((await config.getBinding('C1'))?.repo).toBe('org/other')
     })
+  })
+}
+
+const agent = { id: 'claude-code', image: 'foo-claude-code:2.1.358', default: false } as const
+const installing = { ...agent, state: 'installing', attemptId: 'first' } as const
+
+function describeAgents(factory: StorageFactory): void {
+  const active = { ...agent, state: 'active' } as const
+
+  describe('config port agents (#169)', () => {
+    it('seeds pi active and default from the first PI_IMAGE, preserving other agents', async () => {
+      const config = await fresh(factory)
+      const seed = (image: string) =>
+        seedFromConfig(config, loadConfig({ DB_PATH: ':memory:', PI_IMAGE: image }))
+      await seed('org/pi:1.4.0')
+      const pi = { id: 'pi', state: 'active', image: 'org/pi:1.4.0', default: true }
+      expect(await config.getAgent('pi')).toStrictEqual(pi)
+      expect(await config.getAgent(agent.id)).toBeUndefined()
+      await config.putAgent(installing, undefined)
+      await seed('other/pi:1.4.0')
+      expect(await config.getAgent('pi')).toStrictEqual(pi)
+      expect(await config.getAgent(agent.id)).toStrictEqual(installing)
+    })
+
+    it('grants one of two concurrent first install claims', async () => {
+      const config = await fresh(factory)
+      const claims = [installing, { ...installing, attemptId: 'second' }]
+      const wins = await Promise.all(claims.map(item => config.putAgent(item, undefined)))
+      expect(wins.filter(Boolean)).toHaveLength(1)
+      expect(await config.getAgent(agent.id)).toStrictEqual(claims[wins.indexOf(true)])
+    })
+
+    it('rejects stale build results during a retry and keeps the image when off', async () => {
+      const config = await fresh(factory)
+      const failed = { ...agent, state: 'failed', reason: 'version mismatch' } as const
+      const retry = { ...installing, attemptId: 'retry' }
+      const off = { ...agent, state: 'off' } as const
+      expect(await config.putAgent(installing, undefined)).toBe(true)
+      expect(await config.putAgent(failed, installing)).toBe(true)
+      expect(await config.getAgent(agent.id)).toStrictEqual(failed)
+      expect(await config.putAgent(retry, failed)).toBe(true)
+      expect(await config.putAgent(active, installing)).toBe(false)
+      expect(await config.getAgent(agent.id)).toStrictEqual(retry)
+      expect(await config.putAgent(active, retry)).toBe(true)
+      expect(await config.putAgent(failed, retry)).toBe(false)
+      expect(await config.getAgent(agent.id)).toStrictEqual(active)
+      expect(await config.putAgent(off, active)).toBe(true)
+      expect(await config.getAgent(agent.id)).toStrictEqual(off)
+    })
+  })
+  describeAgentGuards(factory)
+}
+
+function describeAgentGuards(factory: StorageFactory): void {
+  it('config port agents (#169) rejects expiry of a lease the runner renewed', async () => {
+    const config = await fresh(factory)
+    const queued = { ...installing, lease: { phase: 'queued', expiresAt: 1000 } } as const
+    const building = { ...installing, lease: { phase: 'building', expiresAt: 2000 } } as const
+    const failed = { ...agent, state: 'failed', reason: 'Installation timed out' } as const
+    expect(await config.putAgent(queued, undefined)).toBe(true)
+    expect(await config.putAgent(building, queued)).toBe(true)
+    expect(await config.putAgent(failed, queued)).toBe(false)
+    expect(await config.getAgent(agent.id)).toStrictEqual(building)
+  })
+
+  it.each([
+    { ...installing, id: 'managed-agents' },
+    { ...installing, id: 'unknown' },
+    { ...agent, state: 'unknown' },
+    { ...agent, state: 'failed' },
+    { ...installing, attemptId: '' },
+    { ...installing, image: '--bad' },
+    { ...installing, default: true },
+    { ...installing, token: 'sentinel' },
+  ])('config port agents (#169) rejects %j without writing', async bad => {
+    const config = await fresh(factory)
+    await expect(config.putAgent(bad as never, undefined)).rejects.toThrow()
+    expect(await config.getAgent(agent.id)).toBeUndefined()
   })
 }
 
@@ -172,6 +259,49 @@ function describeConfigSecrets(factory: StorageFactory): void {
       ])
       expect(second).toBe(first)
       expect(first).not.toMatch(/xoxb|secret|signingSecret/)
+    })
+  })
+}
+
+const connected: WorkspaceIdentity = {
+  ...identity,
+  access: { botTokenRef: 'slack/bot-token:2', signingSecretRef: 'slack/signing-secret:3' },
+}
+
+/** The Slack connection saved in the console (#174): kept across environment seeds. */
+function describeSlackConnection(factory: StorageFactory): void {
+  const app = {
+    slack: { botToken: 'x', appToken: 'x', signingSecret: 'x', botUserId: 'UENV', botName: 'env' },
+    channels: [],
+  } as never
+
+  describe('config port Slack connection', () => {
+    it('reads the identity back with the references of its secrets', async () => {
+      const config = await fresh(factory)
+      await config.putWorkspace(connected)
+      expect(await config.getWorkspace('slack')).toStrictEqual(connected)
+    })
+
+    it('the environment seed replaces what it seeded, never what the console saved', async () => {
+      const config = await fresh(factory)
+      await config.putWorkspace(identity)
+      await seedFromConfig(config, app)
+      expect((await config.getWorkspace('slack'))?.botUserId).toBe('UENV')
+      await config.putWorkspace(connected)
+      await seedFromConfig(config, app)
+      expect(await config.getWorkspace('slack')).toStrictEqual(connected)
+    })
+
+    it.each([
+      ['a value', { ...connected.access, botTokenRef: 'xoxb-secret' }],
+      ['the reference of another key', { ...connected.access, botTokenRef: 'provider/openai:1' }],
+      ['swapped references', { ...connected.access, botTokenRef: 'slack/signing-secret:1' }],
+      ['one reference only', { botTokenRef: 'slack/bot-token:1' }],
+      ['an extra field', { ...connected.access, botToken: 'xoxb-secret' }],
+    ])('rejects %s and writes nothing', async (_, access) => {
+      const config = await fresh(factory)
+      await expect(config.putWorkspace({ ...identity, access } as never)).rejects.toThrow()
+      expect(await config.getWorkspace('slack')).toBeUndefined()
     })
   })
 }
@@ -538,7 +668,11 @@ const withoutEffort: EnvironmentItem = {
   setupScript: 'npm ci\nnpm run build',
   variables: [{ name: 'NODE_ENV', value: 'test' }],
 }
-const alpha: EnvironmentItem = { ...withoutEffort, effort: 'high' }
+const alpha: EnvironmentItem = {
+  ...withoutEffort,
+  effort: 'high',
+  network: { level: 'allowlist', domains: ['github.com', '*.npmjs.org'] },
+}
 const beta: EnvironmentItem = { ...withoutEffort, id: 'e2', name: 'beta', agent: 'managed-agents' }
 
 function describeEnvironments(factory: StorageFactory): void {
@@ -549,6 +683,50 @@ function describeEnvironments(factory: StorageFactory): void {
   describeChannelEnvironment(factory)
   describeEnvironmentSeed(factory)
   describeEnvironmentSeedClaim(factory)
+  describeCloudEnvironments(factory)
+}
+
+/** The Managed Agents environment that carries an environment's rules (#167). */
+function describeCloudEnvironments(factory: StorageFactory): void {
+  const applied: CloudEnvironment = {
+    cloudId: 'env_1',
+    network: { level: 'allowlist', domains: ['github.com'] },
+  }
+
+  describe('config port cloud environments (#167)', () => {
+    it('are absent until put; a put replaces the whole item of one environment', async () => {
+      const config = await fresh(factory)
+      expect(await config.getCloudEnvironment('e1')).toBeUndefined()
+      await config.putCloudEnvironment('e1', applied)
+      await config.putCloudEnvironment('e2', { cloudId: 'env_2', network: { level: 'none' } })
+      expect(await config.getCloudEnvironment('e1')).toStrictEqual(applied)
+      const next: CloudEnvironment = { cloudId: 'env_3', network: { level: 'open' } }
+      await config.putCloudEnvironment('e1', next)
+      expect(await config.getCloudEnvironment('e1')).toStrictEqual(next)
+      expect((await config.getCloudEnvironment('e2'))?.cloudId).toBe('env_2')
+    })
+
+    it('are not environments', async () => {
+      const config = await fresh(factory)
+      await config.putCloudEnvironment('e1', applied)
+      expect(await config.listEnvironments()).toEqual([])
+      expect(await config.getEnvironment('e1')).toBeUndefined()
+      const seed = { environments: [alpha], orgDefault: 'e1', channels: [] }
+      expect(await config.applyEnvironmentSeed(seed)).toBe(true)
+      expect(await config.getCloudEnvironment('e1')).toStrictEqual(applied)
+    })
+
+    it.each([
+      ['an empty id', { ...applied, cloudId: '' }],
+      ['invalid rules', { ...applied, network: { level: 'allowlist', domains: ['10.0.0.1'] } }],
+      ['no rules', { cloudId: 'env_1' }],
+      ['an unknown field', { ...applied, apiKey: 'sentinel' }],
+    ])('reject %s, writing nothing', async (_, bad) => {
+      const config = await fresh(factory)
+      await expect(config.putCloudEnvironment('e1', bad as never)).rejects.toThrow()
+      expect(await config.getCloudEnvironment('e1')).toBeUndefined()
+    })
+  })
 }
 
 function describeEnvironmentItems(factory: StorageFactory): void {
@@ -811,6 +989,137 @@ function describeEnvironmentSeedClaim(factory: StorageFactory): void {
         orgDefault: undefined,
         channels: [],
       })
+    })
+  })
+}
+
+const plugin: MarketplacePlugin = {
+  name: 'release-notes',
+  skills: [
+    {
+      name: 'notes',
+      description: 'Writes release notes',
+      dir: 'plugins/release-notes/skills/notes',
+      tree: '1'.repeat(40),
+      connectors: ['github'],
+      levels: ['read'],
+      managed: { skillId: 'skill_1', version: 'skver_1' },
+    },
+    {
+      name: 'Loud',
+      description: 'Refused by the Skills API',
+      dir: 'plugins/release-notes/skills/loud',
+      tree: '2'.repeat(40),
+      connectors: [],
+      levels: [],
+      refused: 'HTTP 400',
+    },
+  ],
+  errors: [{ skill: 'broken', reason: 'missing SKILL.md manifest' }],
+}
+const market: Marketplace = {
+  repo: 'learnn-com/skills',
+  commit: 'a'.repeat(40),
+  revision: 1,
+  plugins: [plugin, { name: 'elsewhere', skills: [], errors: [], unsupported: 'external-source' }],
+}
+
+export function describeMarketplaceContract(factory: StorageFactory): void {
+  describeMarketplaces(factory)
+  describeMarketplaceRejects(factory)
+  describePluginEnablement(factory)
+}
+
+function describeMarketplaces(factory: StorageFactory): void {
+  describe('config port marketplaces (#168)', () => {
+    it('are absent until added, then read back equal, whatever the case of the name', async () => {
+      const config = await fresh(factory)
+      expect(await config.getMarketplace(market.repo)).toBeUndefined()
+      expect(await config.listMarketplaces()).toEqual([])
+      expect(await config.putMarketplace(market)).toBe(true)
+      expect(await config.getMarketplace('Learnn-Com/Skills')).toStrictEqual(market)
+      const other = { ...market, repo: 'acme/tools', plugins: [] }
+      await config.putMarketplace(other)
+      expect(await config.listMarketplaces()).toStrictEqual([other, market])
+    })
+
+    it('adding twice is refused: the first pin stays', async () => {
+      const config = await fresh(factory)
+      await config.putMarketplace(market)
+      const again = { ...market, repo: 'Learnn-com/skills', commit: 'b'.repeat(40) }
+      expect(await config.putMarketplace(again)).toBe(false)
+      expect(await config.getMarketplace(market.repo)).toStrictEqual(market)
+    })
+
+    it('of concurrent pins over one revision a single one applies', async () => {
+      const config = await fresh(factory)
+      await config.putMarketplace(market)
+      const pins = ['b', 'c', 'd'].map(c => ({ ...market, commit: c.repeat(40), revision: 2 }))
+      const applied = await Promise.all(pins.map(pin => config.putMarketplace(pin)))
+      expect(applied.filter(Boolean)).toHaveLength(1)
+      const stored = await config.getMarketplace(market.repo)
+      expect(stored).toStrictEqual(pins[applied.indexOf(true)])
+      expect(await config.putMarketplace({ ...market, revision: 4 })).toBe(false)
+    })
+
+    it('a pin switches the plugins it drops off in the same write, or writes nothing', async () => {
+      const config = await fresh(factory)
+      const enabled = { repo: market.repo, plugin: plugin.name, scope: 'all' as const }
+      await config.putMarketplace(market)
+      await config.putPluginEnablement(enabled)
+      expect(await config.putMarketplace({ ...market, plugins: [] }, [plugin.name])).toBe(false)
+      expect(await config.listPluginEnablements()).toStrictEqual([enabled])
+      const next = { ...market, revision: 2, plugins: [] }
+      expect(await config.putMarketplace(next, [plugin.name])).toBe(true)
+      expect(await config.listPluginEnablements()).toStrictEqual([{ ...enabled, scope: 'off' }])
+    })
+  })
+}
+
+function describeMarketplaceRejects(factory: StorageFactory): void {
+  const [skill] = plugin.skills
+  describe('config port marketplace rejects (#168)', () => {
+    it.each([
+      ['an unknown field', { ...market, token: 'ghs_secret' }],
+      [
+        'an unknown field in a skill',
+        { plugins: [{ ...plugin, skills: [{ ...skill, key: 'x' }] }] },
+      ],
+      ['a branch as pin', { commit: 'main' }],
+      ['a URL as repository', { repo: 'https://github.com/o/r' }],
+      ['a repeated plugin', { plugins: [plugin, plugin] }],
+      [
+        'a skill directory outside the repository',
+        { plugins: [{ ...plugin, skills: [{ ...skill, dir: '../x' }] }] },
+      ],
+    ])('rejects %s and writes nothing', async (_, bad) => {
+      const config = await fresh(factory)
+      await expect(config.putMarketplace({ ...market, ...bad } as never)).rejects.toThrow()
+      expect(await config.listMarketplaces()).toEqual([])
+    })
+  })
+}
+
+function describePluginEnablement(factory: StorageFactory): void {
+  const enabled = { repo: market.repo, plugin: plugin.name, scope: ['C1', 'C2'] }
+  describe('config port plugin enablement (#168)', () => {
+    it('keeps chosen channels, all, then off: never deleted', async () => {
+      const config = await fresh(factory)
+      expect(await config.listPluginEnablements()).toEqual([])
+      for (const scope of [['C1', 'C2'], 'all' as const, 'off' as const]) {
+        await config.putPluginEnablement({ ...enabled, scope })
+        expect(await config.listPluginEnablements()).toStrictEqual([{ ...enabled, scope }])
+      }
+    })
+
+    it.each([
+      ['an unknown field', { token: 'x' }],
+      ['an unknown scope', { scope: 'some' }],
+      ['no channel', { scope: [] }],
+    ])('rejects %s and writes nothing', async (_, bad) => {
+      const config = await fresh(factory)
+      await expect(config.putPluginEnablement({ ...enabled, ...bad } as never)).rejects.toThrow()
+      expect(await config.listPluginEnablements()).toEqual([])
     })
   })
 }

@@ -15,8 +15,8 @@ import { can } from './roles.js'
 
 export interface EnvironmentRules {
   check: EnvironmentCheck
-  /** What each agent can use now. */
-  agents: Record<AgentId, { provider: ProviderId; models: string[] }[]>
+  /** What each available agent can use now. */
+  agents: Partial<Record<AgentId, { provider: ProviderId; models: string[] }[]>>
 }
 
 export interface EnvironmentsDeps {
@@ -77,19 +77,20 @@ type Parsed = ReturnType<typeof environmentItemSchema.safeParse>
 
 /** The first schema issue; an unknown key is the field. */
 function invalid({ issues: [issue] }: NonNullable<Parsed['error']>): EnvironmentOutcome {
-  const [field, index] = issue?.path ?? []
+  const path = issue?.path ?? []
+  const [field] = path
   const key = field ?? (issue?.code === 'unrecognized_keys' ? issue.keys[0] : undefined)
   return {
     status: 'invalid',
     field: key === undefined ? undefined : String(key),
-    index: typeof index === 'number' ? index : undefined,
+    index: path.find(part => typeof part === 'number'),
   }
 }
 
 const isNew = (input: unknown): input is object =>
   typeof input === 'object' && input !== null && !('id' in input)
 
-/** Without an `id` creates, else replaces the whole environment. */
+/** Without an `id` creates, with no network unless asked; else replaces the whole environment. */
 export async function saveEnvironment(
   deps: EnvironmentsDeps,
   actorId: string,
@@ -97,10 +98,11 @@ export async function saveEnvironment(
 ): Promise<EnvironmentOutcome> {
   const { store, rules, findSecret, logger } = deps
   if (!(await mayEdit(deps, actorId))) return { status: 'org-admin-required' }
-  const item = isNew(input) ? { ...input, id: randomUUID() } : input
+  const item = isNew(input) ? { network: { level: 'none' }, ...input, id: randomUUID() } : input
   const parsed = environmentItemSchema.safeParse(item)
   if (!parsed.success) return invalid(parsed.error)
   const environment = parsed.data
+  if (environment.agent === 'claude-code') delete environment.network
   const { id } = environment
   if (!isNew(input) && !(await store.getEnvironment(id))) return { status: 'unknown' }
   const secret = findSecret(environment)

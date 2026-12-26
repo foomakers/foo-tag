@@ -82,6 +82,16 @@ Slack is one channel adapter; it starts when its keys are set. `SLACK_APP_TOKEN`
 | `SLACK_THREAD_FOLLOW_HOURS` | no | Passive follow window in repository-bound channels, measured from the latest authorized mention. Default: 24 hours. Set `off` to restore author-specific routing. |
 | `SLACK_USER_TOKEN` | operator only | User token of a channel admin, used by `agent allowlist` and `agent admin` to verify who you are. Keep it out of the service environment. |
 
+### Slack in the console
+
+On the serverless stack, an [org admin](/docs/getting-started/setup#organization-administrators) connects Slack in the [guided setup](/docs/getting-started/setup#guided-setup), and replaces its tokens there later. The five required keys above can then be left out.
+
+- The bot token is checked with Slack, permissions included; the bot’s ID and name come from Slack. The signing secret is checked by format, then by the first signed request.
+- If Slack refuses the token, does not answer or a permission is missing, nothing is saved and the previous connection stays in use.
+- Both are stored as secrets, never shown again. The service uses a change within 60 seconds. Then revoke the old token in Slack.
+- What the console saved wins over the variables above. If a saved token cannot be read, Slack is off: the variables do not come back by themselves.
+- Until Slack is connected, the service refuses every Slack request. A host has no console: it still needs a chat client and `ANTHROPIC_API_KEY` in its environment.
+
 ## GitHub
 
 | Key | Required | Meaning |
@@ -123,7 +133,7 @@ The tracker actually used comes from the repository's declaration; see [Onboard 
 | `FOO_TAG_CONNECTORS` | no | JSON array of Connector definitions `{id, preset, keyRef, allowTools?, enabledWrites?}`, or `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` for another MCP server. Unknown fields are rejected. |
 | the variable named by `keyRef` | per Connector | Service key of the tool. Stays in the service. |
 
-A Connector lets the coordinator read one company tool. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. A channel enables Connectors by id; an unknown id stops the start.
+A Connector lets the chat and the [sandboxes](/docs/concepts/security#credential-proxy) use one company tool. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. A channel enables Connectors by id; an unknown id stops the start.
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -131,7 +141,19 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` narrows the read list; it never enables a write. Connector tools work only when an Anthropic model answers the thread; other models answer without them. At start each enabled Connector is checked with its key and the log gives the reason when that fails. No preset has been checked against its real server yet.
+`allowTools` narrows the read list; it never enables a write. In chat, Connector tools work only when an Anthropic model answers the thread; other models answer without them. In a sandbox they work with every model. At start each enabled Connector is checked with its key and the log gives the reason when that fails.
+
+Result per preset of the check against its real server, as of 2026-12-24 (tracked in [#180](https://github.com/foomakers/foo-tag/issues/180)):
+
+| Preset | Result |
+| --- | --- |
+| `linear` | not checked |
+| `github` | not checked |
+| `notion` | not checked |
+| `posthog` | not checked |
+| `stripe` | not checked |
+
+A preset whose server accepts only OAuth cannot be enabled with a static key: the start log gives that reason. No preset is marked OAuth only yet.
 
 ![Synthetic thread replay: a member asks for open issues and gets the granted Linear result, then asks for a deletion and is told the tool is not available](/images/connectors/thread-replay.png)
 
@@ -151,7 +173,7 @@ On the serverless stack, an [org admin](/docs/getting-started/setup#organization
 
 1. Choose **Attiva** on a catalog Connector, or **+ Server MCP** for another HTTPS server, and paste the service key. If the server refuses the key or does not answer, nothing is saved.
 2. Tick the tools and the channels, then choose **Salva**.
-3. From the next turn, the chosen channels are offered exactly those tools, and the other channels none.
+3. From the next turn, the chosen channels are offered exactly those tools, and the other channels none. A running sandbox is refused a removed tool at its next call.
 
 ![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
 
@@ -167,7 +189,7 @@ On the serverless stack, an [org admin](/docs/getting-started/setup#organization
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | yes | Model key. Stays in the service; never enters a sandbox. |
+| `ANTHROPIC_API_KEY` | on a host; on the serverless stack, for sandboxes | Model key. Stays in the service; never enters a sandbox. |
 | `ANTHROPIC_MODEL` | yes | Model ID for Docker pi, and the only chat model when `FOO_TAG_PROVIDERS` is unset. Use a fixed ID when budgets are set. |
 | `OPENAI_API_KEY` | no | Turns OpenAI on for chat answers. Same custody as the Anthropic key. |
 | `OPENROUTER_API_KEY` | no | Turns OpenRouter on for chat answers. Same custody. |
@@ -277,9 +299,9 @@ Every job is admitted against resources: at most 4 concurrent skill runs, the re
 
 ### Environments
 
-An environment is what a sandbox starts from: agent, AI provider, model, effort, setup script and variables that are not secret. The console page **Ambienti** holds them, on the serverless stack.
+An environment is what a sandbox starts from: agent, AI provider, model, effort, setup script, variables that are not secret and network rules. The console page **Ambienti** holds them, on the serverless stack.
 
-**Runs do not use environments yet.** They still read `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`, until [#163](https://github.com/foomakers/foo-tag/issues/163). You can prepare environments and defaults now.
+**Every sandbox starts from its thread's environment**, with the thread's own model and effort if it has them. Once the sandbox exists the thread keeps the environment: see [Docker](/docs/operations/sandbox-docker#when-a-sandbox-starts) and [Managed Agents](/docs/operations/sandbox-managed-agents#when-a-sandbox-starts). `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` decide only while no environment is stored.
 
 The first start with a valid `SANDBOX_PROVIDER` and no environment stored creates one per agent in use:
 
@@ -300,13 +322,34 @@ This happens once. A second start, or other values in these variables, changes n
 
 An org admin opens **Ambienti**, chooses **Nuovo ambiente**, fills the form and presses **Salva**. Write one variable per line, for example `NODE_ENV=test`. Everyone else signed in can read environments, not change them. There is no delete. A change applies to sandboxes started later.
 
-![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, setup script and two variables](/images/console/environments.png)
+![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, network Limitata with two domains, setup script and two variables, auto-stop after 60 minutes](/images/console/environments.png)
 
-- **Managed Agents runs Anthropic models only.** pi takes any provider that is on. The form offers only what fits, and the server refuses the rest with the allowed values.
+- **Managed Agents runs Anthropic models only.** pi takes any provider that is on. The form offers only what fits, and the server refuses the rest with the allowed values. [Claude Code](/docs/operations/sandbox-docker) appears after activation and requires the organization’s Anthropic API key.
 - **No secrets.** A variable is refused by name when a part of it is `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `CREDENTIAL`, so `API_TOKEN=x` and also `PUBLIC_KEY=x`. It is refused by value when that looks like a key. The setup script is checked too. The message names the variable and nothing is saved.
+- **Auto-stop**, pi only: how many minutes an idle sandbox waits for its thread's next request, from 0 to 240, 30 by default. [Details](/docs/operations/sandbox-docker#between-requests)
 - Limits: unique name, script up to 10,000 characters, 50 variables.
 
 ![The same form after saving API_TOKEN=x: the variables field is marked and the message says that the name API_TOKEN looks like a secret](/images/console/environment-refused.png)
+
+#### Network rules
+
+**Rete** decides what the sandbox can reach. A new environment starts at `Nessuna`. The network settings apply to pi and Managed Agents. Claude Code has no external network access. A reused sandbox keeps its original rules. Stop it before starting another one to apply a change immediately.
+
+| Rete | Reaches |
+| --- | --- |
+| `Nessuna` | No external network |
+| `Limitata` | Only **Domini consentiti**: 1 to 50, separated by commas, spaces or lines |
+| `Completa` | Any public destination |
+| `Senza regole (come prima)` | What it did before the rules: nothing on pi, the environment of `ANTHROPIC_ENVIRONMENT_ID` on Managed Agents |
+
+`github.com` allows that host only. `*.github.com` allows its subdomains, not `github.com`. GitHub and package registries are not included: list the ones a setup script needs, for example `registry.npmjs.org`.
+
+Try it: choose `Limitata`, write `github.com, https://npmjs.org` and press **Salva**. The message names the second entry and nothing is saved. Write `github.com, *.npmjs.org` and save again.
+
+![The same form after saving github.com, https://npmjs.org: the domains field is marked and the message says that https://npmjs.org is not a valid domain](/images/console/environment-network.png)
+
+- Before downgrading to a version without network rules, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules.
+- What each agent enforces: [Docker](/docs/operations/sandbox-docker#network), [Managed Agents](/docs/operations/sandbox-managed-agents#network), [Security](/docs/concepts/security#network-rules).
 
 #### Choose the default
 
@@ -340,7 +383,8 @@ The first level with a choice wins: thread, then channel, then org.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `PI_IMAGE` | yes | Docker image reference with `pi@1.4.0` on its PATH. Checked at start. |
-| `PI_CREDENTIAL_PROXY_SOCKET` | yes | Absolute path of an existing Unix socket on the host (not `docker.sock`, no `:`). Mounted read-only at `/run/credential-proxy.sock`. Checked at start. The model socket is per job, created by the service. |
+
+Earlier versions also required `PI_CREDENTIAL_PROXY_SOCKET`. It is ignored now: remove it. The service opens the sockets of each job itself.
 
 Only validated for channels whose effective provider is `docker-pi`. Guide: [Sandbox Docker](/docs/operations/sandbox-docker).
 

@@ -1,12 +1,21 @@
 ---
 title: 'Budgets du modèle'
 description: 'Plafonnez la dépense en modèle par run, job, jour et mois du fournisseur.'
-sourceRevision: 64eba69076dd
+sourceRevision: 5d35754578ea
 ---
 
 Le service mesure les requêtes du coordinateur et celles de Docker pi qui passent par son proxy de modèle. Un événement Slack est un run du coordinateur ; son fil est le job. Managed Agents exécute sa propre boucle de modèle hors du proxy : le service refuse donc de le démarrer dès qu’une limite est configurée.
 
-Définissez un tarif pour chaque modèle avant de l’utiliser : sans prix, la génération est bloquée. Les montants sont en micro-dollars entiers (un dollar vaut 1 000 000).
+Ce qu’une limite fait à un sandbox :
+
+| Agent | Avec une limite de run, de job ou de jour, ou un plafond sur son fournisseur |
+| --- | --- |
+| Managed Agents | Ne démarre jamais, ni pour les demandes ni pour les skills. Le fil reçoit le blocage de budget. |
+| pi | Démarre. Chaque requête au modèle est vérifiée avant ; celle qui pourrait dépasser une limite est refusée et le run échoue. |
+
+Pour pi sur OpenAI ou OpenRouter, chaque requête est vérifiée avec l’`inputLimit` complet du modèle plus la sortie demandée : un run peut donc s’arrêter avant d’atteindre la limite. Le coût enregistré est l’usage déclaré par le fournisseur. Une réponse coupée avant cette déclaration est facturée pour ce qui a été envoyé et la sortie demandée. Aucun autre fournisseur ni modèle ne prend le relais.
+
+Définissez un tarif pour chaque modèle avant de l’utiliser : sans prix, la génération est bloquée. Les montants sont en micro-dollars entiers (un dollar vaut 1 000 000). Chaque limite ou plafond doit couvrir toute la fenêtre d’entrée du modèle plus la sortie demandée, même pour un prompt court.
 
 ```sh
 agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
@@ -30,7 +39,7 @@ STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tar
 
 ## Plafond mensuel par fournisseur
 
-Un plafond limite ce qu’un fournisseur (`anthropic`, `openai` ou `openrouter`) peut dépenser sur un mois civil, en micro-dollars entiers. Sans plafond, rien ne change pour ce fournisseur.
+Un plafond limite ce qu’un fournisseur (`anthropic`, `openai` ou `openrouter`) peut dépenser sur un mois civil, en micro-dollars entiers. Sans plafond, rien ne change pour ce fournisseur. Sur la pile serverless, un admin de l’organisation peut aussi le fixer en dollars américains sur la page **Provider AI** de la console.
 
 ```sh
 agent budget set-cap anthropic 50000000
@@ -51,7 +60,7 @@ agent budget unset-cap anthropic
 
 ## Dashboard
 
-L’accueil de la [console web](/docs/getting-started/setup) montre ce que l’assistant fait et dépense. Il lit seulement, une fois par chargement : rechargez la page pour l’actualiser.
+La page **Dashboard** de la [console web](/docs/getting-started/setup), son accueil une fois la configuration terminée, montre ce que l’assistant fait et dépense. Il lit seulement, une fois par chargement : rechargez la page pour l’actualiser.
 
 ![Dashboard de la console d’un admin org : service opérationnel, trois fils en cours, en attente et bloqué, dépense du mois par fournisseur et alertes](/images/console/dashboard.png)
 

@@ -51,16 +51,30 @@ function harness(over: Partial<Parameters<typeof runLoop>[0]> = {}) {
     ...over,
   }
   const until = async (done: () => boolean, beforeStop: () => void | Promise<void> = () => {}) => {
-    const loop = runLoop(deps)
-    for (let i = 0; i < 500 && !done(); i++) await tick()
-    await beforeStop()
-    abort.abort()
-    await loop
+    const drive = async () => {
+      try {
+        for (let i = 0; i < 500 && !done(); i++) await tick()
+        await beforeStop()
+      } finally {
+        abort.abort()
+      }
+    }
+    await Promise.all([runLoop(deps), drive()])
   }
   return { queue, stops, executed, shutdown, until, abort }
 }
 
 describe('runner loop', () => {
+  it('claims a threadless build once and deletes both deliveries', async () => {
+    const h = harness()
+    const request = { id: 'attempt', build: 'claude-code' } as const
+    await h.queue.send(request)
+    await h.queue.send(request)
+    await h.until(() => h.queue.size === 0)
+    expect(h.executed).toEqual(['attempt'])
+    expect(h.queue.size).toBe(0)
+  })
+
   it('runs a duplicate request once and deletes both deliveries', async () => {
     const h = harness()
     await h.queue.send(request('a'))
@@ -89,6 +103,27 @@ describe('runner loop', () => {
         release.forEach(r => r())
       },
     )
+  })
+
+  it('waits for the preceding run in the same thread before dispatch', async () => {
+    const first = Promise.withResolvers<void>()
+    const execute = vi.fn(async (work: RunRequest) => {
+      if (work.id === 'first') await first.promise
+    })
+    const h = harness({ execute })
+    await h.queue.send(request('first'))
+    await h.queue.send({ ...request('second'), threadTs: 'first.1' })
+    await h.queue.send(request('other'))
+    const loop = h.until(
+      () => execute.mock.calls.some(([work]) => work.id === 'other'),
+      async () => {
+        await tick()
+        first.resolve()
+        expect(execute.mock.calls.map(([work]) => work.id)).toEqual(['first', 'other'])
+      },
+    )
+    await loop
+    expect(execute.mock.calls.map(([work]) => work.id)).toEqual(['first', 'other', 'second'])
   })
 
   it('leaves a failed request queued for redelivery', async () => {
@@ -160,5 +195,68 @@ describe('runner loop', () => {
     )
     expect(h.executed).toEqual([])
     expect(h.queue.size).toBe(1)
+  })
+})
+
+describe('kept sandboxes (#165)', () => {
+  it('power-off waits for the last one, then for the whole idle window', async () => {
+    let now = 0
+    let count = 1
+    const shutdown = vi.fn()
+    const h = harness({
+      now: () => now,
+      idle: new IdleStop(60_000, shutdown, () => now),
+      kept: { count: () => count, stop: async () => {} },
+    })
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await tick()
+    }
+    await h.until(
+      () => true,
+      async () => {
+        now += 240 * 60_000
+        await settle()
+        expect(shutdown).not.toHaveBeenCalled()
+        count = 0
+        now += 59_000
+        await settle()
+        expect(shutdown).not.toHaveBeenCalled()
+        now += 1_000
+        await settle()
+        expect(shutdown).toHaveBeenCalledTimes(1)
+      },
+    )
+  })
+
+  it('stops them when the service ends, after its runs', async () => {
+    const order: string[] = []
+    const h = harness({
+      execute: async () => void order.push('run'),
+      kept: { count: () => 1, stop: async () => void order.push('stop kept') },
+    })
+    await h.queue.send(request('a'))
+    await h.until(() => order.length > 0)
+    expect(order).toEqual(['run', 'stop kept'])
+  })
+
+  it('applies a stop sent before a request ahead of its run', async () => {
+    const order: string[] = []
+    const h = harness({
+      stopPollMs: 60_000,
+      execute: async () => void order.push('run'),
+      stopRun: async () => void order.push('stop'),
+    })
+    const target = { teamId: 'T1', channelId: 'C1', threadTs: 'a.1' }
+    const receive = h.queue.receive.bind(h.queue)
+    let polls = 0
+    h.queue.receive = async (max, wait) => {
+      if (++polls === 3) {
+        await h.stops.request(target)
+        await h.queue.send(request('a'))
+      }
+      return receive(max, wait)
+    }
+    await h.until(() => order.includes('run'))
+    expect(order).toEqual(['stop', 'run'])
   })
 })

@@ -2,6 +2,7 @@ import {
   StorageError,
   UNAVAILABLE,
   type AuditEntry,
+  type AuditRecord,
   type CallPlan,
   type IntegrityStore,
   type KeyOperation,
@@ -10,6 +11,7 @@ import {
   type OperationRow,
   type OperationStatus,
   type RecordedOperation,
+  type TransitionExtras,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
 import { P, pad } from './keys.js'
@@ -47,16 +49,24 @@ function operationItem(id: number, row: OperationRow): Item {
 const allOperations = async (t: Table): Promise<Operation[]> =>
   (await t.query(P.ops)).map(toOperation)
 
-interface Extras {
-  detail?: string
-  externalRef?: string
+async function auditItem(t: Table, a: AuditRecord): Promise<Item> {
+  const n = await t.nextSeq('audit')
+  return {
+    pk: P.audit(a.operationId),
+    sk: pad(n),
+    operationId: a.operationId,
+    actor: a.actor,
+    action: a.action,
+    detail: a.detail ?? null,
+    createdAt: now(),
+  }
 }
 
 async function transition(
   t: Table,
   id: number,
   { from, to }: { from: string; to: string },
-  extras: Extras = {},
+  extras: TransitionExtras = {},
 ): Promise<boolean> {
   const sets = ['#st = :to']
   const values: Record<string, unknown> = { ':to': to, ':from': from }
@@ -68,12 +78,18 @@ async function transition(
     sets.push('externalRef = :x')
     values[':x'] = extras.externalRef
   }
-  const done = await t.update(P.ops, pad(id), {
+  const update = {
     expr: `SET ${sets.join(', ')}`,
     cond: '#st = :from',
     names: { '#st': 'status' },
     values,
-  })
+  }
+  const done = extras.audit
+    ? await t.transact([
+        { update: { pk: P.ops, sk: pad(id) }, ...update },
+        { put: await auditItem(t, { ...extras.audit, operationId: id }) },
+      ])
+    : await t.update(P.ops, pad(id), update)
   if (done) return true
   if (!(await t.get(P.ops, pad(id)))) throw new Error(`operation ${id} not found`)
   return false
@@ -109,8 +125,11 @@ const ledger = (t: Table) => {
       const item = await t.get(P.ops, pad(id))
       return item && toOperation(item)
     },
-    transitionOperation: (id: number, move: { from: string; to: string }, extras?: Extras) =>
-      transition(t, id, move, extras),
+    transitionOperation: (
+      id: number,
+      move: { from: string; to: string },
+      extras?: TransitionExtras,
+    ) => transition(t, id, move, extras),
     setOperationStatus: async (id: number, status: string, detail?: string) => {
       await t.update(P.ops, pad(id), {
         expr: 'SET #st = :s, detail = :d',
@@ -123,17 +142,8 @@ const ledger = (t: Table) => {
 }
 
 const audit = (t: Table) => ({
-  appendAudit: async (a: Parameters<IntegrityStore['appendAudit']>[0]) => {
-    const n = await t.nextSeq('audit')
-    await t.put({
-      pk: P.audit(a.operationId),
-      sk: pad(n),
-      operationId: a.operationId,
-      actor: a.actor,
-      action: a.action,
-      detail: a.detail ?? null,
-      createdAt: now(),
-    })
+  appendAudit: async (a: AuditRecord) => {
+    await t.put(await auditItem(t, a))
   },
   listAudit: async (operationId: number): Promise<AuditEntry[]> =>
     (await t.query(P.audit(operationId))).map(i => ({

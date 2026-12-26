@@ -1,17 +1,22 @@
 import {
+  agentItemSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
   githubAppSchema,
   workspaceIdentitySchema,
+  type AgentStore,
   type ConfigStore,
   type EnvironmentStore,
+  type CloudEnvironmentStore,
+  type MarketplaceStore,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
-import { environmentStore } from './environments.js'
+import { cloudEnvironmentStore, environmentStore } from './environments.js'
 import { P } from './keys.js'
+import { marketplaceStore } from './marketplaces.js'
 import { providerCapOp } from './session-budget.js'
 
 export { seedFromConfig } from '@learnn/shared'
@@ -21,6 +26,7 @@ const CH = 'CHANNEL#'
 const PROVIDERS = 'PROVIDERS'
 const CN = 'CONNECTOR#'
 const GITHUB_APP = 'GITHUB_APP'
+const AGENT = 'AGENT#'
 
 /** Put that leaves an item whose document holds `field`: the console saved it. */
 const seed = (t: Table, sk: string, doc: object, field: string) =>
@@ -35,6 +41,7 @@ const githubAppOf = (item: Item | undefined) =>
 
 type ChatConfig =
   | 'putWorkspace'
+  | 'seedWorkspace'
   | 'getWorkspace'
   | 'putBinding'
   | 'addBinding'
@@ -48,6 +55,10 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     await t.put({ pk: P.config, sk: WS + doc.client, doc })
+  },
+  seedWorkspace: async identity => {
+    const doc = workspaceIdentitySchema.parse(identity)
+    await seed(t, WS + doc.client, doc, 'access')
   },
   getWorkspace: async client => {
     const item = await t.get(P.config, WS + client)
@@ -79,7 +90,35 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
     (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
 })
 
-const assistantConfig = (t: Table): Omit<ConfigStore, ChatConfig | keyof EnvironmentStore> => ({
+const agentStore = (t: Table): AgentStore => ({
+  getAgent: async id => {
+    const item = await t.get(P.config, AGENT + id)
+    return item && agentItemSchema.parse(item['doc'])
+  },
+  putAgent: async (next, expected) => {
+    const doc = agentItemSchema.parse(next)
+    const item = { pk: P.config, sk: AGENT + doc.id, doc }
+    return expected === undefined
+      ? t.put(item, 'attribute_not_exists(pk)')
+      : t.put(
+          item,
+          '#doc = :expected',
+          { '#doc': 'doc' },
+          { ':expected': agentItemSchema.parse(expected) },
+        )
+  },
+})
+
+type AssistantConfig = Omit<
+  ConfigStore,
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof CloudEnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
+>
+
+const assistantConfig = (t: Table): AssistantConfig => ({
   putProviderSettings: async settings => {
     const doc = providerSettingsItemSchema.parse(settings)
     await t.put({ pk: P.config, sk: PROVIDERS, doc })
@@ -134,4 +173,7 @@ export const configStore = (t: Table): ConfigStore => ({
   ...chatConfig(t),
   ...assistantConfig(t),
   ...environmentStore(t),
+  ...cloudEnvironmentStore(t),
+  ...agentStore(t),
+  ...marketplaceStore(t),
 })

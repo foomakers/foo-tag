@@ -1,5 +1,5 @@
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, writeFileSync } from 'node:fs'
+import { testTempDir } from './__tests__/temp-dir.js'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FakeReplica } from '@learnn/storage-sqlite'
@@ -7,7 +7,7 @@ import { run } from './index.js'
 import { litestreamReplica } from './litestream.js'
 import type { Deps } from './probes.js'
 
-const dbPath = () => join(mkdtempSync(join(tmpdir(), 'agent-restore-')), 'app.db')
+const dbPath = () => join(testTempDir('agent-restore-'), 'app.db')
 const env = (path: string): NodeJS.ProcessEnv => ({
   SLACK_BOT_TOKEN: 'xoxb-secret',
   SLACK_APP_TOKEN: 'xapp-secret',

@@ -26,6 +26,8 @@ export interface WriteConnector {
   readonly keyless?: boolean
   /** No read can confirm a reference: `link` is refused for this target. */
   readonly unverifiable?: boolean
+  /** The target requires a Connector key that is absent from the operator environment. */
+  readonly keyMissing?: boolean
   execute(req: WriteRequest): Promise<{ readonly externalRef: string }>
   classifyError(error: unknown): WriteErrorClass
   reconcile(req: WriteRequest): Promise<ReconcileResult>

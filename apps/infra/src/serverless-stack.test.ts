@@ -1,4 +1,4 @@
-import { App } from 'aws-cdk-lib'
+import { withTestAssembly } from './__tests__/test-assembly.js'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { describe, expect, it } from 'vitest'
 import { readConfig } from './config.js'
@@ -7,8 +7,9 @@ import { TagStack } from './stack.js'
 
 /** Bundling is skipped: these assertions are about the template, the bundle test builds for real. */
 const synth = (context: Record<string, unknown> = {}) => {
-  const app = new App({ context: { 'aws:cdk:bundling-stacks': [], ...context } })
-  return Template.fromStack(new ServerlessStack(app, 'Serverless'))
+  return withTestAssembly({ context: { 'aws:cdk:bundling-stacks': [], ...context } }, app =>
+    Template.fromStack(new ServerlessStack(app, 'Serverless')),
+  )
 }
 
 const statements = (template: Template) =>
@@ -258,7 +259,7 @@ describe('web console (ADR-015)', () => {
     ])
   })
 
-  it('lets the console read and delete the GitHub App key only (#177)', () => {
+  it('lets the console read the GitHub App key and the Slack bot token only (#177, #174)', () => {
     const statements: { Action: string | string[]; Resource: unknown }[] = policyOf(
       template,
       /^ConsoleApi/,
@@ -269,6 +270,7 @@ describe('web console (ADR-015)', () => {
     expect(onSsm).toEqual([
       ['ssm:GetParameter', '/foo-tag/serverless/env'],
       [['ssm:GetParameter', 'ssm:DeleteParameter'], '/foo-tag/serverless/keys/github-app/*'],
+      ['ssm:GetParameter', '/foo-tag/serverless/keys/slack/bot-token'],
     ])
   })
 
@@ -289,6 +291,41 @@ describe('web console (ADR-015)', () => {
       .filter(([id]) => /^(ConsoleApi|Worker)/.test(id))
       .map(([, f]) => f.Properties.Environment.Variables.KEYS_PATH)
     expect(paths).toEqual(['/foo-tag/serverless/keys', '/foo-tag/serverless/keys'])
+  })
+
+  it('lets the ingress and the runner read one Slack secret each (#174)', () => {
+    const reads = (id: RegExp) =>
+      (
+        policyOf(template, id)?.Properties.PolicyDocument.Statement as {
+          Action: string
+          Resource: unknown
+        }[]
+      )
+        .filter(s => flat(s.Resource).includes('serverless/keys'))
+        .map(s => [s.Action, flat(s.Resource).match(/serverless\/keys\/([a-z/*-]+)/g)])
+    expect(reads(/^Ingress/)).toEqual([
+      ['ssm:GetParameter', ['serverless/keys/slack/signing-secret']],
+    ])
+    expect(reads(/^RunnerRole/)).toEqual([
+      [
+        'ssm:GetParameter',
+        [
+          'serverless/keys/github-app/*',
+          'serverless/keys/provider/*',
+          'serverless/keys/connector/*',
+        ],
+      ],
+      ['ssm:GetParameter', ['serverless/keys/slack/bot-token']],
+    ])
+    const [, ingress] = handlers(template).find(([id]) => /^Ingress/.test(id)) ?? []
+    expect(ingress?.Properties.Environment.Variables.KEYS_PATH).toBe('/foo-tag/serverless/keys')
+    const [runner] = Object.values(template.findResources('AWS::EC2::Instance'))
+    expect(flat(runner?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
+  })
+
+  it('tells the console the ingress address for the Slack manifest (#174)', () => {
+    const [, api] = handlers(template).find(([id]) => /^ConsoleApi/.test(id)) ?? []
+    expect(flat(api?.Properties.Environment.Variables.INGRESS_URL)).toMatch(/Ingress.*FunctionUrl/)
   })
 
   it('gives the console API time for one key check (#157)', () => {
@@ -429,6 +466,7 @@ describe('docker-pi runner (ADR-012)', () => {
       /RunnerRole/.test(id),
     )
     const text = flat(role?.[1])
+    expect(text).toContain('parameter/foo-tag/serverless/keys/provider/*')
     for (const action of [
       'sqs:ReceiveMessage',
       'sqs:DeleteMessage',
@@ -444,16 +482,20 @@ describe('docker-pi runner (ADR-012)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     const data = flat(instance?.Properties.UserData)
     expect(data).toContain('IDLE_STOP_MINUTES=5')
+    // A pi run may use a provider whose key was saved in the console.
+    expect(data).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     expect(data).toContain('SANDBOX_PROVIDER=docker-pi')
     for (const word of ['xoxb-', 'sk-ant', 'ANTHROPIC_API_KEY', 'SLACK_BOT_TOKEN'])
       expect(data).not.toContain(word)
   })
 
-  it('lets the runner read the GitHub App key saved in the console, no other key (#177)', () => {
+  it('limits runner access to console keys to the GitHub App, model providers and Connectors (#177, #163, #164)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     const role = flat(policyOf(template, /RunnerRole/))
     expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/provider/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/connector/*')
     expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
     expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })
@@ -468,9 +510,8 @@ describe('docker-pi runner (ADR-012)', () => {
 
 describe('EC2 stacks stay as they are', () => {
   it('synthesizes TagStack without any serverless resource', () => {
-    const app = new App()
-    const t = Template.fromStack(
-      new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') }),
+    const t = withTestAssembly({}, app =>
+      Template.fromStack(new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') })),
     )
     t.resourceCountIs('AWS::Lambda::Function', 0)
     t.resourceCountIs('AWS::DynamoDB::Table', 0)

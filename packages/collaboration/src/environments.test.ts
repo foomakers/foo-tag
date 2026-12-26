@@ -68,7 +68,31 @@ describe('save environment (AC1)', () => {
     const saved = await save({ ...fields, name: 'Api' })
     if (saved.status !== 'saved') throw new Error(saved.status)
     expect(saved.id).not.toBe(web.id)
-    expect(await config.getEnvironment(saved.id)).toEqual({ id: saved.id, ...fields, name: 'Api' })
+    expect(await config.getEnvironment(saved.id)).toEqual({
+      id: saved.id,
+      ...fields,
+      name: 'Api',
+      network: { level: 'none' },
+    })
+  })
+
+  it('keeps new and edited Claude Code rows readable without the network field', async () => {
+    const { config, save } = await setup()
+    const claude = { ...fields, name: 'Claude', agent: 'claude-code' } as const
+    const saved = await save(claude)
+    if (saved.status !== 'saved') throw new Error(saved.status)
+    const item = { ...claude, id: saved.id }
+    expect(await config.getEnvironment(saved.id)).toStrictEqual(item)
+    await config.putEnvironment({ ...item, network: { level: 'none' } })
+    expect(await save({ ...item, network: { level: 'open' } })).toEqual(saved)
+    expect(await config.getEnvironment(saved.id)).toStrictEqual(item)
+  })
+
+  it('replacing one without network rules leaves it without them', async () => {
+    const { config, save } = await setup()
+    await config.putEnvironment({ ...web, network: { level: 'open' } })
+    expect(await save(web)).toEqual({ status: 'saved', id: web.id })
+    expect(await config.getEnvironment(web.id)).toStrictEqual(web)
   })
 
   it('edits by id, replacing the whole item', async () => {
@@ -78,7 +102,23 @@ describe('save environment (AC1)', () => {
     expect(await config.listEnvironments()).toEqual([next])
   })
 
+  it.each([0, 45, 240])('saves an auto-stop of %d minutes for pi (#165)', async minutes => {
+    const { config, save } = await setup()
+    expect(await save({ ...web, autoStopMinutes: minutes })).toMatchObject({ status: 'saved' })
+    expect((await config.getEnvironment(web.id))?.autoStopMinutes).toBe(minutes)
+  })
+
   it.each<[string, unknown, object]>([
+    ...[-1, 241, 1.5, 'x', ''].map((autoStopMinutes): [string, unknown, object] => [
+      `an auto-stop of ${JSON.stringify(autoStopMinutes)}`,
+      { ...web, autoStopMinutes },
+      { status: 'invalid', field: 'autoStopMinutes' },
+    ]),
+    [
+      'an auto-stop on Managed Agents',
+      { ...web, agent: 'managed-agents', autoStopMinutes: 30 },
+      { status: 'invalid', field: 'autoStopMinutes' },
+    ],
     ['an unknown id', { ...web, id: 'nope' }, { status: 'unknown' }],
     ['a taken name', { ...fields, name: ' WEB ' }, { status: 'name-taken' }],
     ['no name', { ...fields, name: ' ' }, { status: 'invalid', field: 'name' }],
@@ -100,6 +140,16 @@ describe('save environment (AC1)', () => {
         variables: Array.from({ length: 51 }, (_, i) => ({ name: `V${i}`, value: '' })),
       },
       { status: 'invalid', field: 'variables' },
+    ],
+    [
+      'a domain that is not a name, by position',
+      { ...fields, network: { level: 'allowlist', domains: ['github.com', '10.0.0.1'] } },
+      { status: 'invalid', field: 'network', index: 1 },
+    ],
+    [
+      'an allowlist with no domains',
+      { ...fields, network: { level: 'allowlist', domains: [] } },
+      { status: 'invalid', field: 'network' },
     ],
     ['an unknown field', { ...fields, apiKey: 'x' }, { status: 'invalid', field: 'apiKey' }],
     ['no object', 'web', { status: 'invalid' }],

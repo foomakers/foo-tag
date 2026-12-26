@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 6ab6a2317e64
+sourceRevision: 50bfd812bd01
 ---
 
 ## D’abord la mention, puis le fil
@@ -23,7 +23,7 @@ Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag 
 
 ### Essayer un fil de discussion
 
-[Configurez un canal sans `repo`](/docs/operations/onboarding). Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
+[Configurez un canal sans `repo`](/docs/operations/onboarding). Un canal [lié depuis la console](/docs/operations/onboarding#lier-un-canal-depuis-la-console) démarre sans dépôt. Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
 
 Dans un canal de discussion sans dépôt, le bot traite les réponses ordinaires des personnes autorisées qui se sont déjà adressées à lui dans ce fil.
 
@@ -52,9 +52,9 @@ FooTag  `example-org/secret` is not an allowed repository of this channel, so no
 
 Après **No**, ou si la question expire, rien n’est défini. Un dépôt sans la GitHub App est refusé avec le lien d’installation. [Tune](#régler-un-fil-avec-tune) change aussi le dépôt : **nessuno** laisse le fil sans dépôt, même par défaut, jusqu’à ce que quelqu’un en nomme un.
 
-Une fois le sandbox créé, le fil garde son dépôt. Pour un autre, ouvrez un nouveau fil.
+Une fois le sandbox créé, le fil garde son dépôt et son environnement. Pour en utiliser d’autres, ouvrez un nouveau fil.
 
-![Page Tune d’un fil avec un sandbox : le menu Repo est désactivé sur example-org/api, avec l’étiquette « Bloccato » (verrouillé) et une note invitant à ouvrir un nouveau fil pour un autre dépôt](/images/console/tune-locked.png)
+![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés, avec une note invitant à ouvrir un nouveau fil pour en utiliser d’autres](/images/console/tune-pi.png)
 
 ## Commandes
 
@@ -62,10 +62,10 @@ Tapez-les dans le fil (ou après une mention) :
 
 | Commande                 | Effet                                    |
 | ------------------------ | ---------------------------------------- |
-| `run <skill>: <demande>` | Exécute explicitement une skill du dépôt |
-| `skills`                 | Liste les skills du dépôt                |
-| `status`                 | Affiche l’état et l’avancement du job    |
-| `stop`                   | Arrête le job en cours                   |
+| `run <skill>: <demande>` | Exécute explicitement une skill du dépôt ou d’un plugin |
+| `skills`                 | Liste les skills disponibles dans le canal |
+| `status`                 | Affiche l’état du job, le sandbox et l’avancement |
+| `stop`                   | Arrête le job en cours, ou le sandbox inactif |
 | `resume`                 | Reprend un job arrêté                    |
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
@@ -74,6 +74,32 @@ Tapez-les dans le fil (ou après une mention) :
 | `link` / `unlink`        | Lie votre compte Google, ou le délie     |
 
 `run`, `stop`, `resume`, `redo`, `close` et `reopen` exigent une autorisation donnée par un opérateur. Dans un canal de discussion sans dépôt, ces commandes et `skills` expliquent comment configurer un dépôt.
+
+### Skills des plugins
+
+`skills` et `run` couvrent aussi les [plugins](/docs/concepts/how-it-works#skills-des-plugins) qu’un admin de l’organisation a activés pour le canal : la même commande peut donc répondre différemment dans deux canaux. Une skill du dépôt l’emporte sur celle d’un plugin du même nom, et un nom partagé par deux plugins n’est fourni par aucun.
+
+![Fenêtre du plugin release-notes : Attivazione est sur les canaux choisis, #product est coché et #eng ne l’est pas](/images/console/plugin-scope.png)
+
+Avec `planning` actif dans tous les canaux et `release-notes` seulement dans `#product` :
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Si un sandbox démarre sans certaines skills de plugins, le bot les nomme dans le fil. Un `run` qui en demande une ne démarre pas.
 
 ### Modèle et effort
 
@@ -92,7 +118,31 @@ Toute personne de l’allowlist du canal peut choisir le modèle et l’effort d
 - Si le modèle du fil est retiré de la configuration, le bot refuse la question suivante et liste les modèles autorisés. Aucun autre modèle ne répond à sa place. Choisissez-en un ou envoyez `model default`.
 - Si le modèle par défaut du canal n’est plus autorisé, les fils sans choix propre sont refusés de la même façon. Dans ce cas, `model default` ne sert à rien : choisissez un modèle pour le fil ou demandez à un admin du canal de changer la valeur par défaut.
 
-Ces commandes ne changent que les réponses du chat. Les [jobs en sandbox](https://github.com/foomakers/foo-tag/issues/163) gardent le modèle défini par l’opérateur et les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+Ces commandes définissent aussi le modèle et l’effort du sandbox du fil. Sans elles, le sandbox utilise ceux de son [environnement](/docs/operations/configuration#environnements). Avec [Managed Agents](/docs/operations/sandbox-managed-agents), ils sont fixes une fois le sandbox créé ; avec pi, un changement s’applique dès le run suivant. Les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+
+### Le sandbox entre deux demandes
+
+Le sandbox d’un fil attend la prochaine demande qui a besoin de code. `status` l’affiche comme `none`, `active`, `idle` ou `stopped`. La durée d’attente dépend de l’agent : [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La première ligne du message de progression dit où travaille une exécution :
+
+| Première ligne | Signification |
+| --- | --- |
+| `Session resumed, with its files and history.` | La même session Managed Agents continue |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | L’ancien sandbox n’existe plus. Le nouveau connaît les demandes et les résultats du fil, pas les fichiers modifiés |
+| Rien | Le premier sandbox du fil, ou un sandbox pi toujours là avec ses fichiers |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (le lendemain, avec Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+`stop` entre deux exécutions met fin au sandbox inactif et à ses modifications non enregistrées. Il ne bloque rien : la prochaine demande qui a besoin de code en démarre un nouveau.
 
 ## Lier votre compte Google
 
@@ -126,7 +176,7 @@ FooTag  Unlinked. Send `link` to link a Google account again.
 
 ## Régler un fil avec Tune
 
-`tune` ouvre une page de la [console](/docs/operations/configuration#web-console) avec le modèle, l’effort, les Connectors, le [dépôt](#choisir-le-dépôt) et l’[environnement](/docs/operations/configuration#environnements) d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
+`tune` ouvre une page de la [console](/docs/operations/configuration#console-web) avec le modèle, l’effort, les Connectors, le [dépôt](#choisir-le-dépôt) et l’[environnement](/docs/operations/configuration#environnements) d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
 
 1. Écrivez `tune` dans le fil (mentionnez le bot si besoin). La réponse contient un lien personnel pour ce fil. Il est valable 10 minutes par défaut, autant de fois que nécessaire.
 2. Ouvrez-le et connectez-vous avec Google. Si votre utilisateur de chat n’est pas encore lié, la page vous conduit d’abord à la [liaison du compte](#lier-votre-compte-google) ; rouvrez ensuite le lien Tune.
@@ -178,4 +228,4 @@ Sur la pile serverless, la question peut durer plus longtemps que la demande. Le
 
 ## Accès
 
-Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job.
+Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job. Sur la pile serverless, gérez les deux sur la page [**Canali**](/docs/operations/onboarding#lier-un-canal-depuis-la-console) de la console.

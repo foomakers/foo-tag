@@ -361,6 +361,26 @@ const tuneStates: { name: string; view: object; save?: object; shows: RegExp }[]
     view: { json: { ...tuneView, repository: { ...repository, locked: true } } },
     shows: /apri un nuovo thread/,
   },
+  {
+    name: 'with a Managed Agents sandbox',
+    view: {
+      json: {
+        ...{ ...tuneView, repository: { ...repository, locked: true } },
+        locked: { agent: 'managed-agents', environment: 'Web', model: 'claude-opus', effort: null },
+      },
+    },
+    shows: /Sandbox creata.*restano fissi/s,
+  },
+  {
+    name: 'with a pi sandbox',
+    view: {
+      json: {
+        ...{ ...tuneView, repository: { ...repository, locked: true } },
+        locked: { agent: 'pi', environment: 'Web' },
+      },
+    },
+    shows: /Sandbox creata.*prossima esecuzione/s,
+  },
   { name: 'refused', view: { status: 403, json: { error: 'refused' } }, shows: /non valido/ },
   {
     name: 'before the account link',
@@ -459,6 +479,7 @@ const environment = {
   variables: [{ name: 'NODE_ENV', value: 'test' }],
   orgDefault: true,
   invalid: { field: 'model', allowed: ['claude-a'] },
+  network: { level: 'allowlist', domains: ['github.com'] },
 }
 const choices = [{ provider: 'anthropic', models: ['claude-a'] }]
 
@@ -484,6 +505,7 @@ for (const theme of ['light', 'dark'] as const) {
       )
       const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
       await app.getByRole('button', { name: editable ? 'Modifica Web' : 'Vedi Web' }).press('Enter')
+      await expect(app.getByRole('textbox', { name: 'Domini consentiti' })).toBeVisible()
       if (editable) {
         await app.getByRole('textbox', { name: /Variabili/ }).fill('API_TOKEN=x')
         await app.getByRole('button', { name: 'Salva' }).press('Enter')
@@ -495,6 +517,39 @@ for (const theme of ['light', 'dark'] as const) {
       expect(passes.map(p => p.id)).toContain('color-contrast')
     })
   }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`auto-stop refused on pi, automatic on Managed Agents, pass axe in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const passesAxe = async () =>
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    const managed = { ...environment, id: 'e-2', name: 'Managed', agent: 'managed-agents' }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/environments', route =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 422, json: { error: 'invalid_field', field: 'autoStopMinutes' } })
+        : route.fulfill({
+            json: {
+              environments: [environment, managed],
+              agents: { pi: choices, 'managed-agents': choices },
+              efforts: ['low', 'high'],
+              editable: true,
+            },
+          }),
+    )
+    const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
+    await app.getByRole('button', { name: 'Modifica Web' }).press('Enter')
+    await app.getByRole('textbox', { name: 'Auto-stop (minuti)' }).fill('241')
+    await app.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(app.getByRole('alert').filter({ hasText: 'da 0 a 240' })).toBeVisible()
+    await passesAxe()
+    await app.getByRole('button', { name: 'Modifica Managed' }).press('Enter')
+    await expect(app.getByRole('textbox', { name: 'Auto-stop' })).toHaveValue('automatico')
+    await passesAxe()
+  })
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -568,6 +623,76 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+const setupState = {
+  slack: null,
+  telegram: false,
+  provider: null,
+  next: 'slack',
+  manifestUrl: 'https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D',
+}
+const bot = { source: 'console', botName: 'FooTag' }
+const newProvider = { id: 'anthropic', key: null, on: false, models: [], capUsd: null }
+const savedProvider = { ...newProvider, key: { source: 'console', hint: '7f2a' }, on: true }
+const setupScreens: { name: string; setup: object; provider: object; shows: string }[] = [
+  {
+    name: 'provider step',
+    setup: { json: { ...setupState, slack: bot, next: 'provider' } },
+    provider: newProvider,
+    shows: 'Primo provider AI',
+  },
+  {
+    name: 'summary',
+    setup: { json: { ...setupState, slack: bot, provider: 'anthropic', next: null } },
+    provider: savedProvider,
+    shows: 'chiave ••••7f2a',
+  },
+  {
+    name: 'refused role',
+    setup: { status: 403, json: { error: 'org_admin_required' } },
+    provider: newProvider,
+    shows: 'Serve un admin org',
+  },
+]
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`setup Slack step passes axe, missing permissions included, in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const scopes = ['files:write', 'reactions:write']
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/setup', route => route.fulfill({ json: setupState }))
+    await page.route('**/api/setup/slack', route =>
+      route.fulfill({ status: 422, json: { error: 'missing_scope', scopes } }),
+    )
+    const app = await mount(<ConsoleApp path='/setup' theme={theme} />)
+    await app.getByLabel('Bot User OAuth Token').fill('example-token')
+    await expect(page.locator('html')).toHaveClass(theme)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    await app.getByLabel('Signing Secret').fill('example-secret')
+    await page.keyboard.press('Enter')
+    await expect(app.getByRole('alert')).toContainText('files:write e reactions:write')
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
+
+  for (const { name, setup, provider, shows } of setupScreens) {
+    test(`setup ${name} passes axe in ${theme}`, async ({ mount, page }) => {
+      const list = { defaultModel: '', providers: [provider], subscriptions: [] }
+      await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+      await page.route('**/api/setup', route => route.fulfill(setup))
+      await page.route('**/api/providers', route => route.fulfill({ json: list }))
+      const app = await mount(<ConsoleApp path='/setup' theme={theme} />)
+      await expect(app.getByRole('main')).toContainText(shows)
+      await expect(page.locator('html')).toHaveClass(theme)
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    })
+  }
+}
+
 test('is set in the brand font', async ({ mount, page }) => {
   const app = await mount(<ConsoleApp path='/sign-in' theme='light' />)
   await expect(app.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Manrope/)
@@ -584,3 +709,105 @@ test('an expired session leads to sign-in', async ({ mount, page }) => {
   await mount(<ConsoleApp path='/canali' theme='light' />)
   await expect(page).toHaveTitle('/sign-in?return=%2Fcanali')
 })
+
+const pin = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const nextPin = 'b2c3d4e5f60718293a4b5c6d7e8f901234567890'
+const skillsOf = (...names: string[]) => names.map(name => ({ name }))
+const agents = [
+  { id: 'pi', version: '1.4.0', default: true, state: 'active' },
+  { id: 'claude-code', version: '2.1.358', default: false, state: 'installing' },
+]
+const marketplaces = {
+  marketplaces: [
+    {
+      repo: 'officina-demo/skills',
+      commit: pin,
+      plugins: [
+        { name: 'planning', scope: 'all', skills: skillsOf('plan', 'refine', 'next'), errors: [] },
+        { name: 'release-notes', scope: ['C1'], skills: skillsOf('notes'), errors: [] },
+        {
+          name: 'data-analyst',
+          scope: 'off',
+          skills: [{ name: 'Query', refused: 'HTTP 400: name must be lowercase' }],
+          errors: [{ skill: 'report', reason: 'missing SKILL.md manifest' }],
+        },
+        {
+          ...{ name: 'external', scope: 'off', skills: [], errors: [] },
+          unsupported: 'external-source',
+        },
+      ],
+    },
+  ],
+  channels: [
+    { id: 'C1', name: 'product', platform: 'Slack' },
+    { id: 'C2', name: 'eng', platform: 'Slack' },
+  ],
+}
+const update = {
+  ...{ from: pin, commit: nextPin, added: ['onboarding'] },
+  dropped: [{ plugin: 'release-notes', on: true }],
+  changed: [{ plugin: 'planning', added: ['retro'], changed: ['plan'], dropped: [] }],
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Plugins passes axe through its dialogs in ${theme}`, async ({ mount, page }) => {
+    const accessible = async () => {
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/agents', route => route.fulfill({ json: { agents } }))
+    await page.route('**/api/marketplaces', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 422,
+            json: { error: 'app_missing', cause: 'not-installed', installUrl },
+          })
+        : route.fulfill({ json: marketplaces }),
+    )
+    await page.route('**/api/marketplaces/preview', route => route.fulfill({ json: update }))
+    await page.route('**/api/marketplaces/plugins', route =>
+      route.fulfill({ status: 422, json: { error: 'unknown_channel' } }),
+    )
+    const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
+    const marketplace = app.getByRole('table', { name: 'Marketplace' })
+    await expect(marketplace).toContainText('a1b2c3d')
+    await expect(app.getByRole('table', { name: 'Agents installati' })).toContainText('Claude Code')
+    await expect(page.locator('html')).toHaveClass(theme)
+    await accessible()
+
+    await app.getByRole('button', { name: '+ Marketplace git' }).press('Enter')
+    const add = page.getByRole('dialog', { name: 'Aggiungi marketplace' })
+    await add.getByLabel('Repository GitHub').fill('officina-demo/altro')
+    await add.getByRole('button', { name: 'Aggiungi' }).press('Enter')
+    await expect(add.getByRole('link')).toHaveAttribute('href', installUrl)
+    await accessible()
+    await page.keyboard.press('Escape')
+
+    const edit = app.getByRole('button', { name: 'Modifica release-notes' })
+    await edit.press('Enter')
+    const scope = page.getByRole('dialog', { name: 'release-notes' })
+    await expect(scope.getByRole('checkbox', { name: '#product' })).toBeChecked()
+    await scope.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(scope.getByRole('alert')).toContainText('non è più collegato')
+    await accessible()
+    await page.keyboard.press('Escape')
+    await expect(edit).toBeFocused()
+
+    await marketplace.getByRole('button', { name: /^Aggiorna/ }).press('Enter')
+    const compare = page.getByRole('dialog', { name: /^Aggiorna/ })
+    await expect(compare.getByRole('button', { name: 'Fissa b2c3d4e' })).toBeVisible()
+    await accessible()
+  })
+
+  test(`Plugins refused to another role passes axe in ${theme}`, async ({ mount, page }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/agents', route => route.fulfill({ status: 403, json: {} }))
+    await page.route('**/api/marketplaces', route => route.fulfill({ status: 403, json: {} }))
+    const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
+    await expect(app.getByRole('alert')).toContainText('Solo un admin org')
+    await expect(page.locator('html')).toHaveClass(theme)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  })
+}

@@ -24,7 +24,7 @@ Define `LINEAR_API_TOKEN` y `LINEAR_TEAM_KEY` cuando alguna vinculación use Lin
 
 ### Elige los repositorios
 
-`repo` es el primer repositorio del canal: permitido y predeterminado. En el stack serverless, un administrador del canal o de la organización mantiene después la lista en la página **Canali** de la [consola](/docs/operations/configuration#web-console). Cualquier otra persona con sesión iniciada la lee.
+`repo` es el primer repositorio del canal: permitido y predeterminado. En el stack serverless, un administrador del canal o de la organización mantiene después la lista en la página **Canali** de la [consola](/docs/operations/configuration#consola-web). Cualquier otra persona con sesión iniciada la lee.
 
 1. Abre el canal con **Modifica** y escribe los **Repo ammessi**, un `owner/name` por línea.
 2. Elige un **Repo di default** o deja **Nessuno**: el predeterminado es opcional.
@@ -105,8 +105,8 @@ Genera una clave privada y guarda `GITHUB_APP_ID` y `GITHUB_APP_PRIVATE_KEY` en 
 ## 4. Verifica
 
 ```bash
-agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, binding, slack, connectors, storage
+agent init     # config, slack, binding, conectores, storage, sandbox
+agent doctor   # config, base de datos, migraciones, binding, slack, conectores, storage
 ```
 
 Ambos terminan con código 0 cuando todas las filas están OK, y si no, nombran la superficie que falla. Ambos son idempotentes.

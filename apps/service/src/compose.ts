@@ -8,6 +8,7 @@ import {
   type QuestionPublisher,
   replyThreadTs,
   seedBindings,
+  seedPi,
   type AllowlistStore,
   type InputStore,
   type TrackerId,
@@ -16,7 +17,7 @@ import {
   loadSandboxConfig,
   type ProviderId,
   type ProviderSettings,
-  type SecretStore,
+  type ThreadReply,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
@@ -38,6 +39,7 @@ import {
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
+  presentSessionOpenFailed,
   presentTrackerSaved,
   type ApplyTuneDeps,
   type Question,
@@ -55,22 +57,27 @@ import {
 } from '@learnn/connectors'
 import {
   checkoutSkills,
-  type Continuation,
-  ManagedAgentsSandboxProvider,
+  NodeDockerRuntime,
   nodeGitRunner,
   type SandboxProvider,
 } from '@learnn/execution'
 import {
   createBudget,
+  endCrashedSandboxes,
   handleMention,
   handleMessageChange,
+  jobKey,
+  stopIdleSandbox,
+  type ThreadSandboxes,
   handlePassiveReply,
   mayHaveSandbox,
+  runConversation,
+  threadContext,
+  type ConversationRun,
   resolveModel,
   routeFollowingMessage,
   type BacklogTracker,
   type MentionPipelineDeps,
-  managedBudgetBlock,
   type SkillCommandContext,
   type SkillRunInvocation,
   parseRepo,
@@ -78,7 +85,6 @@ import {
   QuestionBroker,
   readBacklogAnswer,
   SandboxQueue,
-  SandboxSkillExecutor,
   SessionTimings,
   ThreadRuns,
   threadBudgetStatus,
@@ -92,8 +98,17 @@ import {
   type ModelSettingsDeps,
 } from '@learnn/session'
 import { modelClientFor } from './model-client.js'
-import { connectorKeys, currentProviders, providerKey } from './provider-access.js'
-import { configuredProvider } from './sandbox.js'
+import { connectorKeys, providerKey } from './provider-access.js'
+import {
+  budgetJob,
+  managedBlock,
+  modelSettingsFor,
+  plannedExecutor,
+  sandboxControls,
+  sandboxStarts,
+  type SandboxOptions,
+  type SandboxStarts,
+} from './sandbox-wiring.js'
 import { objectStoreFromEnv, publishCompletedRun } from './sandbox-result.js'
 import { skillPublication } from './skill-result.js'
 import { linkClick } from './account-links.js'
@@ -317,7 +332,10 @@ type ThreadRepositories = Pick<RepositoryDeps, 'ofChannel' | 'threads'>
 
 /** The mention pipeline's dependencies that outlive one message. */
 type MentionBase = Awaited<ReturnType<typeof mentionBase>> &
-  Pick<MentionPipelineDeps, 'repositoryAccess'> & { repositories: ThreadRepositories }
+  Pick<MentionPipelineDeps, 'repositoryAccess'> & {
+    repositories: ThreadRepositories
+    sandboxes: ThreadSandboxes
+  }
 
 type Stores = { ports: StoragePorts; trackers: ReturnType<typeof trackerRouting> }
 
@@ -374,13 +392,15 @@ type ClickControl = Pick<
 > & {
   /** Starts a held request without waiting for its run: the click is not acknowledged yet. */
   rerun: (request: ChannelMessage) => void | Promise<void>
+  /** Serverless: the process freezes once the click returns, so its close must be over by then. */
+  awaitClose: boolean
 }
 
 /** Raised questions answer through buttons; the chosen option re-enters the run as a pending input. */
 function questionBroker(
   { ports, trackers }: Stores,
   mentionDeps: MentionBase,
-  { pending, jobs, commandAllowlist, provider, rerun }: ClickControl,
+  { pending, jobs, commandAllowlist, provider, rerun, awaitClose }: ClickControl,
   publisher: () => QuestionPublisher & ConversationPublisher,
 ) {
   const { allowlist, logger } = mentionDeps
@@ -391,6 +411,10 @@ function questionBroker(
     jobs,
     commandAllowlist,
     publish,
+    endSandbox: async q => {
+      const stop = (sandboxId: string) => provider.stop(sandboxId, q.channelId)
+      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
+    },
     onError: err => logger.error({ err }, 'close click failed'),
   })
   const link = linkClick({
@@ -411,8 +435,10 @@ function questionBroker(
     permit: close.permit,
     handBack: async q => {
       if (q.action === LINK_ACTION || q.action === UNLINK_ACTION) await link(q)
-      else if (q.action === CLOSE_ACTION) void close.handBack(q)
-      else if (isRepositoryQuestion(q)) await confirmRepository(q)
+      else if (q.action === CLOSE_ACTION) {
+        const closed = close.handBack(q)
+        if (awaitClose) await closed
+      } else if (isRepositoryQuestion(q)) await confirmRepository(q)
       else if (!(await trackers.answered(q)))
         await pending.append(q.jobId, `Answer to "${q.prompt}": ${q.chosenOption}`)
     },
@@ -433,15 +459,6 @@ function jobWiring(
     o,
   )
   return { sandbox: sandboxFor(stores.ports, logger, shared), jobControl }
-}
-
-/** The allowed models, which providers are on, and the thread store: one view for answers and commands. */
-function modelSettingsFor(ports: StoragePorts, config: AppConfig): ModelSettingsDeps {
-  return {
-    access: currentProviders(ports.config, config),
-    threads: ports.collaboration.threadSettings,
-    channels: ports.config,
-  }
 }
 
 /** Applies a Tune save queued by the console and notes it in the thread. */
@@ -470,7 +487,7 @@ function coordinatorFor(
   const store = ports.session
   const budget = createBudget({ store, logger })
   return (event: ChannelMessage, threadTs: string) => {
-    const jobId = `${event.teamId}/${event.channelId}/${threadTs}`
+    const jobId = budgetJob({ ...event, threadTs })
     const runId = `${jobId}/${event.eventId}`
     const run = { runId, jobId }
     const resolve = async () => {
@@ -505,10 +522,7 @@ function coordinatorFor(
         const byDefault = { id, provider: models.find(m => m.id === id)?.provider }
         return threadBudgetStatus(store, jobId, chosen.ok ? chosen.model : byDefault)
       },
-      checkBudget: (provider: SandboxProvider) =>
-        provider instanceof ManagedAgentsSandboxProvider
-          ? managedBudgetBlock(store, runId, 'anthropic')
-          : undefined,
+      checkBudget: (provider: SandboxProvider) => managedBlock(ports, provider, runId),
     }
   }
 }
@@ -597,39 +611,6 @@ function backlogFor(
 const memoryProposals = (ports: StoragePorts, publisher: ConversationPublisher) =>
   new MemoryProposals(publisher, renderMemoryProposal, ports.collaboration.publishLedger)
 
-function checkedProvider(
-  config: AppConfig,
-  logger: Logger,
-  /** The checkout of a repository; `null` for one no channel may use. */
-  load: (repo: string) => Promise<Snapshot | null>,
-  { continuation, githubTokens }: Pick<CheckoutOptions, 'continuation' | 'githubTokens'>,
-) {
-  const provider = configuredProvider(
-    config,
-    async repo => {
-      const checkout = await load(repo)
-      return (
-        checkout && {
-          commit: checkout.commit,
-          skills: checkout.skills.runnable.map(s => s.name),
-        }
-      )
-    },
-    continuation,
-    githubTokens,
-  )
-  for (const { channelId, repo } of config.channels) {
-    if (repo === undefined) continue
-    try {
-      provider(channelId)
-    } catch {
-      // Later routes retry; read-only replies never depend on the sandbox.
-      logger.error({ event: 'sandbox.unavailable', channelId }, 'Configured sandbox unavailable')
-    }
-  }
-  return provider
-}
-
 const withTeam = (route: RefinementRoute, team?: string): RefinementRoute =>
   route.kind === 'write' && team ? { ...route, team } : route
 
@@ -710,13 +691,13 @@ function checkoutsFor(
 function bindingRuntime(
   { channelId, repo }: { channelId: string; repo: string },
   checkout: Checkout,
-  o: { provider: ReturnType<typeof checkedProvider>; logger: Logger } & Stores & {
+  o: SandboxStarts & { logger: Logger } & Stores & {
       publisher: () => ConversationPublisher
       githubWrite: () => Promise<GitHubTokenSource | undefined>
       config: AppConfig
     },
 ): SkillRuntime {
-  const { config, provider, logger, ports, trackers, publisher } = o
+  const { config, logger, ports, trackers, publisher } = o
   return {
     skills: async () => {
       try {
@@ -726,21 +707,7 @@ function bindingRuntime(
         return { runnable: [], errors: [], unavailable: true }
       }
     },
-    executor: {
-      run: async (...[invocation, ctx, started]: Parameters<SandboxSkillExecutor['run']>) => {
-        const opened = async () => {
-          const thread = { teamId: ctx?.teamId ?? '', channelId, threadTs: ctx?.threadTs ?? '' }
-          // The sandbox exists: its thread keeps the repository.
-          await ports.collaboration.threadSettings.lockRepository(thread, repo)
-          await started?.()
-        }
-        try {
-          return await new SandboxSkillExecutor(provider(channelId)).run(invocation, ctx, opened)
-        } catch {
-          return { status: 'failed' as const, output: '', reason: 'open_failed' as const }
-        }
-      },
-    },
+    executor: plannedExecutor({ channelId, repo }, o),
     publishSkill: publishSkillVia(
       { checkout, configured: configuredTracker(config, repo) },
       async () => skillPublication(ports, repo, await o.githubWrite()),
@@ -765,12 +732,6 @@ function runtimesFor(
   }
 }
 
-function managedOnly(p: unknown): ManagedAgentsSandboxProvider {
-  if (!(p instanceof ManagedAgentsSandboxProvider))
-    throw new Error('Continuation needs the managed-agents sandbox')
-  return p
-}
-
 /**
  * Thread `stop`/`resume` and skills share the channel's provider, so a stop reaches the session a
  * later mention started. Each repository has its own checkout, catalogue and publication.
@@ -792,32 +753,31 @@ function wireJobControl(
           : checkoutSkills(repo, nodeGitRunner)),
     remoteHeadFor(config, tokens),
   )
-  const load = async (repo: string) =>
-    (await isAllowedAnywhere(config, ports.config, repo)) ? checkoutOf(repo)() : null
-  const provider = checkedProvider(config, logger, load, o)
+  const source = {
+    isAllowed: (repo: string) => isAllowedAnywhere(config, ports.config, repo),
+    checkout: (repo: string) => checkoutOf(repo)(),
+    cloneUrl,
+  }
+  const tell = (reply: ThreadReply) => publisher().publishInThread(reply)
+  const starts = sandboxStarts({ config, logger }, ports, source, { ...o, tell })
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
   const githubWrite = () => issueWriteTokenFor(config, tokens)
   const runtimeFor = runtimesFor(
-    { config, provider, logger, ports, trackers, publisher, githubWrite },
+    { ...starts, config, logger, ports, trackers, publisher, githubWrite },
     checkoutOf,
   )
   return {
     /** What the sandbox conversation shares with the thread controls. */
-    sandbox: { provider, execution, jobs, pending },
+    sandbox: { provider: starts.provider, execution, jobs, pending },
     execution,
     jobs,
     pending,
     commandAllowlist: config.commandAllowlist,
-    // The stop goes to the provider of the channel that owns the job; one instance keeps all sessions.
-    provider: {
-      stop: (jobId: string, channelId: string) => provider(channelId).stop(jobId),
-      result: (jobId: string, channelId: string) => provider(channelId).result(jobId),
-    },
+    ...sandboxControls(starts),
     runtimeFor,
     declaration: (repo: string) => checkoutOf(repo)(),
-    managed: (channelId: string) => managedOnly(provider(channelId)),
   }
 }
 
@@ -870,13 +830,19 @@ async function openConnectors({ state, queue }: StoragePorts['connectors']): Pro
   return { state, queue }
 }
 
+const removeContainer = (id: string) => new NodeDockerRuntime().remove(id)
+
 /** The channel gate reads the stored bindings; recovery of external writes runs before the skill commands start. */
 async function bootCommands(
   commands: Parameters<typeof startCommands>[0] & { githubTokens: GitHubSource },
   runtime: Parameters<typeof startCommands>[1],
+  { handoff, continuation }: Pick<ComposeOptions, 'handoff' | 'continuation'>,
 ) {
-  const { config, githubTokens } = commands
-  await seedBindings(commands.ports.config, config.channels)
+  const { config, githubTokens, ports } = commands
+  await seedBindings(ports.config, config.channels)
+  // Serverless runs no container here, and with a runner only the runner owns them.
+  if (!handoff && !continuation)
+    await endCrashedSandboxes(ports.execution.threadSandboxes, removeContainer)
   const connectors = async () =>
     writeConnectorsFromEnv(process.env, fetch, await appTokensFor(config, githubTokens))
   let connectorFor = await connectors()
@@ -913,9 +879,9 @@ const threadTrackers = (ports: StoragePorts, chat: Chat) =>
     },
   )
 /** A sandbox configuration the runs would refuse seeds nothing. */
-function sandboxConfig() {
+function sandboxConfig(env?: NodeJS.ProcessEnv) {
   try {
-    return loadSandboxConfig()
+    return loadSandboxConfig(env)
   } catch {
     return undefined
   }
@@ -923,15 +889,22 @@ function sandboxConfig() {
 
 /** What a start writes from the environment, one at a time; what the console saved stays (ADR-018). */
 function* seeds(
-  { providers, connectors, anthropic }: AppConfig,
+  { providers, connectors, anthropic, piImage }: AppConfig,
   store: StoragePorts['config'],
-  environments = true,
+  { seedEnvironments = true, env }: Pick<ComposeOptions, 'seedEnvironments' | 'env'>,
 ) {
   if (providers) yield store.seedProviderSettings(providers)
   for (const definition of connectors ?? []) yield store.seedConnector(definition)
-  const sandbox = environments && sandboxConfig()
+  if (piImage) yield seedPi(store, piImage)
+  // Without the environment's provider there is no model to name.
+  const sandbox = seedEnvironments && anthropic && sandboxConfig(env)
   if (sandbox) yield store.applyEnvironmentSeed(environmentSeed(sandbox, anthropic.model))
 }
+
+const threadSandboxes = (
+  { execution }: StoragePorts,
+  { sandboxBusy: busy }: Pick<ComposeOptions, 'sandboxBusy'>,
+): ThreadSandboxes => ({ store: execution.threadSandboxes, ...(busy && { busy }) })
 
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
@@ -939,11 +912,11 @@ async function pipelineParts(
   logger: Logger,
   chat: Chat,
   o: CheckoutOptions &
-    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'secrets' | 'seedEnvironments'>,
+    Pick<ComposeOptions, 'storage' | 'connectorKey' | 'seedEnvironments' | 'sandboxBusy'>,
 ) {
   const picked = o.storage()
   const { ports, dataDir } = picked instanceof Promise ? await picked : picked
-  for (const write of seeds(config, ports.config, o.seedEnvironments)) await write
+  for (const write of seeds(config, ports.config, o)) await write
   const modelSettings = modelSettingsFor(ports, config)
   const key = providerKey.bind(undefined, config, o.secrets)
   const coordinator = coordinatorFor(ports, { logger, key }, modelSettings)
@@ -951,21 +924,23 @@ async function pipelineParts(
   const refs: Refs = {}
   const trackers = threadTrackers(ports, chat)
   const stores = { ports, trackers, dataDir }
-  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
-  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config, o.githubTokens)
-  const apiFor = trackerApis(config, o.githubTokens)
-  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = await pilotState(ports, config, logger)
-  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const connectorTools = connectorToolsFor(
     config,
     ports,
     connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
+  const options = { ...o, connectors: connectorTools.sandbox }
+  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, options)
+  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
+  const strictApi = strictBacklog(config, o.githubTokens)
+  const apiFor = trackerApis(config, o.githubTokens)
+  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
+  const pilot = await pilotState(ports, config, logger)
+  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const repositories = repositoryDeps(config, ports, o.githubTokens)
-  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools }
+  const sandboxes = threadSandboxes(ports, o)
+  const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools, sandboxes }
   return {
     coordinator,
     connectors,
@@ -1011,14 +986,15 @@ async function checkedDeps(deps: Parts['mentionDeps'], source: GitHubSource) {
   return (await appTokensFor(deps.config, source)) ? { ...unchecked, repositoryAccess } : unchecked
 }
 
-type CheckoutOptions = Pick<ComposeOptions, 'checkout' | 'continuation'> & {
-  githubTokens: GitHubSource
-}
+type CheckoutOptions = SandboxOptions &
+  Pick<ComposeOptions, 'checkout'> & {
+    githubTokens: GitHubSource
+  }
 
 export type Dispatch = SlackTransportDeps['process']
 export type ClientHooks = ReturnType<typeof slackHooks>
 
-export interface ComposeOptions {
+export interface ComposeOptions extends SandboxOptions {
   /** A runtime override, as for {@link startCommands}; a function also gets the default runtime. */
   runtime?: SkillRuntime | ((channelId: string, base: SkillRuntime) => SkillRuntime)
   /**
@@ -1026,6 +1002,8 @@ export interface ComposeOptions {
    * the serverless bundle never imports the SQLite adapter.
    */
   storage: () => Selected | Promise<Selected>
+  /** Whether a run of the thread goes on in another invocation (serverless). */
+  sandboxBusy?: ThreadSandboxes['busy']
   /** Connector recovery timer: a long-lived host only. Default true. */
   recovery?: boolean
   /** Default true. The runner passes false: its `SANDBOX_PROVIDER` is not the stack's (ADR-019). */
@@ -1034,26 +1012,22 @@ export interface ComposeOptions {
   checkout?: (repo: string) => ReturnType<typeof checkoutSkills>
   /** Shared with the platform-specific checkout when it needs repository grants. */
   githubTokens?: GitHubSource
-  /** Serverless: runs are read from history and may continue in a later invocation. */
-  continuation?: Continuation
   /** Reads a Connector key by its env name; default `process.env`. */
   connectorKey?: (ref: string) => string | undefined
-  /** Reads the keys saved in the console; absent on the host, which has no console. */
-  secrets?: Pick<SecretStore, 'get'>
   /** Queues a held request for its own invocation (serverless); default: it runs in this process. */
   rerun?: (request: ChannelMessage) => Promise<void>
   /** Called once the pipeline exists and before boot: the host builds its chat clients here. */
   attach?: (core: { ports: StoragePorts; dispatch: Dispatch; hooks: ClientHooks }) => void
 }
 
-/** Thread `resume` and continuation go to the managed provider of the job's channel. */
+/** Thread `resume` and continuation: only Managed Agents runs outlive an invocation. */
 function resumeCore(
   { managed }: Pick<Parts['jobControl'], 'managed'>,
   memory: ReturnType<typeof memoryProposals>,
 ): ResumeCore {
   return {
-    resume: (channelId, request) => managed(channelId).resumeJob(request),
-    interrupt: (channelId, sessionId) => managed(channelId).interruptSession(sessionId),
+    resume: (_channelId, request) => managed().resumeJob(request),
+    interrupt: (_channelId, sessionId) => managed().interruptSession(sessionId),
     proposeMemory: m => {
       const source = { channelId: m.channelId, threadTs: replyThreadTs(m), authorId: m.userId }
       return m.userId ? memory.propose.bind(memory, source) : undefined
@@ -1095,6 +1069,33 @@ const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelM
     logger.error({ err, eventId: request.eventId }, 'held request failed'),
   )
 
+/** Runs a conversation another process planned (the runner), to its end. */
+const converseWith =
+  ({ wiring, stores: { ports }, mentionDeps }: Parts, chat: Chat) =>
+  async (run: ConversationRun) => {
+    const { logger, sandboxes } = mentionDeps
+    const threads = ports.collaboration.threadSettings
+    // Earlier queued turns may have finished since the worker handed this request over.
+    let context: string | undefined
+    try {
+      context = await threadContext(mentionDeps, run)
+    } catch {
+      const { channelId, threadTs } = run.thread
+      const text = presentSessionOpenFailed('the sandbox is unavailable')
+      return chat.publisher.publishInThread({ channelId, threadTs, text })
+    }
+    const sandbox = wiring.sandbox({ progress: chat.progress })
+    return runConversation({ sandbox, threads, sandboxes, logger }, { ...run, context })
+  }
+
+const threadControls = (parts: Parts, chat: Chat) => ({
+  stop: stopThread(parts),
+  canStop: canStopThread(parts),
+  converse: converseWith(parts, chat),
+  providerOf: parts.jobControl.providerOf,
+  sandboxes: parts.mentionDeps.sandboxes,
+})
+
 /**
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
  * booted (recovery of external writes, skill commands) before it returns.
@@ -1128,7 +1129,8 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
       acknowledge,
     )
   }
-  const clicks = { ...jobControl, rerun: o.rerun ?? runHere(() => dispatch, logger) }
+  const rerun = o.rerun ?? runHere(() => dispatch, logger)
+  const clicks = { ...jobControl, rerun, awaitClose: o.continuation !== undefined }
   const hooks = slackHooks(stores, mentionDeps, clicks, () => chat.publisher)
   const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
   const { ports } = stores
@@ -1137,12 +1139,12 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   o.attach?.({ ports, dispatch, hooks })
   const memory = memoryProposals(ports, chat.publisher)
   const commands = { config, ...stores, publisher: chat.publisher, logger, githubTokens, ...pilot }
-  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor)))
+  resolveReady(await bootCommands(commands, overridden(o.runtime, runtimeFor), o))
   refs.publisher = chat.publisher
   await connectorTools.enableAll()
   if (o.recovery !== false) recover(parts)
-  const controls = { stop: stopThread(parts), canStop: canStopThread(parts) }
   const resume = resumeCore(jobControl, memory)
   const tune = tuneApplier(config, ports, chat.publisher)
-  return { ports, dispatch, hooks, ...controls, runtimeFor, jobControl, resume, tune }
+  const core = { ports, dispatch, hooks, runtimeFor, jobControl, resume, tune }
+  return { ...core, ...threadControls(parts, chat) }
 }

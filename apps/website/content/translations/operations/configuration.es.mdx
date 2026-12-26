@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: 0080db446e8d
+sourceRevision: db6a6cc733a6
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -83,6 +83,16 @@ Slack es un adaptador de canal y arranca cuando sus claves están definidas. `SL
 | `SLACK_THREAD_FOLLOW_HOURS` | no | Período de seguimiento pasivo en canales vinculados a un repositorio, desde la última mención autorizada. Predeterminado: 24 horas. Usa `off` para recuperar el enrutamiento por autor. |
 | `SLACK_USER_TOKEN` | solo operador | Token de usuario de un admin del canal, usado por `agent allowlist` y `agent admin` para verificar quién eres. Mantenlo fuera del entorno del servicio. |
 
+### Slack en la consola
+
+En el stack serverless, un [admin de la organización](/docs/getting-started/setup#administradores-de-la-organización) conecta Slack en la [configuración guiada](/docs/getting-started/setup#configuración-guiada) y más adelante sustituye allí sus tokens. Las cinco claves obligatorias de arriba se pueden omitir entonces.
+
+- El token del bot se comprueba con Slack, permisos incluidos; el ID y el nombre del bot vienen de Slack. El signing secret se comprueba por formato y después con la primera petición firmada.
+- Si Slack rechaza el token, no responde o falta un permiso, no se guarda nada y la conexión anterior sigue en uso.
+- Ambos se guardan como secretos y no vuelven a mostrarse. El servicio usa un cambio en menos de 60 segundos. Después, revoca el token antiguo en Slack.
+- Lo que la consola ha guardado prevalece sobre las variables de arriba. Si un token guardado no se puede leer, Slack queda apagado: las variables no vuelven por sí solas.
+- Hasta que Slack esté conectado, el servicio rechaza todas las peticiones de Slack. Un host no tiene consola: sigue necesitando un cliente de chat y `ANTHROPIC_API_KEY` en su entorno.
+
 ## GitHub
 
 | Clave | Obligatoria | Significado |
@@ -97,7 +107,7 @@ Configura las dos variables de la App juntas. En el modo App, el servicio ignora
 
 ### GitHub App en la consola
 
-En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) configura, rota y elimina la App en la página **Connectors → GitHub App** de la consola, sin despliegue ni reinicio.
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#administradores-de-la-organización) configura, rota y elimina la App en la página **Connectors → GitHub App** de la consola, sin despliegue ni reinicio.
 
 ![Página GitHub App de la consola con datos ficticios: un repositorio verificado, uno bloqueado y uno desconocido, junto a la guía de instalación](/images/console/github-app.png)
 
@@ -124,7 +134,7 @@ El gestor realmente usado procede de la declaración del repositorio; consulta [
 | `FOO_TAG_CONNECTORS` | no | Array JSON de definiciones `{id, preset, keyRef, allowTools?, enabledWrites?}`, o `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` para otro servidor MCP. Los campos desconocidos se rechazan. |
 | la variable indicada por `keyRef` | por Connector | Clave de servicio de la herramienta. Se queda en el servicio. |
 
-Un Connector permite al coordinator leer una herramienta de empresa. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal habilita los Connectors por id; un id desconocido impide el arranque.
+Un Connector permite al chat y a los [sandboxes](/docs/concepts/security#credential-proxy) usar una herramienta de empresa. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Un canal habilita los Connectors por id; un id desconocido impide el arranque.
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -132,7 +142,19 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` restringe la lista de lectura; nunca activa una escritura. Las herramientas de los Connectors solo funcionan cuando un modelo de Anthropic responde en el hilo; los demás modelos responden sin ellas. Al arrancar, cada Connector habilitado se comprueba con su clave y, si la comprobación falla, el log indica el motivo. Ningún preset se ha comprobado todavía con su servidor real.
+`allowTools` restringe la lista de lectura; nunca activa una escritura. En el chat, las herramientas de los Connectors solo funcionan cuando un modelo de Anthropic responde en el hilo; los demás modelos responden sin ellas. En un sandbox funcionan con cualquier modelo. Al arrancar, cada Connector habilitado se comprueba con su clave y, si la comprobación falla, el log indica el motivo.
+
+Resultado por preset de la comprobación con su servidor real, a 2026-12-24 (seguimiento en [#180](https://github.com/foomakers/foo-tag/issues/180)):
+
+| Preset | Resultado |
+| --- | --- |
+| `linear` | no comprobado |
+| `github` | no comprobado |
+| `notion` | no comprobado |
+| `posthog` | no comprobado |
+| `stripe` | no comprobado |
+
+Un preset cuyo servidor solo acepta OAuth no se puede habilitar con una clave estática: el log de arranque indica ese motivo. Ningún preset está marcado todavía como solo OAuth.
 
 ![Reproducción sintética de un hilo: un miembro pide las incidencias abiertas y recibe el resultado concedido de Linear; después pide una eliminación y se le indica que la herramienta no está disponible](/images/connectors/thread-replay.png)
 
@@ -148,11 +170,11 @@ Una denegación (`rejected-grant`) significa que esa herramienta nunca se conced
 
 ### Connectors desde la consola
 
-En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) gestiona los Connectors en la página **Connectors** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#administradores-de-la-organización) gestiona los Connectors en la página **Connectors** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
 
 1. Elige **Attiva** en un Connector del catálogo, o **+ Server MCP** para otro servidor HTTPS, y pega la clave de servicio. Si el servidor rechaza la clave o no responde, no se guarda nada.
 2. Marca las herramientas y los canales, y elige **Salva**.
-3. Desde el turno siguiente, los canales elegidos reciben exactamente esas herramientas y los demás canales, ninguna.
+3. Desde el turno siguiente, los canales elegidos reciben exactamente esas herramientas y los demás canales, ninguna. A un sandbox en ejecución se le rechaza una herramienta retirada en su siguiente llamada.
 
 ![Panel de la consola del Connector sintético crm: clave mostrada por sus 4 últimos caracteres, get_account marcada como lectura y activada, dos herramientas de escritura desactivadas, canal C1 elegido](/images/console/connector.png)
 
@@ -168,7 +190,7 @@ En la pila serverless, un [administrador de la organización](/docs/getting-star
 
 | Clave | Obligatoria | Significado |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | sí | Clave del modelo. Se queda en el servicio; nunca entra en un sandbox. |
+| `ANTHROPIC_API_KEY` | en un host; en el stack serverless, para los sandboxes | Clave del modelo. Se queda en el servicio; nunca entra en un sandbox. |
 | `ANTHROPIC_MODEL` | sí | ID del modelo para Docker pi, y único modelo del chat si `FOO_TAG_PROVIDERS` no está definida. Usa un ID fijo cuando haya presupuestos definidos. |
 | `OPENAI_API_KEY` | no | Activa OpenAI para las respuestas del chat. Misma custodia que la clave de Anthropic. |
 | `OPENROUTER_API_KEY` | no | Activa OpenRouter para las respuestas del chat. Misma custodia. |
@@ -201,7 +223,7 @@ Las tarifas y los límites no son claves de entorno: se definen con `agent budge
 
 ### Proveedores desde la consola
 
-En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#organization-administrators) cambia los proveedores en la página **Provider AI** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
+En la pila serverless, un [administrador de la organización](/docs/getting-started/setup#administradores-de-la-organización) cambia los proveedores en la página **Provider AI** de la consola, sin despliegue ni reinicio. A los demás se les deniega el acceso.
 
 1. Elige **Modifica**, o **+ Aggiungi provider** para un proveedor sin clave.
 2. Pega la clave, enumera los modelos permitidos y fija el tope mensual en dólares estadounidenses. Un tope vacío significa sin tope.
@@ -278,9 +300,9 @@ Cada job se admite según los recursos: como máximo 4 ejecuciones de skill simu
 
 ### Entornos
 
-Un entorno es aquello con lo que arranca una sandbox: agent, proveedor de IA, modelo, effort, script de preparación y variables que no son secretas. Se gestionan en la página **Ambienti** de la consola, en el stack serverless.
+Un entorno es aquello con lo que arranca una sandbox: agent, proveedor de IA, modelo, effort, script de preparación, variables que no son secretas y reglas de red. Se gestionan en la página **Ambienti** de la consola, en el stack serverless.
 
-**Las ejecuciones aún no usan los entornos.** Siguen leyendo `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` y `ANTHROPIC_MODEL`, hasta [#163](https://github.com/foomakers/foo-tag/issues/163). Ya puedes preparar entornos y valores predeterminados.
+**Cada sandbox arranca desde el entorno de su hilo**, con el modelo y el effort del hilo si los tiene. Cuando el sandbox existe, el hilo conserva el entorno: consulta [Docker](/docs/operations/sandbox-docker) y [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` y `SANDBOX_CHANNEL_PROVIDERS` solo deciden mientras no haya ningún entorno.
 
 El primer arranque con un `SANDBOX_PROVIDER` válido y ningún entorno guardado crea uno por cada agent en uso:
 
@@ -301,13 +323,34 @@ Ocurre una sola vez. Un segundo arranque, u otros valores en estas variables, no
 
 Un administrador de la organización abre **Ambienti**, elige **Nuovo ambiente**, rellena el formulario y pulsa **Salva**. Escribe una variable por línea, por ejemplo `NODE_ENV=test`. Cualquier otra persona con sesión iniciada puede leer los entornos, no cambiarlos. No se pueden eliminar. Un cambio se aplica a las sandboxes que arranquen después.
 
-![Página “Ambienti” de la consola: tres entornos, pi es el de la organización, y el formulario de “Web app” con agent, proveedor, modelo, effort, script de preparación y dos variables](/images/console/environments.png)
+![Página “Ambienti” de la consola: tres entornos, pi es el de la organización, y el formulario de “Web app” con agent, proveedor, modelo, effort, red Limitata con dos dominios, script de preparación y dos variables, apagado tras 60 minutos](/images/console/environments.png)
 
-- **Managed Agents solo usa modelos de Anthropic.** pi acepta cualquier proveedor activo. El formulario ofrece solo lo compatible y el servidor rechaza el resto indicando los valores permitidos.
+- **Managed Agents solo usa modelos de Anthropic.** pi acepta cualquier proveedor activo. El formulario ofrece solo lo compatible y el servidor rechaza el resto indicando los valores permitidos. [Claude Code](/docs/operations/sandbox-docker) aparece tras su activación y requiere la clave de la API de Anthropic de la organización.
 - **Sin secretos.** Una variable se rechaza por su nombre cuando una parte es `SECRET`, `TOKEN`, `PASSWORD`, `KEY` o `CREDENTIAL`: así, `API_TOKEN=x` y también `PUBLIC_KEY=x`. Se rechaza por su valor cuando parece una clave. El script de preparación también se comprueba. El mensaje nombra la variable y no se guarda nada.
+- **Auto-stop**, solo pi: cuántos minutos espera un sandbox inactivo la siguiente petición de su hilo, de 0 a 240, 30 por defecto. [Detalles](/docs/operations/sandbox-docker)
 - Límites: nombre único, script de hasta 10.000 caracteres, 50 variables.
 
 ![El mismo formulario tras guardar API_TOKEN=x: el campo de variables está marcado y el mensaje dice que el nombre API_TOKEN parece el de un secreto](/images/console/environment-refused.png)
+
+#### Reglas de red
+
+**Rete** decide qué puede alcanzar el sandbox. Un entorno nuevo empieza en `Nessuna`. La configuración de red se aplica a pi y Managed Agents. Claude Code no tiene acceso a la red externa. Una sandbox reutilizada conserva sus reglas iniciales. Para aplicar un cambio de inmediato, detenla antes de iniciar otra.
+
+| Rete | Alcanza |
+| --- | --- |
+| `Nessuna` | Ninguna red externa |
+| `Limitata` | Solo los **Domini consentiti** (dominios permitidos): de 1 a 50, separados por comas, espacios o líneas |
+| `Completa` | Cualquier destino público |
+| `Senza regole (come prima)` | Lo mismo que antes de las reglas: nada en pi, el entorno de `ANTHROPIC_ENVIRONMENT_ID` en Managed Agents |
+
+`github.com` permite solo ese host. `*.github.com` permite sus subdominios, no `github.com`. GitHub y los registros de paquetes no están incluidos: añade los que necesite el script de preparación, por ejemplo `registry.npmjs.org`.
+
+Pruébalo: elige `Limitata`, escribe `github.com, https://npmjs.org` y pulsa **Salva**. El mensaje nombra la segunda entrada y no se guarda nada. Escribe `github.com, *.npmjs.org` y guarda otra vez.
+
+![El mismo formulario tras guardar github.com, https://npmjs.org: el campo de dominios está marcado y el mensaje dice que https://npmjs.org no es un dominio válido](/images/console/environment-network.png)
+
+- Antes de volver a una versión sin reglas de red, elige `Senza regole (come prima)` en cada entorno de pi y Managed Agents. Para Claude Code, abre cada entorno y pulsa **Salva** para eliminar las reglas ocultas.
+- Qué aplica cada agent: [Docker](/docs/operations/sandbox-docker#red), [Managed Agents](/docs/operations/sandbox-managed-agents#red), [Seguridad](/docs/concepts/security#reglas-de-red).
 
 #### Elige el predeterminado
 
@@ -341,7 +384,8 @@ Gana el primer nivel con una elección: hilo, luego canal, luego organización.
 | Clave | Obligatoria | Significado |
 | --- | --- | --- |
 | `PI_IMAGE` | sí | Referencia de imagen Docker con `pi@1.4.0` en su PATH. Se comprueba al arrancar. |
-| `PI_CREDENTIAL_PROXY_SOCKET` | sí | Ruta absoluta de un socket Unix existente en el host (no `docker.sock`, sin `:`). Se monta en solo lectura en `/run/credential-proxy.sock`. Se comprueba al arrancar. El socket del modelo es por job y lo crea el servicio. |
+
+Las versiones anteriores también exigían `PI_CREDENTIAL_PROXY_SOCKET`. Ahora se ignora: elimínala. El servicio abre por sí mismo los sockets de cada job.
 
 Solo se valida para los canales cuyo proveedor efectivo es `docker-pi`. Guía: [Sandbox Docker](/docs/operations/sandbox-docker).
 

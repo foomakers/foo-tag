@@ -1,4 +1,4 @@
-import { link, mention, untrusted } from '@learnn/shared'
+import { link, mention, untrusted, type AgentId } from '@learnn/shared'
 import type { Resolved } from './thread-settings.js'
 
 /** In-thread presentation of a generated answer. */
@@ -12,6 +12,7 @@ export function presentModelRefused(
   allowed: readonly string[],
   origin: SettingView['origin'],
 ): string {
+  if (!requested) return 'No AI provider is configured. Ask an org admin to add one in the console.'
   const list = `Allowed: ${allowed.join(', ')}. Use \`model <id>\` to pick one`
   return origin === 'channel'
     ? `The channel default model \`${requested}\` is not available. ${list} for this thread, or ask a channel admin to change it.`
@@ -92,6 +93,46 @@ export function presentRepositoryLocked(repo: string): string {
   return `This thread already has a sandbox on \`${repo}\`. Start a new thread to use another repository.`
 }
 
+/** A change of what the thread's sandbox fixed: nothing is saved. */
+export function presentSandboxLocked({
+  environment,
+  model,
+  effort,
+}: {
+  environment?: string
+  model?: string | undefined
+  effort?: string | null | undefined
+}): string {
+  const shown = (value: string) => `\`${untrusted(value)}\``
+  const fixed = [
+    ...(environment === undefined ? [] : [`environment ${shown(environment)}`]),
+    ...(model === undefined
+      ? []
+      : [`model ${shown(model)}`, `effort ${effort ? shown(effort) : 'provider default'}`]),
+  ]
+  return `Nothing was changed. This thread already has a sandbox with ${fixed.join(', ')}. Start a new thread to use others.`
+}
+
+/** The environment, or a value of it, cannot start a sandbox now. */
+export function presentStartRefused({
+  environment,
+  field,
+  value,
+  allowed,
+}: {
+  environment: string
+  field: 'environment' | 'agent' | 'provider' | 'model'
+  value: string
+  allowed: readonly string[]
+}): string {
+  const what =
+    field === 'environment'
+      ? `Environment \`${untrusted(value)}\` no longer exists.`
+      : `The ${field} \`${untrusted(value)}\` is not available in environment \`${untrusted(environment)}\`.`
+  const valid = allowed.length ? codeList(allowed.map(untrusted)) : 'none'
+  return `${what} Valid: ${valid}. Nothing was started. Change it with \`tune\`, or ask an org admin.`
+}
+
 /** The tracker answer is saved, but the operation that asked for it is gone. */
 export function presentTrackerSaved(repo: string, tracker: string): string {
   return `\`${repo}\` uses ${tracker}. Send your request again.`
@@ -108,6 +149,20 @@ export function presentClarification(botName: string): string {
  */
 export function presentSessionOpenFailed(detail: string): string {
   return `I couldn't start a sandbox session for this: ${detail}. Nothing is running — please try again.`
+}
+
+/** Where a run works when the thread had a sandbox before; nothing when it is still the same one. */
+export function presentRestore(
+  restored:
+    | { readonly state: 'same-sandbox' | 'same-session' }
+    | { readonly state: 'new-sandbox'; readonly commit: string },
+): string | undefined {
+  if (restored.state !== 'new-sandbox')
+    return restored.state === 'same-session'
+      ? 'Session resumed, with its files and history.'
+      : undefined
+  const commit = restored.commit.slice(0, 7)
+  return `New sandbox at commit \`${commit}\`. Earlier changes that were not saved are not in it.`
 }
 
 /** In-thread notice that a message arrived before the session was ready (queueing is #31). */
@@ -130,14 +185,48 @@ export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${untrusted(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
 
+/** A plugin skill whose name is taken, by the repository or by another plugin. */
+export interface ExcludedSkillView {
+  readonly skill: string
+  readonly reason: 'repository' | 'plugins'
+  readonly from: readonly { readonly repo: string; readonly plugin: string }[]
+}
+
+function presentExcluded({ skill, reason, from }: ExcludedSkillView): string {
+  const plugins = from.map(f => `\`${untrusted(f.plugin)}\` (${untrusted(f.repo)})`).join(', ')
+  const why =
+    reason === 'repository'
+      ? 'this repository has a skill with the same name'
+      : 'these plugins have the same skill name'
+  return `• \`${untrusted(skill)}\` of ${plugins}: ${why}.`
+}
+
+/** The plugin skills a sandbox starts without, and why: each agent gets them its own way. */
+export function presentPluginSkillsLeftOut(
+  skills: readonly { readonly name: string; readonly repo: string; readonly plugin: string }[],
+  agent: AgentId,
+): string {
+  const why =
+    agent === 'pi'
+      ? 'their pinned version could not be read'
+      : 'Managed Agents refused them or has not received them yet'
+  const line = (s: (typeof skills)[number]) =>
+    `• \`${untrusted(s.name)}\` of \`${untrusted(s.plugin)}\` (${untrusted(s.repo)})`
+  return `Plugin skills this sandbox does not have, because ${why}:\n${skills.map(line).join('\n')}`
+}
+
 /** In-thread presentation of the runnable skill list, or a none-available notice. */
 export function presentSkillList(
   skills: readonly { readonly name: string; readonly connectors: readonly string[] }[],
+  excluded: readonly ExcludedSkillView[] = [],
 ): string {
-  if (skills.length === 0) return 'No runnable skills are available in this repository.'
+  const leftOut = excluded.length
+    ? `\nPlugin skills left out:\n${excluded.map(presentExcluded).join('\n')}`
+    : ''
+  if (skills.length === 0) return `No runnable skills are available in this repository.${leftOut}`
   const line = (s: (typeof skills)[number]): string =>
     `• \`${untrusted(s.name)}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(untrusted).join(', ')}` : ''}`
-  return `Runnable skills:\n${skills.map(line).join('\n')}`
+  return `Runnable skills:\n${skills.map(line).join('\n')}${leftOut}`
 }
 
 /** An external write whose outcome is unknown, awaiting reconcile or operator action. */
@@ -145,11 +234,18 @@ export interface UncertainOperationView {
   readonly id: number
   readonly type: string
   readonly keyed: boolean
+  readonly connectorUnavailable?: boolean
   /** The tool has no lookup: `agent op link` is always refused. */
   readonly unverifiable?: boolean
 }
 
-function resolutionOf({ id, keyed, unverifiable }: UncertainOperationView): string {
+function resolutionOf({
+  id,
+  keyed,
+  unverifiable,
+  connectorUnavailable,
+}: UncertainOperationView): string {
+  if (connectorUnavailable) return 'Connector unavailable'
   const retry = `\`agent op ${id} retry\``
   if (unverifiable) return keyed ? `${retry} (no lookup)` : 'no lookup: check by hand'
   const link = `\`agent op ${id} link <external-ref>\``
@@ -170,6 +266,8 @@ export interface StatusView {
   readonly repo: string
   readonly channelId: string
   readonly pending: number
+  /** The thread's sandbox; omitted where none is kept between runs. */
+  readonly sandbox?: 'none' | 'active' | 'idle' | 'stopped'
   /** Connector availability, queue depth and blocks (omitted when none are tracked). */
   readonly connectors?: readonly ConnectorStatusView[]
   /** Budget used/limits and active budget blocks, in micro-dollars; absent ⇒ not tracked. */
@@ -252,6 +350,7 @@ export function presentStatus(view: StatusView): string {
     'Conversation status:',
     `• Repository: \`${view.repo}\``,
     `• Channel: ${view.channelId}`,
+    ...(view.sandbox ? [`• Sandbox: ${view.sandbox}`] : []),
     `• Pending inputs: ${view.pending}`,
     ...cost,
     ...(view.connectors ?? []).map(c => {
@@ -288,6 +387,11 @@ export function presentAlreadyActedOn(): string {
 /** `stop` confirmed: the run was revoked and stopped (AC1). */
 export function presentStopConfirmed(): string {
   return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`
+}
+
+/** `stop` between runs: only the idle sandbox ended, and nothing is blocked. */
+export function presentIdleSandboxStopped(): string {
+  return `Stopped the idle sandbox. Its unsaved changes are gone. The next request that needs code starts a new one.`
 }
 
 /** `stop` on an already-stopped job: idempotent confirmation (AC3). */

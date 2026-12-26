@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { ExecutionStore, ProxyCallMetadata, RunCheckpoint, StorageFactory } from './index.js'
+import type {
+  EgressDenial,
+  ExecutionStore,
+  ProxyCallMetadata,
+  RunCheckpoint,
+  StorageFactory,
+  ThreadSandbox,
+} from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<ExecutionStore> =>
   (await factory()).ports.execution
@@ -13,6 +20,14 @@ const call = (n: number): ProxyCallMetadata => ({
   outcome: 'forward',
   bytes: n,
   timestamp: n,
+})
+
+const denial = (reason: EgressDenial['reason'], port: number): EgressDenial => ({
+  run: 'run-j',
+  host: 'example.com',
+  port,
+  reason,
+  timestamp: port,
 })
 
 const checkpoint = (over: Partial<RunCheckpoint> = {}): RunCheckpoint => ({
@@ -48,7 +63,63 @@ export function describeExecutionContract(factory: StorageFactory): void {
         ]),
       ).resolves.toEqual([undefined, undefined])
     })
+
+    it('egress denials keep every concurrent append, in append order, typed fields only', async () => {
+      const { egressDenials } = await fresh(factory)
+      expect(await egressDenials.rows()).toEqual([])
+      const denials: EgressDenial[] = [
+        denial('network-none', 443),
+        denial('domain-not-allowed', 80),
+        denial('port-not-allowed', 22),
+        denial('address-not-public', 443),
+      ]
+      const extra = { path: '/private', body: 'private' }
+      await Promise.all(denials.map(d => egressDenials.append({ ...d, ...extra })))
+      expect(await egressDenials.rows()).toStrictEqual(denials)
+    })
     describeCheckpoints(factory)
+    describeThreadSandboxes(factory)
+  })
+}
+
+const sandbox = (over: Partial<ThreadSandbox> = {}): ThreadSandbox => ({
+  ...{ conversation: '["T","C1","1.1"]', agent: 'managed-agents', sandboxId: 'sess-1' },
+  ...{ cursor: 'e7', state: 'idle', startedAt: 1000, lastRunEndedAt: 2000, commit: 'c0ffee' },
+  snapshot: {
+    ...{ environmentId: 'env-1', agent: 'managed-agents', provider: 'anthropic', model: 'm' },
+    ...{ effort: 'high', setupScript: 'true', variables: [{ name: 'A', value: '1' }] },
+  },
+  results: [{ at: 2000, text: 'done' }],
+  ...over,
+})
+
+function describeThreadSandboxes(factory: StorageFactory): void {
+  describe('thread sandboxes', () => {
+    it('round-trips one per conversation; a put replaces it', async () => {
+      const { threadSandboxes } = await fresh(factory)
+      const { conversation } = sandbox()
+      expect(await threadSandboxes.get(conversation)).toBeUndefined()
+      await threadSandboxes.put(sandbox())
+      expect(await threadSandboxes.get(conversation)).toEqual(sandbox())
+      // Optional fields the next one lacks do not survive.
+      const next: ThreadSandbox = {
+        ...{ conversation, agent: 'pi', sandboxId: 'box-2', state: 'active' },
+        ...{ startedAt: 3000, results: [] },
+      }
+      await threadSandboxes.put(next)
+      expect(await threadSandboxes.get(conversation)).toEqual(next)
+    })
+
+    it('lists the ones of every conversation', async () => {
+      const { threadSandboxes } = await fresh(factory)
+      expect(await threadSandboxes.list()).toEqual([])
+      const other = sandbox({ conversation: '["T","C1","1.10"]', state: 'stopped' })
+      await threadSandboxes.put(other)
+      await threadSandboxes.put(sandbox())
+      const listed = await threadSandboxes.list()
+      expect(listed).toHaveLength(2)
+      expect(listed).toEqual(expect.arrayContaining([sandbox(), other]))
+    })
   })
 }
 

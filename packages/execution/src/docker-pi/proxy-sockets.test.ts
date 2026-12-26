@@ -69,6 +69,15 @@ const mappings = [
 type Paths = Awaited<ReturnType<typeof hostPaths>>
 const denied = ['network', 'database', 'workspace']
 
+/** A listening third socket and its mount. */
+async function withEgress(paths: Paths) {
+  const hostPath = join(dirname(paths.model), 'egress.sock')
+  const server = createServer()
+  onTestFinished(() => void server.close())
+  await once(server.listen(hostPath), 'listening')
+  return { hostPath, containerPath: '/run/egress-proxy.sock' }
+}
+
 function checkedJob(
   paths: Omit<Paths, 'database'> & { database: string | undefined },
   [cred, model, reverse]: readonly [string, string, boolean] = mappings[0],
@@ -220,6 +229,34 @@ it.each(['mkdtemp', 'rmdir'])('reports workspace sibling %s failure', async oper
   else vi.mocked(rmdir).mockRejectedValueOnce(cause)
   const message = await blocked(job, job.start(), operation === 'mkdtemp' ? [] : denied)
   expectMissing(message, 'workspace')
+})
+
+describe('the egress socket', () => {
+  const start = (job: Job, egress: { hostPath: string; containerPath: string }) =>
+    job.lifecycle.start({ ...job.spec, sockets: [...job.spec.sockets, egress] })
+
+  it('is checked in the container after the other probes', async () => {
+    const paths = await hostPaths()
+    const job = checkedJob(paths)
+    await start(job, await withEgress(paths))
+    expect(job.probes).toEqual([...denied, 'egress'])
+  })
+
+  it('is named when it is missing', async () => {
+    const paths = await hostPaths()
+    const job = checkedJob(paths)
+    const egress = { hostPath: paths.alias, containerPath: '/run/egress-proxy.sock' }
+    const message = await blocked(job, start(job, egress))
+    expect(message).toContain('egress socket host check failed')
+  })
+
+  it('cannot be another proxy under a second name', async () => {
+    const paths = await hostPaths()
+    await symlink(paths.model, paths.alias)
+    const job = checkedJob(paths)
+    const egress = { hostPath: paths.alias, containerPath: '/run/egress-proxy.sock' }
+    expect(await blocked(job, start(job, egress))).toContain('distinct sockets')
+  })
 })
 
 describe('host boundaries', () => {

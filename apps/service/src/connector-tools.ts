@@ -4,15 +4,24 @@ import {
   type ConnectorGatewayOptions,
   type GatewayResult,
 } from '@learnn/connectors'
+import { sandboxConnectors, type ConnectorsFor } from '@learnn/execution'
 import type { UncertainOperationView } from '@learnn/collaboration'
 import type { ConnectorTools } from '@learnn/session'
-import type { AppConfig, ConnectorDefinition, Logger, StoragePorts } from '@learnn/shared'
+import type {
+  AppConfig,
+  ConnectorDefinition,
+  Logger,
+  StoragePorts,
+  ThreadKey,
+} from '@learnn/shared'
 
 export type ConnectorKey = (ref: string) => string | undefined | Promise<string | undefined>
 
 export interface ConnectorToolsWiring extends ConnectorTools {
   /** Verifies every enabled Connector in parallel; a failure is logged, never thrown. */
   enableAll(): Promise<void>
+  /** The same gateway, for the tools of a sandbox run. */
+  sandbox: ConnectorsFor
 }
 
 /** Marks the uncertain writes whose tool has no lookup, so `link` is not suggested for them. */
@@ -40,22 +49,32 @@ function collectUncertain(mark: ReturnType<typeof lookupMarker>) {
   }
 }
 
+/** The thread's own Connector selection, as the chat reads it. */
+const selectionOf =
+  ({ collaboration }: Pick<StoragePorts, 'collaboration'>) =>
+  async (thread: ThreadKey) =>
+    (await collaboration.threadSettings.getThreadSettings(thread)).connectors
+
+const storeOf = (
+  { config }: Pick<StoragePorts, 'config'>,
+  listConnectors: StoragePorts['config']['listConnectors'],
+): ConnectorGatewayOptions['config'] => ({
+  getBinding: id => config.getBinding(id),
+  getConnector: id => config.getConnector(id),
+  listConnectors,
+  getChannelDefaults: id => config.getChannelDefaults(id),
+})
+
 /** The Connector gateway over the stored definitions and channel bindings, read on every turn. */
 export function connectorToolsFor(
   { channels }: Pick<AppConfig, 'channels'>,
-  ports: Pick<StoragePorts, 'config' | 'connectors' | 'integrity'>,
+  ports: Pick<StoragePorts, 'collaboration' | 'config' | 'connectors' | 'integrity'>,
   key: ConnectorKey,
   logger: Logger,
 ): ConnectorToolsWiring {
   const definitions = () => ports.config.listConnectors()
-  const store: ConnectorGatewayOptions['config'] = {
-    getBinding: id => ports.config.getBinding(id),
-    getConnector: id => ports.config.getConnector(id),
-    listConnectors: definitions,
-    getChannelDefaults: id => ports.config.getChannelDefaults(id),
-  }
   const gateway = new ConnectorGateway({
-    config: store,
+    config: storeOf(ports, definitions),
     state: ports.connectors.state,
     audit: ports.connectors.audit,
     ledger: ports.integrity,
@@ -63,6 +82,12 @@ export function connectorToolsFor(
     logger,
   })
   return {
+    sandbox: sandboxConnectors({
+      gateway,
+      selected: selectionOf(ports),
+      logger,
+      mark: async write => lookupMarker(await definitions().catch(() => []))(write),
+    }),
     enabledFor: (id, selected) => gateway.enabledFor(id, selected),
     writesFor: (id, selected) => gateway.writesFor(id, selected),
     toolsFor: async caller => {

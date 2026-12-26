@@ -1,4 +1,6 @@
 import {
+  cloudEnvironmentSchema,
+  agentItemSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
@@ -6,12 +8,20 @@ import {
   githubAppSchema,
   environmentItemSchema,
   environmentNameKey,
+  marketplaceKey,
+  marketplaceSchema,
+  pluginEnablementSchema,
+  pluginKey,
   sortEnvironments,
   workspaceIdentitySchema,
+  type AgentStore,
   type ChannelDefaults,
   type ConfigStore,
   type EnvironmentSeed,
   type EnvironmentStore,
+  type CloudEnvironmentStore,
+  type MarketplaceStore,
+  type PluginEnablement,
 } from '@learnn/shared'
 import { writeAvailable } from './connectors.js'
 import type { Db } from './open.js'
@@ -35,7 +45,7 @@ const upsert = (db: Db, kind: string, id: string, doc: unknown): void => {
 }
 
 /** The field that marks an item as saved in the console. */
-const SAVED = { providers: '$.access', connector: '$.channels' } as const
+const SAVED = { workspace: '$.access', providers: '$.access', connector: '$.channels' } as const
 
 /** Upsert that leaves an item saved in the console. */
 const seed = (db: Db, kind: keyof typeof SAVED, id: string, doc: unknown): void => {
@@ -114,8 +124,47 @@ const environmentStore = (db: Db): EnvironmentStore => ({
   },
 })
 
+const cloudEnvironmentStore = (db: Db): CloudEnvironmentStore => ({
+  getCloudEnvironment: async environmentId => {
+    const doc = read(db, 'cloud-environment', environmentId)
+    return doc === undefined ? undefined : cloudEnvironmentSchema.parse(doc)
+  },
+  putCloudEnvironment: async (environmentId, cloud) =>
+    upsert(db, 'cloud-environment', environmentId, cloudEnvironmentSchema.parse(cloud)),
+})
+
+const putEnablement = (db: Db, enablement: PluginEnablement): void => {
+  const doc = pluginEnablementSchema.parse(enablement)
+  upsert(db, 'plugin', pluginKey(doc), doc)
+}
+
+const readMarketplace = (db: Db, repo: string) => {
+  const doc = read(db, 'marketplace', marketplaceKey(repo))
+  return doc === undefined ? undefined : marketplaceSchema.parse(doc)
+}
+
+const marketplaceStore = (db: Db): MarketplaceStore => ({
+  putMarketplace: async (marketplace, off = []) => {
+    const doc = marketplaceSchema.parse(marketplace)
+    const { repo, revision } = doc
+    return db
+      .transaction(() => {
+        if ((readMarketplace(db, repo)?.revision ?? 0) !== revision - 1) return false
+        upsert(db, 'marketplace', marketplaceKey(repo), doc)
+        for (const plugin of off) putEnablement(db, { repo, plugin, scope: 'off' })
+        return true
+      })
+      .immediate()
+  },
+  getMarketplace: async repo => readMarketplace(db, repo),
+  listMarketplaces: async () => list(db, 'marketplace').map(d => marketplaceSchema.parse(d)),
+  putPluginEnablement: async enablement => putEnablement(db, enablement),
+  listPluginEnablements: async () => list(db, 'plugin').map(d => pluginEnablementSchema.parse(d)),
+})
+
 type ChatConfig =
   | 'putWorkspace'
+  | 'seedWorkspace'
   | 'getWorkspace'
   | 'putBinding'
   | 'addBinding'
@@ -129,6 +178,10 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
   putWorkspace: async identity => {
     const doc = workspaceIdentitySchema.parse(identity)
     upsert(db, 'workspace', doc.client, doc)
+  },
+  seedWorkspace: async identity => {
+    const doc = workspaceIdentitySchema.parse(identity)
+    seed(db, 'workspace', doc.client, doc)
   },
   getWorkspace: async client => {
     const doc = read(db, 'workspace', client)
@@ -164,7 +217,40 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
     list(db, 'channel-defaults').map(d => channelDefaultsSchema.parse(d)),
 })
 
-const assistantConfig = (db: Db): Omit<ConfigStore, ChatConfig | keyof EnvironmentStore> => ({
+const agentStore = (db: Db): AgentStore => ({
+  getAgent: async id => {
+    const doc = read(db, 'agent', id)
+    return doc === undefined ? undefined : agentItemSchema.parse(doc)
+  },
+  putAgent: async (next, expected) => {
+    const doc = agentItemSchema.parse(next)
+    const json = JSON.stringify(doc)
+    const result =
+      expected === undefined
+        ? db
+            .prepare(
+              `INSERT INTO config_items (kind, id, json) VALUES ('agent', ?, ?) ON CONFLICT DO NOTHING`,
+            )
+            .run(doc.id, json)
+        : db
+            .prepare(
+              `UPDATE config_items SET json = ? WHERE kind = 'agent' AND id = ? AND json = ?`,
+            )
+            .run(json, doc.id, JSON.stringify(agentItemSchema.parse(expected)))
+    return result.changes === 1
+  },
+})
+
+type AssistantConfig = Omit<
+  ConfigStore,
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof CloudEnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
+>
+
+const assistantConfig = (db: Db): AssistantConfig => ({
   putProviderSettings: async settings => {
     upsert(db, 'providers', 'default', providerSettingsItemSchema.parse(settings))
   },
@@ -218,4 +304,7 @@ export const configStore = (db: Db): ConfigStore => ({
   ...chatConfig(db),
   ...assistantConfig(db),
   ...environmentStore(db),
+  ...cloudEnvironmentStore(db),
+  ...agentStore(db),
+  ...marketplaceStore(db),
 })

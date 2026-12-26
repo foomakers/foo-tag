@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import type { FakeMcpOptions } from '../../test-utils/index.js'
+import { CATALOG } from '../catalog.js'
 import { caller, KEY, setup } from './harness.js'
 
 const respond = (method: string, status: number): FakeMcpOptions => ({
@@ -53,5 +54,29 @@ describe('ConnectorGateway.enable', () => {
     expect((await gateway.enable('linear')).ok).toBe(true)
     expect(await state.isBlocked('mcp:linear')).toBe(false)
     expect((await gateway.call(caller, 'linear__get', {})).ok).toBe(true)
+  })
+})
+
+describe('an OAuth-only preset', () => {
+  const definition = { id: 'linear', preset: 'notion' as const, keyRef: 'CRM_KEY' }
+  const upstream = { tools: [{ name: 'notion-search' }] }
+
+  it('is refused with the reason and its key is never read', async () => {
+    CATALOG.notion.oauthOnly = true
+    onTestFinished(() => void delete CATALOG.notion.oauthOnly)
+    const { gateway, server, keyReads } = await setup(upstream, { definition })
+    expect(await gateway.enable('linear')).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/only accepts OAuth/),
+    })
+    await gateway.toolsFor('C1')
+    expect((await gateway.call(caller, 'linear__notion-search', {})).ok).toBe(false)
+    expect([keyReads, server.requests]).toEqual([[], []])
+  })
+
+  it('is enabled with its key when not flagged', async () => {
+    const { gateway, keyReads } = await setup(upstream, { definition })
+    expect(await gateway.enable('linear')).toEqual({ ok: true, tools: ['notion-search'] })
+    expect(keyReads).toEqual(['CRM_KEY'])
   })
 })

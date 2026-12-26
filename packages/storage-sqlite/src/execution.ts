@@ -1,5 +1,7 @@
 import type {
   ActiveRun,
+  EgressDenial,
+  EgressDenials,
   ExecutionStore,
   ModelProxyAudit,
   ProxyAuditRecord,
@@ -8,6 +10,8 @@ import type {
   Readable,
   RunCheckpoint,
   RunCheckpointRepository,
+  ThreadSandbox,
+  ThreadSandboxRepository,
 } from '@learnn/shared'
 import type { Db } from './open.js'
 import { readIfPresent } from './read.js'
@@ -54,6 +58,30 @@ export class ProxyAuditStore implements ModelProxyAudit {
       FROM model_proxy_audit ORDER BY id`,
       )
       .all() as ProxyCallMetadata[]
+  }
+}
+
+export class SqliteEgressDenials implements EgressDenials {
+  constructor(private readonly db: Db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS egress_denials (
+      id INTEGER PRIMARY KEY, run TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL,
+      reason TEXT NOT NULL, timestamp INTEGER NOT NULL
+    )`)
+  }
+
+  async append(row: EgressDenial): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO egress_denials (run,host,port,reason,timestamp)
+      VALUES (@run,@host,@port,@reason,@timestamp)`,
+      )
+      .run(row)
+  }
+
+  async rows(): Promise<EgressDenial[]> {
+    return this.db
+      .prepare('SELECT run,host,port,reason,timestamp FROM egress_denials ORDER BY id')
+      .all() as EgressDenial[]
   }
 }
 
@@ -110,11 +138,36 @@ export class SqliteRunCheckpoints implements RunCheckpointRepository {
   }
 }
 
+/** Thread sandboxes as one JSON document per conversation. */
+function threadSandboxes(db: Db): ThreadSandboxRepository {
+  db.exec(`CREATE TABLE IF NOT EXISTS thread_sandboxes (
+    conversation TEXT PRIMARY KEY, body TEXT NOT NULL
+  )`)
+  const parse = (row: unknown) => JSON.parse((row as { body: string }).body) as ThreadSandbox
+  return {
+    get: async conversation => {
+      const row = db
+        .prepare('SELECT body FROM thread_sandboxes WHERE conversation = ?')
+        .get(conversation)
+      return row === undefined ? undefined : parse(row)
+    },
+    put: async sandbox => {
+      db.prepare('INSERT OR REPLACE INTO thread_sandboxes (conversation, body) VALUES (?, ?)').run(
+        sandbox.conversation,
+        JSON.stringify(sandbox),
+      )
+    },
+    list: async () => db.prepare('SELECT body FROM thread_sandboxes').all().map(parse),
+  }
+}
+
 /** The execution ports over one database, with their tables applied. */
 export function executionStore(db: Db): ExecutionStore {
   return {
     proxyAudit: new SqliteAuditSink(db),
     modelAudit: new ProxyAuditStore(db),
+    egressDenials: new SqliteEgressDenials(db),
     runCheckpoints: new SqliteRunCheckpoints(db),
+    threadSandboxes: threadSandboxes(db),
   }
 }

@@ -1,12 +1,21 @@
 ---
 title: 'Presupuestos del modelo'
 description: 'Limita el gasto del modelo por ejecución, job, día y mes del proveedor.'
-sourceRevision: 64eba69076dd
+sourceRevision: 5d35754578ea
 ---
 
 El servicio mide las peticiones del coordinador y las de Docker pi que pasan por su proxy de modelos. Un evento de Slack es una ejecución del coordinador; su hilo es el job. Managed Agents ejecuta su propio bucle de modelo fuera del proxy, por lo que el servicio se niega a iniciarlo siempre que haya un límite configurado.
 
-Define una tarifa para cada modelo antes de usarlo: la falta de precios bloquea la generación. Los importes son microdólares enteros (un dólar son 1.000.000).
+Qué hace un límite con un sandbox:
+
+| Agente | Con un límite por ejecución, job o día, o un tope en su proveedor |
+| --- | --- |
+| Managed Agents | Nunca arranca, ni para peticiones ni para skills. El hilo recibe el bloqueo de presupuesto. |
+| pi | Arranca. Cada petición al modelo se comprueba antes; la que podría superar un límite se rechaza y la ejecución falla. |
+
+Para pi en OpenAI u OpenRouter, cada petición se comprueba con el `inputLimit` completo del modelo más la salida solicitada, así que una ejecución puede detenerse antes de alcanzar el límite. El coste registrado es el uso que declara el proveedor. Una respuesta cortada antes de declararlo se cobra por lo enviado y la salida solicitada. Ningún otro proveedor ni modelo lo sustituye.
+
+Define una tarifa para cada modelo antes de usarlo: la falta de precios bloquea la generación. Los importes son microdólares enteros (un dólar son 1.000.000). Cada límite o tope debe cubrir toda la ventana de entrada del modelo más la salida solicitada, incluso con un prompt corto.
 
 ```sh
 agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
@@ -30,7 +39,7 @@ STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tar
 
 ## Tope mensual por proveedor
 
-Un tope limita cuánto puede gastar un proveedor (`anthropic`, `openai` u `openrouter`) en un mes natural, en microdólares enteros. Sin tope, nada cambia para ese proveedor.
+Un tope limita cuánto puede gastar un proveedor (`anthropic`, `openai` u `openrouter`) en un mes natural, en microdólares enteros. Sin tope, nada cambia para ese proveedor. En el stack serverless, un admin de la organización también puede fijarlo en dólares estadounidenses en la página **Provider AI** de la consola.
 
 ```sh
 agent budget set-cap anthropic 50000000
@@ -51,7 +60,7 @@ agent budget unset-cap anthropic
 
 ## Dashboard
 
-El inicio de la [consola web](/docs/getting-started/setup) muestra qué está haciendo y gastando el asistente. Solo lee, una vez por carga: recarga la página para actualizarla.
+La página **Dashboard** de la [consola web](/docs/getting-started/setup), su inicio una vez completada la configuración, muestra qué está haciendo y gastando el asistente. Solo lee, una vez por carga: recarga la página para actualizarla.
 
 ![Dashboard de la consola de un admin org: servicio operativo, tres hilos en curso, en cola y bloqueado, gasto del mes por proveedor y avisos](/images/console/dashboard.png)
 

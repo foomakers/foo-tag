@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #141; human approval at PR review, risk:red)
+Accepted (decision taken in story #141; human approval at PR review, risk:red). Amended by [ADR-021](./adr-021-sandbox-start-from-environment.md): the thread's environment, not the channel, decides the handoff; conversations are handed over too; requests carry the environment snapshot. Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md): a container waits for its thread's next run, and the power-off waits for the last container.
 
 ## Date
 
@@ -25,7 +25,7 @@ Skills never run in Lambda: docker-pi needs a Docker host, per-generation Unix s
 - **Runner**: `apps/service/src/runner` (`compose()` on DynamoDB ports, Slack Web API, docker-pi provider, local model/credential proxies). Long-polls the queue, claims each request once (`runOnce`, conditional write; SQS may redeliver), one container per job, ≤ 4 concurrent, replies in the thread. Isolation self-test fails → no job starts, failed reply (fail-closed, [ADR-003](./adr-003-sandbox-isolation.md)).
 - **Stop**: worker records a workspace/channel/thread stop in DynamoDB; the runner polls (≤ 15 s) and calls provider `stop`. FOO149-05 moves scoped stops to `RUNNER_STOPS_V2` because older runners poll the entire legacy partition and acknowledge only two-part keys. Drain the outgoing pair before a coordinated upgrade or rollback ([runbook](../../../../docs/runbook-deploy.md#changing-the-runner-stop-protocol)).
 - **Idle**: no active run and empty queue for `idleStopMinutes` (default 5, CDK context) → OS power-off; `InstanceInitiatedShutdownBehavior=stop`. Crash → systemd `OnFailure` powers off; the request is redelivered at next start but its claim already exists, so it is deleted without re-running (at-most-once, ADR-004): a crashed run is not replayed. EC2 reports `running` until the guest halts, so the runner records a draining marker (DynamoDB `RUNNER_DRAIN`) before poweroff and clears it on boot; the worker repeats `StartInstances` while it is set and the previous state was `running` (no-op), until it really starts from `stopped`.
-- **CDK** (`apps/infra/src/runner.ts`): Graviton instance, IMDSv2 required, encrypted EBS, no ingress rules, public subnet without NAT. Runner role: table actions, queue consume, `ssm:GetParameter` on the env parameter and the clone token. Worker role: `ec2:StartInstances` on the runner ARN + `sqs:SendMessage` on the runner queue only. No wildcards, one exception: the AWS-managed `AmazonSSMManagedInstanceCore` on the runner role (Session Manager access, `Resource: *`).
+- **CDK** (`apps/infra/src/runner.ts`): Graviton instance, IMDSv2 required, encrypted EBS, no ingress rules, public subnet without NAT. Runner role: table actions, queue consume, `ssm:GetParameter` on the env parameter and the clone token, later also on the console-managed GitHub App, provider and Connector keys ([ADR-022](./adr-022-connectors-in-sandboxes.md)). Worker role: `ec2:StartInstances` on the runner ARN + `sqs:SendMessage` on the runner queue only. No wildcards, one exception: the AWS-managed `AmazonSSMManagedInstanceCore` on the runner role (Session Manager access, `Resource: *`).
 - **Secrets**: env parameter and clone token are SSM SecureStrings read at runtime; never in template or user data.
 
 ## Consequences

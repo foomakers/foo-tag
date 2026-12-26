@@ -1,19 +1,37 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
+import { newKeySchema } from './secrets.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
+import { networkSchema } from '../network.js'
+import { dockerImageSchema } from '../sandbox-config.js'
+import { repositoryNameSchema, type MarketplaceStore } from '../marketplace.js'
+
+/** References to the secrets the console saved, never the values (ADR-018). */
+const slackAccessSchema = z.strictObject({
+  botTokenRef: z.string().regex(/^slack\/bot-token:[1-9]\d*$/),
+  signingSecretRef: z.string().regex(/^slack\/signing-secret:[1-9]\d*$/),
+})
+
+/** What an admin pastes to connect Slack (#174). */
+export const slackTokensSchema = z.strictObject({
+  botToken: newKeySchema,
+  signingSecret: z.string().trim(),
+})
 
 /**
  * Non-secret configuration the store holds (ADR-010): chat-client identity and channel
  * bindings. `strict` schemas reject any extra field, so a `token`, `secret` or `key` can
- * never be stored. Secrets stay in the environment.
+ * never be stored. Secrets stay in the environment or in the `SecretStore`.
  */
 export const workspaceIdentitySchema = z.strictObject({
   client: z.enum(['slack', 'telegram']),
   botUserId: z.string().min(1),
   botName: z.string().min(1),
+  /** Set once the console saved the connection; the environment seed then leaves the item alone. */
+  access: slackAccessSchema.optional(),
 })
 export type WorkspaceIdentity = z.infer<typeof workspaceIdentitySchema>
 
@@ -34,9 +52,6 @@ export interface ProviderCapChange {
   provider: ProviderId
   capMicro: number | undefined
 }
-
-/** `owner/name` as GitHub spells it. */
-export const repositoryNameSchema = z.string().regex(/^[a-z\d][a-z\d-]*\/[\w.-]+$/i)
 
 /**
  * Absent field = org default (connectors: every enabled one); empty `connectors` = none.
@@ -96,10 +111,66 @@ export interface EnvironmentStore {
   applyEnvironmentSeed(seed: EnvironmentSeed): Promise<boolean>
 }
 
-/** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
-export interface ConfigStore extends EnvironmentStore {
+/** The Managed Agents environment that carries an environment's network rules. */
+export const cloudEnvironmentSchema = z.strictObject({
+  cloudId: z.string().min(1),
+  /** The rules it was last given. */
+  network: networkSchema,
+})
+export type CloudEnvironment = z.infer<typeof cloudEnvironmentSchema>
+
+/** By environment id. */
+export interface CloudEnvironmentStore {
+  getCloudEnvironment(environmentId: string): Promise<CloudEnvironment | undefined>
+  /** Single-row upsert; rejects (nothing written) an item that fails the schema. */
+  putCloudEnvironment(environmentId: string, cloud: CloudEnvironment): Promise<void>
+}
+
+const claudeCode = {
+  id: z.literal('claude-code'),
+  image: dockerImageSchema,
+  default: z.literal(false),
+}
+
+/** Only Docker agents have install records. Pi is always active and the default (ADR-024). */
+export const agentItemSchema = z.union([
+  z.strictObject({
+    id: z.literal('pi'),
+    image: dockerImageSchema,
+    default: z.literal(true),
+    state: z.literal('active'),
+  }),
+  z.strictObject({ ...claudeCode, state: z.literal('off') }),
+  z.strictObject({ ...claudeCode, state: z.literal('active') }),
+  z.strictObject({
+    ...claudeCode,
+    state: z.literal('installing'),
+    attemptId: z.string().trim().min(1),
+    // Epoch milliseconds. Only claims from before lease tracking lack this field.
+    lease: z
+      .strictObject({ phase: z.enum(['queued', 'building']), expiresAt: z.int().positive() })
+      .optional(),
+  }),
+  z.strictObject({ ...claudeCode, state: z.literal('failed'), reason: z.string().trim().min(1) }),
+])
+export type AgentItem = z.infer<typeof agentItemSchema>
+
+export interface AgentStore {
+  getAgent(id: AgentItem['id']): Promise<AgentItem | undefined>
+  /** Compare the full record, including the build attempt. Undefined claims an absent record. */
+  putAgent(next: AgentItem, expected: AgentItem | undefined): Promise<boolean>
+}
+
+/** Workspace identity, channel bindings, settings, environments, agents and marketplaces. */
+export interface ConfigStore
+  extends EnvironmentStore,
+    CloudEnvironmentStore,
+    AgentStore,
+    MarketplaceStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
+  /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */
+  seedWorkspace(identity: WorkspaceIdentity): Promise<void>
   getWorkspace(client: WorkspaceIdentity['client']): Promise<WorkspaceIdentity | undefined>
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putBinding(binding: ChannelBindingItem): Promise<void>
@@ -160,6 +231,10 @@ export async function seedBindings(
   }
 }
 
+export async function seedPi(store: AgentStore, image: string | undefined): Promise<void> {
+  if (image) await store.putAgent({ id: 'pi', image, state: 'active', default: true }, undefined)
+}
+
 /**
  * Idempotent seed of the store from the env-derived config: seeding twice leaves the same
  * items. Only non-secret fields are copied; what the console saved stays.
@@ -167,9 +242,10 @@ export async function seedBindings(
 export async function seedFromConfig(store: ConfigStore, config: AppConfig): Promise<void> {
   for (const client of ['slack', 'telegram'] as const) {
     const c = config[client]
-    if (c) await store.putWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
+    if (c) await store.seedWorkspace({ client, botUserId: c.botUserId, botName: c.botName })
   }
   if (config.providers) await store.seedProviderSettings(config.providers)
   await seedBindings(store, config.channels)
   for (const definition of config.connectors ?? []) await store.seedConnector(definition)
+  await seedPi(store, config.piImage)
 }

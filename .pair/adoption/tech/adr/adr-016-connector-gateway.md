@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #152; human approval at PR review, risk:red)
+Accepted (decision taken in story #152; human approval at PR review, risk:red). Amended by [ADR-022](./adr-022-connectors-in-sandboxes.md): sandboxes call Connectors through the gateway too.
 
 ## Date
 
@@ -31,14 +31,14 @@ Members ask for company data that lives in Linear, GitHub, Notion, PostHog or St
 - **Availability**: HTTP 401 marks `mcp:<id>` `revoked` until enabling succeeds again at a service start. The prefix keeps it apart from the tracker connectors `linear` and `github`.
 - **Enabling**: `FOO_TAG_CONNECTORS` + `connectors` on a channel binding. At start each enabled Connector is checked with its key; a failure is logged with its reason and does not stop the service.
 
-Amends the tech-stack rule "connector clients only inside the credential proxy": it still holds for sandboxes; the coordinator reads through the gateway. Tracker connectors are unchanged.
+Amends the tech-stack rule "connector clients only inside the credential proxy": the coordinator and, since [ADR-022](./adr-022-connectors-in-sandboxes.md), sandboxes call Connectors through the gateway. Tracker connectors are unchanged.
 
 ## Consequences
 
 - Any allowed member reads what the shared key can read: scope the key, not only the tool list.
 - Each tool round is one more model request; budgets bound the cost.
 - A vendor that renames a tool makes it disappear, never opens a new one.
-- A server that accepts only OAuth stays in the catalog but cannot be enabled. No catalog entry has been checked with a real key yet: `catalog.contract.test.ts` runs when `MCP_CONTRACT_<PRESET>_KEY` is set (follow-up: #185).
+- A server that accepts only OAuth stays in the catalog but cannot be enabled. `oauthOnly` on its entry makes enabling fail with that reason and keeps its key unread (#185). As of 2026-12-24 `linear`, `github`, `notion`, `posthog` and `stripe` are not checked with a real key and none is flagged: `catalog.contract.test.ts` runs when `MCP_CONTRACT_<PRESET>_KEY` is set (follow-up: #180).
 
 ## Adoption Impact
 

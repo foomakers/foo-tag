@@ -1,6 +1,6 @@
 import { ZodError } from 'zod'
 import { declaredTrackerOf } from '@learnn/connectors'
-import { loadConfig, type AppConfig } from '@learnn/shared'
+import { hostConfig, loadConfig, StorageError, type AppConfig } from '@learnn/shared'
 import { fail, pass, type Check } from './check.js'
 import {
   ALLOWLIST_MIGRATION,
@@ -16,7 +16,7 @@ export type Boot<T> = { value: T; check: Check } | { value?: undefined; check: C
 export function bootstrapConfig(env: NodeJS.ProcessEnv): Boot<AppConfig> {
   try {
     return {
-      value: loadConfig(env, declaredTrackerOf(process.cwd())),
+      value: hostConfig(loadConfig(env, declaredTrackerOf(process.cwd()))),
       check: pass('config', 'schema valid'),
     }
   } catch (err) {
@@ -43,6 +43,25 @@ export function bootstrapDb(path: string): Boot<Db> {
     const cause = err instanceof Error ? err.message : String(err)
     return { check: fail('database', `cannot open ${path}: ${cause}`) }
   }
+}
+
+const CREDENTIAL_ERRORS = [
+  'AccessDeniedException',
+  'CredentialsProviderError',
+  'ExpiredTokenException',
+  'UnrecognizedClientException',
+]
+
+/** Fixed texts plus the AWS error name: the error text can carry env values. */
+export function dynamoFailure(error: unknown): Check {
+  const cause = error instanceof StorageError ? (error.cause ?? error) : error
+  const { name, message } = cause instanceof Error ? cause : new Error()
+  // `assertTable` throws a plain Error for a missing table.
+  if (name === 'ResourceNotFoundException' || message.endsWith('does not exist'))
+    return fail('database', 'the DYNAMODB_TABLE table does not exist')
+  if (CREDENTIAL_ERRORS.includes(name))
+    return fail('database', `AWS credentials missing or refused: ${name}`)
+  return fail('database', `DynamoDB failed: ${name}`)
 }
 
 const REQUIRED_TABLES = [...MIGRATIONS, ALLOWLIST_MIGRATION].flatMap(sql =>

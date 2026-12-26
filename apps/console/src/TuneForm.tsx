@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Badge, Button, Callout, Card, Checkbox, Select } from '@learnn/brand'
 import { Refusal } from './page'
+import { fixedValues, LockedPanel } from './TuneLocked'
 import {
   overridesOf,
   withShownConnectors,
@@ -16,6 +17,9 @@ import {
 const LEVELS: Record<Level, string> = { thread: 'Thread', channel: 'Canale', org: 'Org' }
 const NOT_SENT =
   'Il modello scelto non prevede l’effort: il valore resta salvato ma non viene inviato.'
+
+const ENVIRONMENT_HINT =
+  'Vale per la sandbox di questo thread. Senza una scelta nel thread, la sandbox usa modello ed effort dell’ambiente.'
 
 function Field({ name, level, children }: { name: string; level?: Level; children: ReactNode }) {
   return (
@@ -169,7 +173,7 @@ function Environment({ value, fallback, allowed, known, onChange }: EnvironmentP
       allowed={allowed.map(e => e.id)}
       label={label}
       unset='nessuno'
-      hint='Gli ambienti non sono ancora usati dalle esecuzioni.'
+      hint={ENVIRONMENT_HINT}
       onChange={onChange}
     />
   )
@@ -189,6 +193,18 @@ function Outcome({ outcome }: { outcome: SaveOutcome }) {
       <div role='alert'>
         <Callout type='warning' title='Salvataggio non riuscito'>
           Riprova, o scrivi <code>tune</code> nella chat per un nuovo link.
+        </Callout>
+      </div>
+    )
+  if ('locked' in outcome)
+    return (
+      <div role='alert'>
+        <Callout type='warning' title='Questo thread ha già una sandbox: niente è cambiato'>
+          Restano fissi{' '}
+          {fixedValues(outcome.locked)
+            .map(([name, text]) => `${name.toLowerCase()} ${text}`)
+            .join(', ')}
+          . Per usarne altri apri un nuovo thread; per cambiare il resto ricarica la pagina.
         </Callout>
       </div>
     )
@@ -243,12 +259,14 @@ function useTuneForm({ view, save }: TuneFormProps) {
   return { values, allowed, outcome, sending, edit, submit }
 }
 
-export function TuneForm(props: TuneFormProps) {
-  const { values, allowed, outcome, sending, edit, submit } = useTuneForm(props)
-  const { settings, defaults, repository, allowed: first } = props.view
+type FormState = ReturnType<typeof useTuneForm>
 
+/** What the next chat answers and, unless its sandbox fixed them, the sandbox use. */
+function ModelFields({ view, form }: { view: TuneView; form: FormState }) {
+  const { values, allowed, edit } = form
+  const { defaults } = view
   return (
-    <Card className='mt-6 flex max-w-xl flex-col gap-6'>
+    <>
       <Choice
         name='Modello'
         value={values.model}
@@ -264,31 +282,48 @@ export function TuneForm(props: TuneFormProps) {
         hint={allowed.withoutEffort.includes(values.model ?? defaults.model.value) && NOT_SENT}
         onChange={effort => edit({ effort })}
       />
-      {repository && (
-        <RepositoryField
-          repository={{ ...repository, value: values.repo ?? null }}
-          onChange={repo => edit({ repo })}
+    </>
+  )
+}
+
+export function TuneForm(props: TuneFormProps) {
+  const form = useTuneForm(props)
+  const { values, allowed, outcome, sending, edit, submit } = form
+  const { settings, defaults, repository, locked, allowed: first } = props.view
+
+  return (
+    <>
+      {locked && <LockedPanel locked={locked} repository={repository} />}
+      <Card className='mt-6 flex max-w-xl flex-col gap-6'>
+        {locked?.model === undefined && <ModelFields view={props.view} form={form} />}
+        {repository && !(locked && repository.locked) && (
+          <RepositoryField
+            repository={{ ...repository, value: values.repo ?? null }}
+            onChange={repo => edit({ repo })}
+          />
+        )}
+        <Connectors
+          value={values.connectors}
+          fallback={defaults.connectors}
+          allowed={allowed.connectors}
+          onChange={connectors => edit({ connectors })}
         />
-      )}
-      <Connectors
-        value={values.connectors}
-        fallback={defaults.connectors}
-        allowed={allowed.connectors}
-        onChange={connectors => edit({ connectors })}
-      />
-      <Environment
-        value={values.environmentId}
-        fallback={defaults.environment}
-        allowed={allowed.environments}
-        known={[settings.environment, defaults.environment, ...first.environments]}
-        onChange={environmentId => edit({ environmentId })}
-      />
-      {outcome && <Outcome outcome={outcome} />}
-      <div>
-        <Button disabled={sending} onClick={submit}>
-          Salva
-        </Button>
-      </div>
-    </Card>
+        {!locked && (
+          <Environment
+            value={values.environmentId}
+            fallback={defaults.environment}
+            allowed={allowed.environments}
+            known={[settings.environment, defaults.environment, ...first.environments]}
+            onChange={environmentId => edit({ environmentId })}
+          />
+        )}
+        {outcome && <Outcome outcome={outcome} />}
+        <div>
+          <Button disabled={sending} onClick={submit}>
+            Salva
+          </Button>
+        </div>
+      </Card>
+    </>
   )
 }
