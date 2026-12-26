@@ -7,7 +7,6 @@ import {
   type Effort,
   type EnvironmentItem,
   type EnvironmentStore,
-  type ProviderId,
   type SecretRefusal,
 } from '@learnn/shared'
 import type { EnvironmentCheck } from './effective-environment.js'
@@ -16,7 +15,7 @@ import { can } from './roles.js'
 export interface EnvironmentRules {
   check: EnvironmentCheck
   /** What each available agent can use now. */
-  agents: Partial<Record<AgentId, { provider: ProviderId; models: string[] }[]>>
+  agents: Partial<Record<AgentId, { provider: EnvironmentItem['provider']; models: string[] }[]>>
 }
 
 export interface EnvironmentsDeps {

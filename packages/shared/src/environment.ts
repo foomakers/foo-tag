@@ -23,8 +23,8 @@ export const environmentItemSchema = z
     id: z.string().min(1),
     name: z.string().trim().min(1).max(80),
     agent: z.enum(agentIds),
-    /** The AI provider. */
-    provider: z.enum(providerIds),
+    /** API providers and environment-only subscriptions. */
+    provider: z.enum([...providerIds, 'opencode-go']),
     model: z.string().min(1),
     /** Absent: the provider's own default. */
     effort: z.enum(efforts).optional(),

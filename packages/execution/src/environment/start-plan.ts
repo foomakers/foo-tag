@@ -9,6 +9,7 @@ import {
   type ThreadSettings,
 } from '@learnn/shared'
 import { checkAgentConstraints } from './agent-constraints.js'
+import { checkSubscription } from './subscriptions.js'
 
 export type { SandboxSnapshot }
 
@@ -27,6 +28,14 @@ export type StartPlan =
   | { ok: false; refusal: StartRefusal }
 
 type Choices = Pick<ThreadSettings, 'model' | 'effort' | 'lockedAgent'>
+
+function selectionOf(thread: Choices, environment: EnvironmentItem) {
+  return {
+    agent: thread.lockedAgent ?? environment.agent,
+    provider: environment.provider,
+    model: thread.model ?? environment.model,
+  }
+}
 
 /** What the model is sent: nothing when it takes no effort. */
 function effortOf(thread: Choices, environment: EnvironmentItem, model: ModelEntry | undefined) {
@@ -52,29 +61,32 @@ export function planSandboxStart({
   legacy: () => SandboxProviderName
 }): StartPlan {
   if (!environment) return { ok: true, provider: legacy() }
-  const { id: environmentId, name, provider, setupScript, variables } = environment
-  const agent = thread.lockedAgent ?? environment.agent
-  const model = thread.model ?? environment.model
+  const { id: environmentId, name, setupScript, variables, autoStopMinutes } = environment
+  const selection = selectionOf(thread, environment)
+  const { agent, provider, model } = selection
   const refuse = (field: StartRefusal['field'], value: string, allowed: readonly string[]) =>
     ({ ok: false, refusal: { environment: name, field, value, allowed } }) as const
   if (!agents.includes(agent)) return refuse('agent', agent, agents)
-  const misfit = checkAgentConstraints({ agent, provider, model }, access)
+  const misfit = checkAgentConstraints(selection, access)
   if (misfit)
     return refuse(misfit.field, misfit.field === 'model' ? model : provider, misfit.allowed)
+  if (thread.model !== undefined && checkSubscription(provider).ok)
+    return refuse('model', thread.model, [])
   const effort = effortOf(
     thread,
     environment,
-    access.settings.models.find(m => m.id === model),
+    access.settings.models.find(m => m.provider === provider && m.id === model),
   )
-  const { autoStopMinutes } = environment
-  const chosen = {
-    ...{ agent, provider, model },
-    ...(effort && { effort }),
-    ...(agent === 'pi' && autoStopMinutes !== undefined && { autoStopMinutes }),
-  }
   return {
     ok: true,
     provider: sandboxProviderOf[agent],
-    snapshot: { environmentId, ...chosen, setupScript, variables },
+    snapshot: {
+      environmentId,
+      ...selection,
+      ...(effort && { effort }),
+      ...(agent === 'pi' && autoStopMinutes !== undefined && { autoStopMinutes }),
+      setupScript,
+      variables,
+    },
   }
 }

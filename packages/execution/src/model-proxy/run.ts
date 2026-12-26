@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { ModelProxyAudit } from '@learnn/shared'
+import { providerIds, type ModelProxyAudit } from '@learnn/shared'
+import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { anthropicForwarder } from './anthropic-forwarder.js'
 import type { ModelApi, ModelRoute, Upstream } from './api.js'
 import { issueCapability } from './capability.js'
@@ -34,6 +35,9 @@ type GateRoute = { model: string; provider: string | undefined; api?: ModelApi }
   | Upstream
   | { upstream: () => Promise<Upstream | undefined> }
 )
+
+const isApiRoute = (route: ModelRoute | SandboxSnapshot): route is ModelRoute =>
+  providerIds.some(id => id === route.provider)
 
 export function createModelProxy({
   audit,
@@ -73,8 +77,9 @@ export function createModelProxy({
      * `requested` is the environment's route; without one the run uses the configured model.
      * `socket` is the one of an earlier lease closed with `keepSocket`: a container's mounts are fixed.
      */
-    async open(requested?: ModelRoute, socket?: ModelSocket) {
+    async open(requested?: ModelRoute | SandboxSnapshot, socket?: ModelSocket) {
       if (!requested) return leaseOn(await channelFor(socket), { model, pi: piModel() }, byDefault)
+      if (!isApiRoute(requested)) throw new Error('model route unavailable')
       const { route, inputLimit, api, upstream } = await openRoute(requested, routes, transport)
       return leaseOn(
         await channelFor(socket),

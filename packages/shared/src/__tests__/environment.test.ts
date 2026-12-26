@@ -47,6 +47,7 @@ describe('environmentItemSchema', () => {
   })
 
   it.each([
+    ['OpenCode Go', { ...full, provider: 'opencode-go', model: 'glm' }],
     ['name of 80 chars', { ...full, name: 'a'.repeat(80) }],
     ['script of 10000 chars', { ...full, setupScript: 'a'.repeat(10_000) }],
     ['50 variables', { ...full, variables: variables(50) }],
@@ -62,6 +63,7 @@ describe('environmentItemSchema', () => {
     ['name over 80', { ...full, name: 'a'.repeat(81) }],
     ['unknown agent', { ...full, agent: 'x' }],
     ['unknown provider', { ...full, provider: 'x' }],
+    ['unlisted subscription', { ...full, provider: 'codex' }],
     ['unknown effort', { ...full, effort: 'max' }],
     ['empty model', { ...full, model: '' }],
     ['extra field', { ...full, apiKey: 'k' }],
