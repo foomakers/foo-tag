@@ -68,7 +68,7 @@ When the thread's environment has [network rules](/docs/operations/configuration
 - With `limited`, package managers get no exception: list their registries. The company tools always work.
 - Anthropic enforces the rules and reports no blocked call. The service logs the rules of each session as `sandbox.network.applied`.
 - If Anthropic does not confirm exactly those rules, no session opens.
-- The service never deletes these cloud environments: remove them in your Anthropic account.
+- Delete unused cloud environments in your Anthropic account. If Anthropic returns 404 for the saved ID, the service tries once to create a replacement with the same rules.
 
 ![Console page “Ambienti”: the card “Managed Agents” says “Rete: senza regole”, so it uses the environment you created](/images/console/environments.png)
 

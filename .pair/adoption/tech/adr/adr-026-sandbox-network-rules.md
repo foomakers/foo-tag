@@ -39,7 +39,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - GitHub and package registries are not implicit in `allowlist`.
 - Verified cloud setup costs an extra model turn and history reads. An agent that changes the command or asks for permission cannot confirm setup.
 - Concurrent starts or a failed store write can leave extra cloud environments. The store tracks only the latest id and rules. Each start uses the id it confirmed.
-- Cloud environments are never deleted by the service.
+- The service never deletes cloud environments. If Anthropic returns 404 for a saved id after cleanup, the service makes one creation attempt with the same rules. A failed creation or mismatched rules leave the saved id unchanged and prevent startup.
 - Before a rollback, set `Rete` to `Senza regole (come prima)` on pi and Managed Agents. Resave any Claude Code environments to clear previously stored rules. Older versions cannot read the field.
 - Real Anthropic environments and AWS are unverified.
 

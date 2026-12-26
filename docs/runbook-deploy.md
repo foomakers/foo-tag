@@ -373,7 +373,7 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
    - Nothing starts: the egress socket could not open, its self-test failed, or Anthropic did not confirm the rules.
    - With network rules and a setup script, Managed Agents needs a separate turn. A blocked command, a modified command or no confirmed Bash result within 60 seconds stops the start. Check the setup turn in Anthropic. The task and thread locks wait for success.
    - A crash can leave stale `egress-*` folders in the temporary directory: delete them when no sandbox remains.
-   - Before a downgrade, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules. The cloud environments named `foo-tag <environment id>` stay in the Anthropic account: delete them there.
+   - Before a downgrade, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules. Delete unused `foo-tag <environment id>` environments in the Anthropic account after stopping their sessions. If you restore the rules and Anthropic returns 404 for a saved ID, the service tries once to create a new environment. It verifies the rules before saving the new ID and opening a session.
    - Real Anthropic environments and AWS are unverified.
 9. Going back to a version before ADR-025 (commands exercised on DynamoDB Local only): it refuses environments that have an auto-stop time, and then no sandbox starts. First remove the field from each pi environment, with `<id>` from the first command:
 
