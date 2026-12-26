@@ -118,7 +118,13 @@ async function settle(
   }
   if (outcome.status === 'completed') {
     await reply(d, m, cp, presentAnswer(outcome.output))
-    await checkpoints.put({ ...cp, uncertain: outcome.uncertain ?? [], posted: true })
+    await checkpoints.put({
+      ...cp,
+      ...withCursor(outcome),
+      progressText: outcome.output,
+      uncertain: outcome.uncertain ?? [],
+      posted: true,
+    })
   } else if (outcome.status === 'failed') await reply(d, m, cp, RUN_FAILED_TEXT)
   await recordEnd(d, m, cp, outcome)
   await stateUncertain(d, m, outcome)
@@ -170,6 +176,19 @@ function resumeRequest(
   }
 }
 
+/** The reply is durable even if the following sandbox write or deletion failed. */
+async function finishPosted(d: ContinueDeps, message: ChannelMessage, cp: RunCheckpoint) {
+  const sandbox = await d.sandboxes?.store.get(threadOf(message))
+  if (
+    sandbox?.state === 'active' &&
+    cp.progressText !== undefined &&
+    (!cp.cursor || sandbox.cursor !== cp.cursor)
+  )
+    await recordEnd(d, message, cp, { ...cp, status: 'completed', output: cp.progressText })
+  await stateUncertain(d, message, cp)
+  await d.control.checkpoints.delete(cp.conversation, cp.runId)
+}
+
 /**
  * A continuation invocation: resumes the run's session from the checkpoint, then yields again,
  * posts the result once, or reports the failure. No checkpoint (finished, stopped) is a no-op, as
@@ -183,10 +202,7 @@ export async function continueRun(
   const { message } = q
   const cp = await d.control.checkpoints.get(conversationGroup(message), q.runId)
   if (!cp || cp.continuation !== q.n) return
-  if (cp.posted) {
-    await stateUncertain(d, message, cp)
-    return d.control.checkpoints.delete(cp.conversation, cp.runId)
-  }
+  if (cp.posted) return finishPosted(d, message, cp)
   const now = (d.now ?? Date.now)()
   if (now - cp.startedAt > d.maxRunMs) {
     await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
