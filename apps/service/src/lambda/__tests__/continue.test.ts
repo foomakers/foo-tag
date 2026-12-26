@@ -150,9 +150,19 @@ it.each([
           commit: box.commit,
         }),
     }
-    const { deps } = setup(done)
+    const { deps, updates } = setup(done)
     const logger = createLogger('silent')
-    const sandbox = { provider, logger, progress: deps.chat.progress }
+    const sandbox = {
+      provider,
+      logger,
+      progress: {
+        ...deps.chat.progress,
+        open: async (_: unknown, text: string) => {
+          updates.push(text)
+          return 'p1'
+        },
+      },
+    }
     const ask = (prompt: string) =>
       runConversation({ sandbox, sandboxes, logger }, { thread, repo, prompt, userId })
     control.begin({ message, deadlineAt: 0 })
@@ -176,7 +186,11 @@ it.each([
       baseCommit: commit,
     })
     if (fault === 'unknown' || fault === 'unsent twice') {
-      expect(await results.mock.results.at(-1)?.value).toMatchObject({ status: 'failed' })
+      expect(await results.mock.results.at(-1)?.value).toMatchObject({
+        status: 'failed',
+        patchCapturePending: true,
+      })
+      expect(updates.join(' ')).toContain('saving or notifying its patch could not be confirmed')
       expect(await store.get(jobKey(thread))).toMatchObject({
         agent: 'managed-agents',
         state: 'stopped',

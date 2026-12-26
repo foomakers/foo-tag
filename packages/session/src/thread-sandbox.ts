@@ -92,12 +92,20 @@ function completedRestore(
   return status === 'completed' && pendingPatch ? { pendingPatch } : {}
 }
 
+const pendingCaptureRecord = (pending: SandboxResult['patchCapturePending'], at: number) =>
+  pending ? { agent: 'managed-agents' as const, capturePendingUntil: at } : {}
+
 /** A run of the thread's sandbox ended: idle when it is kept, with the result a later one is told. */
 export async function recordRunEnd(
   { store, now = Date.now }: ThreadSandboxes,
   conversation: string,
   sandboxId: string,
-  { kept, output = '', status }: Partial<Pick<SandboxResult, 'kept' | 'output' | 'status'>> = {},
+  {
+    kept,
+    output = '',
+    status,
+    patchCapturePending,
+  }: Partial<Pick<SandboxResult, 'kept' | 'output' | 'status' | 'patchCapturePending'>> = {},
 ): Promise<void> {
   const running = await store.get(conversation)
   // Another run may have replaced it meanwhile.
@@ -114,6 +122,7 @@ export async function recordRunEnd(
     lastRunEndedAt: at,
     results,
     ...completedRestore(status, pendingPatch),
+    ...pendingCaptureRecord(patchCapturePending, at),
   })
 }
 

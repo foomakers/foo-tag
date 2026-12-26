@@ -253,6 +253,8 @@ interface JobState {
   readonly workspace?: { thread: ThreadKey; repo: string; commit: string | undefined }
   /** A later invocation continues the run and reports its uncertain writes. */
   yielded?: boolean
+  /** Capture or notice delivery still needs reconciliation. */
+  patchCapturePending?: true
 }
 
 type NewJob = Pick<JobState, 'sessionId' | 'tools'> & Partial<JobState>
@@ -666,11 +668,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       }
       return outcome
     })().catch(() => ({ status: 'failed' as const }))
-    if (outcome.status === 'unchanged') return resolveOperation(integrity, plan.id, 'verified')
-    // A failed notification must retry the same name, without another capture turn or PUT.
-    const name = outcome.status === 'saved' ? outcome.name : undefined
-    await resolveOperation(integrity, plan.id, 'started', name)
-    await reportCapture(patches, plan.id, thread, outcome)
+    await settleCapture(patches, plan.id, thread, outcome)
   }
 
   async stop(jobId: string): Promise<void> {
@@ -825,6 +823,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       status: state.status ?? 'failed',
       output: state.outputs.join(''),
       ...(state.status === undefined && { disconnected: true }),
+      ...(state.patchCapturePending && { patchCapturePending: true as const }),
       ...(state.yielded && { yielded: true as const }),
       ...(state.keep && state.status === 'completed' && { kept: keptAt(state.cursor) }),
       ...(!state.yielded && (await uncertainOf(state.tools))),
@@ -909,7 +908,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     try {
       await state.close
     } catch (error) {
-      this.markTerminal(state, 'failed')
+      // The remote work turn was already terminal, but teardown is not. Do
+      // not report normal completion or discard its recoverable capture.
+      state.status = 'failed'
+      state.patchCapturePending = true
       throw error
     }
   }
@@ -926,6 +928,25 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
   }
+}
+
+async function settleCapture(
+  patches: PatchService,
+  id: number,
+  thread: ThreadKey,
+  outcome: PatchNotice | { status: 'unchanged' },
+) {
+  const { integrity } = patches
+  if (outcome.status === 'unchanged') {
+    const settle = () => resolveOperation(integrity, id, 'verified')
+    return settle().catch(settle)
+  }
+  // A failed notification must retry the same name, without another capture turn or PUT.
+  const name = outcome.status === 'saved' ? outcome.name : undefined
+  const settle = () => resolveOperation(integrity, id, 'started', name)
+  if (outcome.status === 'failed') await settle().catch(settle)
+  else await settle()
+  await reportCapture(patches, id, thread, outcome)
 }
 
 async function retryNotice(

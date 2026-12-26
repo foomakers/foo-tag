@@ -104,6 +104,8 @@ export interface SandboxResult {
   readonly output: string
   /** The stream ended without confirming that the remote session ended. */
   readonly disconnected?: boolean
+  /** Managed Agents ended, but patch capture/notification has not been confirmed. */
+  readonly patchCapturePending?: true
   /** The sandbox waits for the thread's next run, which continues it from `cursor`. */
   readonly kept?: { readonly cursor?: string }
   /** The run goes on in a later invocation: this is not its end. */

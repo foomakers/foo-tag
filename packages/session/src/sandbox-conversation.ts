@@ -135,7 +135,11 @@ async function streamToProgress(
     // Both channel fields keep the tail when they truncate long previews.
     await progress.replace(`${output}\n\nProvisional output.`)
   })
-  if (result.status === 'failed') {
+  if (result.patchCapturePending) {
+    await progress.note(
+      'The sandbox ended, but saving or notifying its patch could not be confirmed. Retry stop; an uncertain notification will not be replayed automatically.',
+    )
+  } else if (result.status === 'failed') {
     deps.logger.error({ event: 'sandbox.stream.interrupted', jobId }, 'sandbox stream interrupted')
     await progress.note(presentStreamInterrupted())
   } else if (result.status === 'stopped') {
