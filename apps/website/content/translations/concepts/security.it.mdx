@@ -1,14 +1,14 @@
 ---
 title: 'Modello di sicurezza'
 description: 'Niente rete di default e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: 81a1823b87b8
+sourceRevision: c218d22a3bf7
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
 
 ## Sandbox fail-closed
 
-- Un container (o una sessione gestita) per job; solo il servizio parla con il daemon Docker.
+- Ogni sandbox di conversazione appartiene a un solo thread. Solo il servizio comunica con il daemon Docker.
 - **Niente rete di default**: il container ha solo il loopback. Le connessioni TCP dirette falliscono. Un admin org può [aprirla per ambiente](#regole-di-rete).
 - **Niente segreti**: le chiavi API esistono solo nel processo del servizio. Nulla viene montato dall'ambiente dell'host.
 - Se il daemon non è disponibile o i controlli di isolamento falliscono all'avvio, nessun job parte.

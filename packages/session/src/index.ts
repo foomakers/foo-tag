@@ -41,7 +41,16 @@ export {
 } from './provider-admin.js'
 export { SandboxQueue } from './sandbox-queue.js'
 export {
+  currentState,
+  endCrashedSandboxes,
+  endSandbox,
+  recordRunEnd,
+  stopIdleSandbox,
+  type ThreadSandboxes,
+} from './thread-sandbox.js'
+export {
   handleMention,
+  threadContext,
   handleMessageChange,
   handlePassiveReply,
   routeFollowingMessage,

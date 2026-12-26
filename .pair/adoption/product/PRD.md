@@ -99,7 +99,7 @@ Target (epic #129, owner decision 2026-12-21): a serverless core independent of 
 5. **Thread as the frontend:** authorized users converse in the thread, invoke skills (`run <skill>: …`), answer questions with buttons; commands `status`, `stop`, `resume`, `redo`, `close`, `reopen`, `skills`.
 6. **Linear and GitHub connectors:** Linear (issues, comments, labels) and GitHub (issues, comments) through the credential proxy; no push, no PR in the POC. GitHub code access is read-only (clone), sufficient for the first iteration focused on refinement.
 7. **Issue tracker per repository:** where a repository's issues live (Linear or GitHub) is read from the repository itself (e.g. its pair adoption `way-of-working.md`); when the repository does not declare it, the agent asks in the thread before any backlog operation and the answer is recorded for that repository, never reused for another one of the channel. Only the resolved tracker's connector is granted for issue writes.
-8. **Security model:** fail-closed sandbox, no external network unless an org admin opens it per environment (ADR-025), no secrets in the sandbox, per-skill and per-user grants.
+8. **Security model:** fail-closed sandbox, no external network unless an org admin opens it per environment (ADR-026), no secrets in the sandbox, per-skill and per-user grants.
 9. **Operations and recovery:** every external write recorded before the call; after a crash, jobs that already wrote are blocked until an admin unblocks them.
 10. **Configurable bot identity:** the bot name and mention handle are configuration; nothing hard-codes a name.
 11. **Budget, backup, observability:** limits per run, job and day; continuous database replication and tested restore; structured logs and `agent status` (passive observability; active alerting and external heartbeat are v2).
@@ -171,7 +171,7 @@ Epics 1–3 are increment 1; epics 4–5 summarize #146 and #147, whose stories 
 **User Story 2.1:** As an admin I want jobs to run with only the connectors their skill declares so that keys and data stay protected.
 
 - **AC1:** No API key or secret exists in the sandbox; connectors are local unauthenticated endpoints behind the credential proxy.
-- **AC2:** The sandbox has no external network by default; only the credential proxy and the model proxy are reachable. An org admin can allow listed domains or any public destination per environment; on pi only through the egress proxy (ADR-025).
+- **AC2:** The sandbox has no external network by default; only the credential proxy and the model proxy are reachable. An org admin can allow listed domains or any public destination per environment; on pi only through the egress proxy (ADR-026).
 - **AC3:** A user not authorized for a required connector or channel is told before anything runs.
 
 **User Story 2.2:** As an admin I want every external write recorded so that a crash never causes silent duplicate writes.
@@ -221,7 +221,7 @@ Target from epic #129 (ADR-009–012): storage ports over DynamoDB, serverless t
 ### Key Technical Requirements
 
 - **Performance:** up to 4 concurrent sandboxes; p95 targets in section 4; clone, sandbox preparation, human wait, queue and provider unavailability measured separately.
-- **Security:** fail-closed sandbox; no secrets or Docker socket in the sandbox; external network only by the rules of its environment, default none for new ones (ADR-025); least-privilege keys (Linear technical user, GitHub App on the bound repositories only, read-only access to code in the POC); privileged commands authorized by Slack user ID; pi version pinned.
+- **Security:** fail-closed sandbox; no secrets or Docker socket in the sandbox; external network only by the rules of its environment, default none for new ones (ADR-026); least-privilege keys (Linear technical user, GitHub App on the bound repositories only, read-only access to code in the POC); privileged commands authorized by Slack user ID; pi version pinned.
 - **Scalability:** N channels/repositories with one bot on one host; remote runners are v2.
 - **Integration:** Slack (Socket Mode), Linear, GitHub (GitHub App, clone and issues API), then Notion, PostHog, Stripe; Anthropic, OpenAI and OpenRouter with API keys for chat answers, Anthropic only for sandbox runs; S3-compatible storage for backups. From increment 2: MCP connectors, Google sign-in, Telegram.
 

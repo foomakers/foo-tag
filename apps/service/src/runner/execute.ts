@@ -43,7 +43,10 @@ export interface ExecuteDeps {
   }
   /** Runs a conversation to its end: its sandbox, its progress message and the locks of its thread. */
   converse: (run: ConversationRun) => Promise<void>
-  provider: { stop: (jobId: string, channelId: string) => Promise<void> }
+  provider: {
+    stop: (jobId: string, channelId: string) => Promise<void>
+    stopWaiting?: (key: string) => Promise<void>
+  }
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   botName: string
   /** Shows the thread as running until the request ends. */
@@ -85,8 +88,22 @@ async function agentRefusal(agents: ExecuteDeps['agents'], snapshot: SkillReques
   })
 }
 
+async function startRefusal(
+  deps: ExecuteDeps,
+  thread: ThreadKey,
+  repo: string,
+  snapshot: SkillRequest['snapshot'],
+) {
+  const { allowed } = await deps.repositories(thread.channelId)
+  if (!allowed.includes(repo)) return presentRepositoryNotAllowed(repo, allowed)
+  return (
+    (await sandboxLockRefusal(deps.threads, thread, repo, snapshot)) ??
+    agentRefusal(deps.agents, snapshot)
+  )
+}
+
 /**
- * Runs one request on this host: the docker-pi executor (one container per job), then the
+ * Runs one request on this host: the docker-pi executor, then the
  * result in the thread exactly as the single-process host publishes it.
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
@@ -98,17 +115,17 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
   const records = threadRunRecorder(deps.runs, deps.logger)
   await records.put({ ...thread, id, state: 'running' })
   try {
-    const { allowed } = await deps.repositories(channelId)
-    if (!allowed.includes(repo)) return await post(presentRepositoryNotAllowed(repo, allowed))
-    const refusal =
-      (await sandboxLockRefusal(deps.threads, thread, repo, snapshot)) ??
-      (await agentRefusal(deps.agents, snapshot))
+    const refusal = await startRefusal(deps, thread, repo, snapshot)
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else {
-      const { prompt, userId, plugins } = conversation
-      const extra = { ...(userId && { userId }), ...(plugins && { plugins }) }
-      await deps.converse({ thread, repo, prompt, ...extra, snapshot })
+      const { prompt, context, before, userId, plugins } = conversation
+      const extra = {
+        ...(userId && { userId }),
+        ...(plugins && { plugins }),
+        ...(before && { before }),
+      }
+      await deps.converse({ thread, repo, prompt, ...extra, snapshot, ...(context && { context }) })
     }
   } finally {
     await records.end(id)
@@ -161,6 +178,9 @@ const failure = ({ notice, reason }: SkillRunResult, botName: string): string =>
 
 /** Stops the container serving the thread; a thread with no run here is a no-op. */
 export async function stopRun(deps: ExecuteDeps, target: StopTarget) {
-  const jobId = deps.scope.jobs.get(jobKey(target))?.jobId
-  if (jobId) await deps.provider.stop(jobId, target.channelId)
+  const key = jobKey(target)
+  const { jobId, activeRunId } = deps.scope.jobs.get(key) ?? {}
+  // A skill can own the latest job while the conversation's container waits.
+  await deps.provider.stopWaiting?.(key)
+  if (jobId && activeRunId !== null) await deps.provider.stop(jobId, target.channelId)
 }

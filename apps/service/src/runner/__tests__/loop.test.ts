@@ -197,3 +197,66 @@ describe('runner loop', () => {
     expect(h.queue.size).toBe(1)
   })
 })
+
+describe('kept sandboxes (#165)', () => {
+  it('power-off waits for the last one, then for the whole idle window', async () => {
+    let now = 0
+    let count = 1
+    const shutdown = vi.fn()
+    const h = harness({
+      now: () => now,
+      idle: new IdleStop(60_000, shutdown, () => now),
+      kept: { count: () => count, stop: async () => {} },
+    })
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await tick()
+    }
+    await h.until(
+      () => true,
+      async () => {
+        now += 240 * 60_000
+        await settle()
+        expect(shutdown).not.toHaveBeenCalled()
+        count = 0
+        now += 59_000
+        await settle()
+        expect(shutdown).not.toHaveBeenCalled()
+        now += 1_000
+        await settle()
+        expect(shutdown).toHaveBeenCalledTimes(1)
+      },
+    )
+  })
+
+  it('stops them when the service ends, after its runs', async () => {
+    const order: string[] = []
+    const h = harness({
+      execute: async () => void order.push('run'),
+      kept: { count: () => 1, stop: async () => void order.push('stop kept') },
+    })
+    await h.queue.send(request('a'))
+    await h.until(() => order.length > 0)
+    expect(order).toEqual(['run', 'stop kept'])
+  })
+
+  it('applies a stop sent before a request ahead of its run', async () => {
+    const order: string[] = []
+    const h = harness({
+      stopPollMs: 60_000,
+      execute: async () => void order.push('run'),
+      stopRun: async () => void order.push('stop'),
+    })
+    const target = { teamId: 'T1', channelId: 'C1', threadTs: 'a.1' }
+    const receive = h.queue.receive.bind(h.queue)
+    let polls = 0
+    h.queue.receive = async (max, wait) => {
+      if (++polls === 3) {
+        await h.stops.request(target)
+        await h.queue.send(request('a'))
+      }
+      return receive(max, wait)
+    }
+    await h.until(() => order.includes('run'))
+    expect(order).toEqual(['stop', 'run'])
+  })
+})

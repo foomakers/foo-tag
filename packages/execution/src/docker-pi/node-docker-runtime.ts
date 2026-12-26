@@ -161,6 +161,16 @@ function socketRole(containerPath: string): string {
 const egressPath = ({ sockets }: ContainerSpec) =>
   sockets.find(s => s.containerPath === egressSocketPath)?.containerPath
 
+// On Linux -1 is every process the caller may signal, except itself and the container's first.
+// ESRCH: there was none.
+const endAllProcesses = `
+  try {
+    process.kill(-1, 'SIGKILL')
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error
+  }
+`
+
 /** Default `DockerRuntime` over the host `docker` CLI. */
 export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
   constructor(
@@ -191,6 +201,10 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
 
   async startIdle(id: string): Promise<void> {
     await this.exec(['start', id])
+  }
+
+  async quiesce(id: string): Promise<void> {
+    await this.exec(['exec', '--workdir', '/', id, 'node', '-e', endAllProcesses])
   }
 
   async verifyIsolation(id: string, spec: ContainerSpec): Promise<void> {

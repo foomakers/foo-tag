@@ -253,3 +253,19 @@ describe('a run continued in later invocations', () => {
     expect(relayed.filter(text => text === 'later')).toHaveLength(1)
   })
 })
+
+it.each(hosts)('answers the same session but records a new run on the %s', async (_, c) => {
+  const { provider, sdk, integrity } = await wire({}, c)
+  const keep = { key: 't', minutes: 0 }
+  const { jobId: sandboxId } = await provider.startJob({ ...job, keep })
+  sdk.completeTurn(sandboxId)
+  await Array.fromAsync(provider.events(sandboxId))
+  const resume = { sandboxId, ...(await provider.result(sandboxId)).kept }
+  const next = await provider.startJob({ ...job, keep: { ...keep, resume } })
+  expect(next.restored?.state).toBe('same-session')
+  sdk.emitConnectorCall(sandboxId, 't2', 'crm__create', {})
+  sdk.completeTurn(sandboxId)
+  await Array.fromAsync(provider.events(next.jobId))
+  expect(sdk.toolResults).toMatchObject([{ sessionId: sandboxId, id: 't2' }])
+  expect(await integrity.getOperation(1)).toMatchObject({ runId: `run-${next.jobId}` })
+})

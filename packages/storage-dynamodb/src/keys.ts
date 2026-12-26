@@ -66,6 +66,7 @@ export const P = {
   modelAudit: 'MODEL_AUDIT',
   egressDenials: 'EGRESS_DENIALS',
   runCheckpoints: 'RUN_CHECKPOINTS',
+  threadSandboxes: 'THREAD_SANDBOXES',
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
   connRunning: 'CONN_RUNNING',

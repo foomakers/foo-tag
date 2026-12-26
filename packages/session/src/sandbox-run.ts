@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   revokeRun,
   type RunCapabilityStore,
+  type Restored,
   type RunCapability,
   type SandboxJob,
   type SandboxProvider,
@@ -13,6 +14,7 @@ import { jobKey, type JobConversation } from './job-key.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
 import type { PendingInputs } from '@learnn/collaboration'
+import type { OpenSandbox } from './thread-sandbox.js'
 import { deliverInput, inputsForRun, previousQueueId } from './next-run-input.js'
 import {
   beginStart,
@@ -42,6 +44,8 @@ export interface RunContext extends JobConversation {
   readonly jobs?: JobStore
   readonly pending?: PendingInputs
   readonly execution?: RunIssuer
+  /** Chooses the sandbox of the run; absent ⇒ a new one that ends with it. */
+  readonly open?: OpenSandbox
 }
 
 const CAPABILITY_TTL_MS = 24 * 60 * 60 * 1000
@@ -78,14 +82,15 @@ export async function startSandboxRun(
     /** Acknowledge the opened job before any input is delivered. */
     started?: (() => Promise<void>) | undefined
   },
-): Promise<{ jobId: string; status: StartStatus } | { error: unknown }> {
+): Promise<{ jobId: string; status: StartStatus; restored?: Restored } | { error: unknown }> {
   const { jobs } = ctx
   const key = jobKey(ctx)
   const starting = beginStart(jobs, key)
   let opened: SandboxJob | { error: unknown }
   try {
     const thread = budgetThread(ctx)
-    opened = await provider.startJob(thread ? { ...request, thread } : request)
+    const start = (r: StartJobRequest) => provider.startJob(thread ? { ...r, thread } : r)
+    opened = await (ctx.open ? ctx.open(request, start) : start(request))
   } catch (error) {
     opened = { error }
   }
@@ -96,14 +101,14 @@ export async function startSandboxRun(
     await starting.stop?.(null)
     return opened
   }
-  const { jobId } = opened
+  const { jobId, restored } = opened
   const job = registerRun(ctx, jobId, grantsFor(request, skill), !!starting.stop)
   if (starting.stop) {
     await starting.stop(job)
     return { jobId, status: 'stopped' }
   }
   const status = await handOff(provider, { ctx, jobId, blocked: job.blocks.length > 0 }, skill)
-  return { jobId, status }
+  return { jobId, status, ...(restored && { restored }) }
 }
 
 type Skill = Parameters<typeof startSandboxRun>[3]

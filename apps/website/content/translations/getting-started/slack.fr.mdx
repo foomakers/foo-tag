@@ -1,7 +1,7 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 9c483cdcd461
+sourceRevision: 50bfd812bd01
 ---
 
 ## D’abord la mention, puis le fil
@@ -64,8 +64,8 @@ Tapez-les dans le fil (ou après une mention) :
 | ------------------------ | ---------------------------------------- |
 | `run <skill>: <demande>` | Exécute explicitement une skill du dépôt ou d’un plugin |
 | `skills`                 | Liste les skills disponibles dans le canal |
-| `status`                 | Affiche l’état et l’avancement du job    |
-| `stop`                   | Arrête le job en cours                   |
+| `status`                 | Affiche l’état du job, le sandbox et l’avancement |
+| `stop`                   | Arrête le job en cours, ou le sandbox inactif |
 | `resume`                 | Reprend un job arrêté                    |
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
@@ -119,6 +119,30 @@ Toute personne de l’allowlist du canal peut choisir le modèle et l’effort d
 - Si le modèle par défaut du canal n’est plus autorisé, les fils sans choix propre sont refusés de la même façon. Dans ce cas, `model default` ne sert à rien : choisissez un modèle pour le fil ou demandez à un admin du canal de changer la valeur par défaut.
 
 Ces commandes définissent aussi le modèle et l’effort du sandbox du fil. Sans elles, le sandbox utilise ceux de son [environnement](/docs/operations/configuration#environnements). Avec [Managed Agents](/docs/operations/sandbox-managed-agents), ils sont fixes une fois le sandbox créé ; avec pi, un changement s’applique dès le run suivant. Les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+
+### Le sandbox entre deux demandes
+
+Le sandbox d’un fil attend la prochaine demande qui a besoin de code. `status` l’affiche comme `none`, `active`, `idle` ou `stopped`. La durée d’attente dépend de l’agent : [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La première ligne du message de progression dit où travaille une exécution :
+
+| Première ligne | Signification |
+| --- | --- |
+| `Session resumed, with its files and history.` | La même session Managed Agents continue |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | L’ancien sandbox n’existe plus. Le nouveau connaît les demandes et les résultats du fil, pas les fichiers modifiés |
+| Rien | Le premier sandbox du fil, ou un sandbox pi toujours là avec ses fichiers |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (le lendemain, avec Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+`stop` entre deux exécutions met fin au sandbox inactif et à ses modifications non enregistrées. Il ne bloque rien : la prochaine demande qui a besoin de code en démarre un nouveau.
 
 ## Lier votre compte Google
 

@@ -107,13 +107,25 @@ export class FakeDockerRuntime implements DockerRuntime {
 
   async startIdle(_id: string): Promise<void> {}
   async verifyIsolation(_id: string): Promise<void> {}
+  /** Containers whose processes were ended, in order. */
+  readonly quiesced: string[] = []
+  quiesceError: Error | undefined
   readonly commands = new Map<string, readonly string[]>()
+
+  async quiesce(id: string): Promise<void> {
+    this.quiesced.push(id)
+    if (this.quiesceError !== undefined) throw this.quiesceError
+    this.pis.get(id)?.close()
+  }
 
   async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
     this.commands.set(id, command)
     if (this.attachError !== undefined) throw this.attachError
-    const pi = this.pis.get(id)
-    if (pi === undefined) throw new Error(`no such container: ${id}`)
+    const current = this.pis.get(id)
+    if (current === undefined) throw new Error(`no such container: ${id}`)
+    // The next run of a kept container gets a pi of its own.
+    const pi = current.closed ? new FakePiRpc() : current
+    this.pis.set(id, pi)
     return pi
   }
 

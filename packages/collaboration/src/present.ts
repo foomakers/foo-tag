@@ -151,6 +151,20 @@ export function presentSessionOpenFailed(detail: string): string {
   return `I couldn't start a sandbox session for this: ${detail}. Nothing is running — please try again.`
 }
 
+/** Where a run works when the thread had a sandbox before; nothing when it is still the same one. */
+export function presentRestore(
+  restored:
+    | { readonly state: 'same-sandbox' | 'same-session' }
+    | { readonly state: 'new-sandbox'; readonly commit: string },
+): string | undefined {
+  if (restored.state !== 'new-sandbox')
+    return restored.state === 'same-session'
+      ? 'Session resumed, with its files and history.'
+      : undefined
+  const commit = restored.commit.slice(0, 7)
+  return `New sandbox at commit \`${commit}\`. Earlier changes that were not saved are not in it.`
+}
+
 /** In-thread notice that a message arrived before the session was ready (queueing is #31). */
 export function presentSessionNotReady(): string {
   return `The sandbox session isn't ready for messages yet — please resend in a moment.`
@@ -252,6 +266,8 @@ export interface StatusView {
   readonly repo: string
   readonly channelId: string
   readonly pending: number
+  /** The thread's sandbox; omitted where none is kept between runs. */
+  readonly sandbox?: 'none' | 'active' | 'idle' | 'stopped'
   /** Connector availability, queue depth and blocks (omitted when none are tracked). */
   readonly connectors?: readonly ConnectorStatusView[]
   /** Budget used/limits and active budget blocks, in micro-dollars; absent ⇒ not tracked. */
@@ -334,6 +350,7 @@ export function presentStatus(view: StatusView): string {
     'Conversation status:',
     `• Repository: \`${view.repo}\``,
     `• Channel: ${view.channelId}`,
+    ...(view.sandbox ? [`• Sandbox: ${view.sandbox}`] : []),
     `• Pending inputs: ${view.pending}`,
     ...cost,
     ...(view.connectors ?? []).map(c => {
@@ -370,6 +387,11 @@ export function presentAlreadyActedOn(): string {
 /** `stop` confirmed: the run was revoked and stopped (AC1). */
 export function presentStopConfirmed(): string {
   return `Stopped. I've revoked the run and blocked this job — your queued inputs are kept. Send \`resume\` to continue.`
+}
+
+/** `stop` between runs: only the idle sandbox ended, and nothing is blocked. */
+export function presentIdleSandboxStopped(): string {
+  return `Stopped the idle sandbox. Its unsaved changes are gone. The next request that needs code starts a new one.`
 }
 
 /** `stop` on an already-stopped job: idempotent confirmation (AC3). */

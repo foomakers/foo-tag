@@ -125,9 +125,12 @@ async function forward(req: IncomingMessage, res: ServerResponse, handlers: Egre
   }
 }
 
-export async function listenEgressSocket(path: string, handlers: EgressHandlers) {
+export async function listenEgressSocket(
+  path: string,
+  handlers: EgressHandlers,
+  clients = new Set<Socket>(),
+) {
   /** A connection keeps its slot until it is closed and its request is settled. */
-  const clients = new Set<Socket>()
   const handling = new WeakMap<Socket, Promise<void>>()
   /** One request per connection: pipelined ones would escape the limit. */
   const serve = ({ socket }: IncomingMessage, handle: () => Promise<void>) => {

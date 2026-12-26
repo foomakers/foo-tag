@@ -1,7 +1,7 @@
 ---
 title: 'Fonctionnement'
-description: 'Adaptateurs de canal, triage, un sandbox par job, skills du dépôt, stockage interchangeable.'
-sourceRevision: 32a2ac20358e
+description: 'Adaptateurs de canal, triage, un sandbox par fil, skills du dépôt, stockage interchangeable.'
+sourceRevision: dd40172b1dc9
 ---
 
 ## Vue d’ensemble du système
@@ -73,12 +73,12 @@ Le coordinateur répond aux questions générales sans sandbox. Le travail sur l
 
 Chaque fil travaille sur un dépôt autorisé : celui que nomme un membre, ou celui par défaut du canal, que le bot annonce. Sans l’un ni l’autre, le coordinateur peut en proposer un d’après la conversation ; le code n’accepte qu’un dépôt autorisé, et la personne qui a fait la demande ou un admin du canal le confirme avec un bouton. Un dépôt non autorisé, ou que la GitHub App n’atteint pas, est refusé avec la solution. **Tune** peut en choisir un autre, ou aucun. Une fois le sandbox créé, le choix est verrouillé : un autre dépôt demande un nouveau fil. [Choisir le dépôt](/docs/getting-started/slack#choisir-le-dépôt)
 
-## Un sandbox par job
+## Un sandbox par fil
 
-Chaque job reçoit son propre sandbox avec un clone du dépôt du fil à un commit fixe. L’agent peut lire et modifier les fichiers de son espace de travail, comme il le ferait en local. Deux fournisseurs de sandbox existent derrière une même interface :
+Les demandes de code d’un fil peuvent réutiliser un sandbox avec un clone du dépôt à un commit fixe. Une skill lancée séparément dispose de son propre sandbox qui s’arrête à la fin de son exécution. L’agent peut lire et modifier les fichiers de son espace de travail, comme il le ferait en local. Deux fournisseurs de sandbox existent derrière une même interface :
 
 - **Claude Managed Agents** (premier) : une session cloud Anthropic avec le dépôt monté.
-- **Docker + pi** (second) : un conteneur par job exécutant `pi --mode rpc`, pour l’usage multi-modèles. Dans la pile serverless, il tourne sur un runner EC2 à la demande.
+- **Docker + pi** (second) : un conteneur exécutant `pi --mode rpc`, pour l’usage multi-modèles. Dans la pile serverless, il tourne sur un runner EC2 à la demande.
 
 ## Skills du dépôt
 

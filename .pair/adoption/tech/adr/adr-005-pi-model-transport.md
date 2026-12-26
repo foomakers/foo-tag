@@ -4,6 +4,8 @@
 
 Accepted (amended 2026-12-25 — [ADR-024](./adr-024-agents-plugin-model.md) extends the transport to Claude Code, following [ADR-017](./adr-017-multi-provider-model-access.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
+Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md) for sandbox reuse across runs.
+
 ## Date
 
 2026-12-11 (amended 2026-12-24 and 2026-12-25)

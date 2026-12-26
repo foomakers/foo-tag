@@ -117,3 +117,29 @@ it('reports a Connector lease that does not close without its detail, and ends t
   expect(reports).toEqual([[expect.objectContaining(report), 'connector lease cleanup failed']])
   expect(JSON.stringify(reports)).not.toContain(KEY)
 })
+
+it('revokes the idle socket and binds it to the next requester and run', async () => {
+  const { provider, runtime, leases, call, audit, integrity } = await wire()
+  const keep = { key: 't', minutes: 5 }
+  const { jobId: sandboxId } = await provider.startJob({ ...job, keep })
+  runtime.pis.get(sandboxId)!.settle()
+  await Array.fromAsync(provider.events(sandboxId))
+  expect((await call()).status).toBe(403)
+  const { jobId } = await provider.startJob({
+    ...job,
+    requester: { ...requester, userId: 'U2' },
+    keep: { ...keep, resume: { sandboxId } },
+  })
+  try {
+    const { socket, token } = leases[1]!
+    expect(socket).toEqual(leases[0]!.socket)
+    expect((await call()).status).toBe(403)
+    const create = message('call', { name: 'crm__create', input: {} })
+    expect((await rpc(socket.hostPath, token, create)).status).toBe(200)
+    expect(await audit.list()).toMatchObject([{ userId: 'U2' }])
+    expect(await integrity.getOperation(1)).toMatchObject({ runId: `run-${jobId}` })
+  } finally {
+    await provider.stop(jobId)
+  }
+  await expect(call()).rejects.toThrow()
+})

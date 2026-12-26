@@ -91,11 +91,27 @@ export function handoffExecutor(deps: HandoffDeps): SkillExecutor {
 /** The same for a request that needs code: the runner opens the sandbox and locks the thread. */
 export const handoffConversation =
   (deps: HandoffDeps) =>
-  ({ thread, repo, prompt, userId, snapshot, plugins }: ConversationRun): Promise<boolean> => {
+  ({
+    thread,
+    repo,
+    prompt,
+    context,
+    before,
+    userId,
+    snapshot,
+    plugins,
+  }: ConversationRun): Promise<boolean> => {
     const { teamId, channelId, threadTs } = thread
     const { newId = randomUUID } = deps
     const extra = { ...(userId && { userId }), ...(plugins && { plugins }) }
-    const conversation = { channelId, repo, prompt, ...extra }
+    const conversation = {
+      channelId,
+      repo,
+      prompt,
+      ...extra,
+      ...(context && { context }),
+      ...(before && { before }),
+    }
     return hand(deps, {
       ...{ id: newId(), teamId, threadTs, conversation },
       ...(snapshot && { snapshot }),

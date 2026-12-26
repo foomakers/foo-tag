@@ -41,7 +41,7 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
      on its PATH. The service runs `pi --mode rpc` inside that image.
      The setting is checked at startup. See [Coding agents](#coding-agents) to add Claude Code.
-   - The service opens two sockets per job and mounts them read-only: `/run/model-proxy.sock` for
+   - The service opens two sockets per container and mounts them read-only: `/run/model-proxy.sock` for
      the model, `/run/credential-proxy.sock` for the channel's Connectors. Remove
      `PI_CREDENTIAL_PROXY_SOCKET` from older settings: it is ignored.
 7. **Service restart commands** (optional overrides): `LEARNN_START_CMD` / `LEARNN_STOP_CMD` /
@@ -351,21 +351,44 @@ Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambd
 Only CDK synth and the emulator were exercised; every AWS step below is **unverified**.
 
 1. SSM SecureStrings (unverified): `/foo-tag/serverless/env` (also read by the runner; add `ANTHROPIC_API_KEY`, `PI_IMAGE` and the Connector keys named by `keyRef`; for Managed Agents `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`) and `/foo-tag/serverless/clone-token` (repository read token, used only at first boot).
-2. Optional CDK context: `idleStopMinutes` (default 5), `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
-3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
+2. Two independent idle timers ([ADR-025](../.pair/adoption/tech/adr/adr-025-sandbox-outlives-its-run.md)):
+
+   | Timer | Where | Default | Starts | Ends |
+   | --- | --- | --- | --- | --- |
+   | Auto-stop | Each pi environment, **Ambienti** → **Auto-stop (minuti)**, 0–240; applies to sandboxes created later | 30 | When a run of the thread ends | The container and its unsaved files |
+   | `idleStopMinutes` | CDK context | 5 | When the last container stopped and the queue is empty | The runner instance |
+
+   With the defaults the instance powers off about 35 minutes after the last run. Auto-stop 0, or no environment, ends the container with its run. Between runs a container has no process and no valid capability. At four containers a new start stops the one idle for longest. A restart of `runner.service` removes the containers recorded before it.
+
+   Other optional CDK context: `runnerInstanceType` (default `t4g.medium`), `volumeGib` (30), `repoUrl`, `ref`.
+3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` without containers. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
 5. On the instance, build the image named by `PI_IMAGE` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without it every pi run answers that the sandbox is unavailable (unverified).
-6. A thread whose environment uses pi or Claude Code hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider key from `KEYS_PATH`. Only pi uses Connectors. The runner role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, only the id of the member who asked. Deploy worker and runner together. An older runner refuses a conversation request. A request from an older worker runs without Connector tools.
-7. Connectors in pi sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no run is active. Real servers and AWS are unverified.
-8. Network rules ([ADR-025](../.pair/adoption/tech/adr/adr-025-sandbox-network-rules.md)): an org admin sets **Rete** on **Ambienti** for later pi and Managed Agents starts. Claude Code has no egress socket. `Nessuna` is the default of a new environment. `Senza regole (come prima)` is the earlier behaviour: no network on pi, `ANTHROPIC_ENVIRONMENT_ID` on Managed Agents. Deploy worker and runner together: an older one cannot read an environment with rules.
+6. A thread whose environment uses pi or Claude Code hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider and Connector keys saved in the console (`KEYS_PATH`); its role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, which carries the member id, thread context and plugin selection. Deploy worker and runner together: an older runner refuses a conversation request, and a request from an older worker runs without Connector tools. A runner from before ADR-025 ignores the thread context. Claude Code runs once without Connectors, plugins or container reuse.
+7. Connectors in pi sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no sandbox remains. Real servers and AWS are unverified.
+8. Network rules ([ADR-026](../.pair/adoption/tech/adr/adr-026-sandbox-network-rules.md)): an org admin sets **Rete** on **Ambienti** for later pi and Managed Agents starts. Claude Code has no egress socket. `Nessuna` is the default of a new environment. `Senza regole (come prima)` is the earlier behaviour: no network on pi, `ANTHROPIC_ENVIRONMENT_ID` on Managed Agents. Deploy worker and runner together: an older one cannot read an environment with rules.
+   - A kept sandbox retains its initial network rules. Stop it before testing edits. An idle pi proxy refuses connections.
    - Owner check, per agent and level: call an allowed and a blocked host. pi answers 403 and logs `sandbox.egress.denied` with run, host, port and reason. On Managed Agents the call fails at Anthropic; look for `sandbox.network.applied` in the worker log.
    - pi reaches public addresses only, on ports 80 and 443, through `/run/egress-proxy.sock`. On the runner, instance metadata is always refused.
    - Nothing starts: the egress socket could not open, its self-test failed, or Anthropic did not confirm the rules.
    - With network rules and a setup script, Managed Agents needs a separate turn. A blocked command, a modified command or no confirmed Bash result within 60 seconds stops the start. Check the setup turn in Anthropic. The task and thread locks wait for success.
-   - A crash can leave stale `egress-*` folders in the temporary directory: delete them when no run is active.
+   - A crash can leave stale `egress-*` folders in the temporary directory: delete them when no sandbox remains.
    - Before a downgrade, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules. The cloud environments named `foo-tag <environment id>` stay in the Anthropic account: delete them there.
    - Real Anthropic environments and AWS are unverified.
-9. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
+9. Going back to a version before ADR-025 (commands exercised on DynamoDB Local only): it refuses environments that have an auto-stop time, and then no sandbox starts. First remove the field from each pi environment, with `<id>` from the first command:
+
+   ```sh
+   aws dynamodb query --table-name "$TABLE" --consistent-read \
+     --key-condition-expression 'pk = :pk AND begins_with(sk, :env)' \
+     --expression-attribute-values '{":pk":{"S":"ENVIRONMENTS"},":env":{"S":"ENV#"}}' \
+     --query 'Items[].sk.S'
+   aws dynamodb update-item --table-name "$TABLE" \
+     --key '{"pk":{"S":"ENVIRONMENTS"},"sk":{"S":"ENV#<id>"}}' \
+     --update-expression 'REMOVE doc.autoStopMinutes' \
+     --condition-expression 'attribute_exists(pk)'
+   ```
+
+10. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol
 

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { issueCapability } from '../model-proxy/capability.js'
-import { listenModelSocket, openSocketLease, type ModelRequest } from '../model-proxy/server.js'
+import { socketChannels, type ProxySocket } from '../model-proxy/server.js'
 import type { RunRequester } from '../sandbox-provider.js'
 import type { ConnectorsFor, SandboxConnectors } from './bridge.js'
 
@@ -36,38 +36,6 @@ async function answer(connectors: SandboxConnectors, runId: string, body: unknow
   return Response.json({ jsonrpc: '2.0', id: rpc.id ?? null, ...reply })
 }
 
-async function openConnectorLease(
-  socketRoot: string,
-  ttlMs: number,
-  connectors: SandboxConnectors,
-) {
-  const token = randomBytes(32).toString('hex')
-  let admit: ((req: ModelRequest) => string | undefined) | undefined
-  let closed = false
-  const socket = await openSocketLease(socketRoot, 'conn-', path =>
-    listenModelSocket(path, async req => {
-      const runId = admit?.(req)
-      return runId ? answer(connectors, runId, req.body) : new Response(null, { status: 403 })
-    }),
-  )
-  return {
-    token,
-    uncertain: () => connectors.uncertain(),
-    socket: { hostPath: socket.hostPath, containerPath: connectorSocketPath },
-    close() {
-      closed = true
-      admit = undefined
-      return socket.close()
-    },
-    activate(job: string) {
-      if (closed || admit) throw new Error('connector lease already activated or closed')
-      const context = { job, run: `run-${job}`, generation: 1 }
-      const cap = issueCapability(context, Date.now() + ttlMs, token)
-      admit = req => (cap.validate(req.token, context, Date.now()) ? context.run : undefined)
-    },
-  }
-}
-
 export function createConnectorProxy({
   socketRoot,
   ttlMs,
@@ -77,10 +45,33 @@ export function createConnectorProxy({
   ttlMs: number
   connectors?: ConnectorsFor
 }) {
+  const channelFor = socketChannels(socketRoot, 'conn-', connectorSocketPath)
   return {
-    async open(requester?: RunRequester) {
+    async open(requester?: RunRequester, socket?: ProxySocket) {
       const served = requester && connectors ? connectors(requester) : NONE
-      return openConnectorLease(socketRoot, ttlMs, served)
+      const channel = await channelFor(socket)
+      const token = randomBytes(32).toString('hex')
+      let used = false
+      return {
+        token,
+        uncertain: () => served.uncertain(),
+        socket: channel.socket,
+        close(keepSocket = false) {
+          used = true
+          return channel.close(keepSocket)
+        },
+        activate(job: string) {
+          if (used) throw new Error('connector lease already activated or closed')
+          used = true
+          const context = { job, run: `run-${job}`, generation: 1 }
+          const cap = issueCapability(context, Date.now() + ttlMs, token)
+          channel.serve(async req =>
+            cap.validate(req.token, context, Date.now())
+              ? answer(served, context.run, req.body)
+              : new Response(null, { status: 403 }),
+          )
+        },
+      }
     },
   }
 }

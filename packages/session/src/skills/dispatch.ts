@@ -6,7 +6,13 @@
  * is owned by #55, not widened here (untrusted clone content never widens
  * grants).
  */
-import { type AdmissionStore, type AppConfig, type Logger, type ThreadRun } from '@learnn/shared'
+import {
+  type AdmissionStore,
+  type AppConfig,
+  type Logger,
+  type ThreadRun,
+  type ThreadSandbox,
+} from '@learnn/shared'
 import {
   RunTracker,
   type ProposeMemory,
@@ -168,6 +174,8 @@ export interface SkillCommandDeps extends Pick<SkillMetrics, 'timings' | 'activi
   readonly logger: Logger
   /** Budget used/blocks for `status`; absent ⇒ cost shown as not tracked. */
   readonly budget?: () => BudgetView | Promise<BudgetView>
+  /** The state of the thread's sandbox, by job key. */
+  readonly sandboxState?: (conversation: string) => Promise<ThreadSandbox['state'] | 'none'>
   /** Uncertain external writes shown by `status`; absent ⇒ not listed. */
   readonly uncertainOperations?: () =>
     | readonly UncertainOperationView[]
@@ -607,20 +615,13 @@ async function connectorViews(deps: Pick<SkillCommandDeps, 'connectors'>) {
   )
 }
 
-/**
- * Reply with the thread status. The status mention is already registered, so it
- * is excluded from the pending count (it is not a pending input of its own).
- */
-export async function postStatus(
-  deps: Pick<
-    SkillCommandDeps,
-    'inputs' | 'publisher' | 'budget' | 'connectors' | 'uncertainOperations'
-  >,
+async function pendingInputs(
+  { inputs }: Pick<SkillCommandDeps, 'inputs'>,
   ctx: SkillCommandContext,
-): Promise<void> {
+) {
   const mentions = Math.max(
     0,
-    (await deps.inputs.pendingCount(ctx.channelId, ctx.threadTs)) - (ctx.registered ? 1 : 0),
+    (await inputs.pendingCount(ctx.channelId, ctx.threadTs)) - (ctx.registered ? 1 : 0),
   )
   const job = ctx.jobs?.get(jobKey(ctx))
   const queued =
@@ -629,6 +630,21 @@ export async function postStatus(
       previousQueueId(job),
       legacyThreadQueue(ctx),
     )) ?? 0
+  return mentions + queued + (job?.queuedInputs.length ?? 0)
+}
+
+/**
+ * Reply with the thread status. The status mention is already registered, so it
+ * is excluded from the pending count (it is not a pending input of its own).
+ */
+export async function postStatus(
+  deps: Pick<
+    SkillCommandDeps,
+    'inputs' | 'publisher' | 'budget' | 'connectors' | 'uncertainOperations' | 'sandboxState'
+  >,
+  ctx: SkillCommandContext,
+): Promise<void> {
+  const pending = await pendingInputs(deps, ctx)
   const connectors = await connectorViews(deps)
   await post(
     deps,
@@ -636,7 +652,8 @@ export async function postStatus(
     presentStatus({
       repo: ctx.repo,
       channelId: ctx.channelId,
-      pending: mentions + queued + (job?.queuedInputs.length ?? 0),
+      pending,
+      ...(deps.sandboxState && { sandbox: await deps.sandboxState(jobKey(ctx)) }),
       ...(deps.budget && { budget: await deps.budget() }),
       ...(connectors ? { connectors } : {}),
       ...(deps.uncertainOperations ? { uncertain: await deps.uncertainOperations() } : {}),

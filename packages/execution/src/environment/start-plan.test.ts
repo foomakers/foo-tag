@@ -72,6 +72,14 @@ describe('planSandboxStart', () => {
     expect(plan({ thread })).not.toHaveProperty('snapshot.network')
   })
 
+  it('takes the auto-stop time of pi, as saved (#165)', () => {
+    expect(plan({ environment: { ...pi, autoStopMinutes: 0 } })).toMatchObject({
+      snapshot: { autoStopMinutes: 0 },
+    })
+    const { snapshot } = plan({ environment: pi }) as { snapshot: object }
+    expect(snapshot).not.toHaveProperty('autoStopMinutes')
+  })
+
   it('prefers the model and effort of the thread', () => {
     const environment = { ...pi, provider: 'openai', model: 'gpt-x' } as const
     expect(plan({ environment, thread: { effort: 'high' } })).toMatchObject({

@@ -10,6 +10,8 @@ import type {
   Readable,
   RunCheckpoint,
   RunCheckpointRepository,
+  ThreadSandbox,
+  ThreadSandboxRepository,
 } from '@learnn/shared'
 import type { Db } from './open.js'
 import { readIfPresent } from './read.js'
@@ -136,6 +138,29 @@ export class SqliteRunCheckpoints implements RunCheckpointRepository {
   }
 }
 
+/** Thread sandboxes as one JSON document per conversation. */
+function threadSandboxes(db: Db): ThreadSandboxRepository {
+  db.exec(`CREATE TABLE IF NOT EXISTS thread_sandboxes (
+    conversation TEXT PRIMARY KEY, body TEXT NOT NULL
+  )`)
+  const parse = (row: unknown) => JSON.parse((row as { body: string }).body) as ThreadSandbox
+  return {
+    get: async conversation => {
+      const row = db
+        .prepare('SELECT body FROM thread_sandboxes WHERE conversation = ?')
+        .get(conversation)
+      return row === undefined ? undefined : parse(row)
+    },
+    put: async sandbox => {
+      db.prepare('INSERT OR REPLACE INTO thread_sandboxes (conversation, body) VALUES (?, ?)').run(
+        sandbox.conversation,
+        JSON.stringify(sandbox),
+      )
+    },
+    list: async () => db.prepare('SELECT body FROM thread_sandboxes').all().map(parse),
+  }
+}
+
 /** The execution ports over one database, with their tables applied. */
 export function executionStore(db: Db): ExecutionStore {
   return {
@@ -143,5 +168,6 @@ export function executionStore(db: Db): ExecutionStore {
     modelAudit: new ProxyAuditStore(db),
     egressDenials: new SqliteEgressDenials(db),
     runCheckpoints: new SqliteRunCheckpoints(db),
+    threadSandboxes: threadSandboxes(db),
   }
 }

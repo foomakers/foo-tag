@@ -156,6 +156,8 @@ export {
   presentUnlinkRefused,
   presentUnlinkClickExpired,
   presentStopConfirmed,
+  presentRestore,
+  presentIdleSandboxStopped,
   presentAlreadyStopped,
   presentResumeConfirmed,
   presentResumeStillBlocked,

@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Docker'
-description: Esegui pi o Claude Code in un container Docker isolato per ogni job.
-sourceRevision: dd705381e7b7
+description: Esegui pi o Claude Code in un container Docker isolato.
+sourceRevision: 8b952d5575ec
 ---
 
-L’[ambiente](/docs/operations/configuration#ambienti) del thread determina se usare **pi** o **Claude Code**. Ogni job ha un container e un clone del repository a un commit fisso. Il servizio gira sull’host come processo Node. I passi seguenti preparano l’agent di default, `pi --mode rpc`.
+L’[ambiente](/docs/operations/configuration#ambienti) del thread determina se usare **pi** o **Claude Code**. Ogni sandbox parte da un clone del repository a un commit fisso. Il servizio gira sull’host come processo Node. I passi seguenti preparano l’agent di default, `pi --mode rpc`.
 
 ## Requisiti
 
@@ -41,7 +41,7 @@ PI_IMAGE=learnn-pi:1.4.0
 pnpm --filter @learnn/service start
 ```
 
-Il model proxy è il servizio stesso: ogni job riceve un proprio socket privato del modello in `/run/model-proxy.sock` e una capability a scadenza legata a job, run e generazione. Il servizio autorizza ogni richiesta, accetta solo provider, modello ed effort dell’esecuzione, applica i [budget](/docs/operations/budgets), poi chiama quel provider. Non ne prova mai un altro. Apre anche un secondo socket privato per job, `/run/credential-proxy.sock`, per gli [strumenti aziendali](#strumenti-aziendali). Non c'è alcun socket da creare.
+Il model proxy è il servizio stesso: ogni container riceve un proprio socket privato del modello in `/run/model-proxy.sock` e una capability a scadenza legata a job, run e generazione. Il servizio autorizza ogni richiesta, accetta solo provider, modello ed effort dell’esecuzione, applica i [budget](/docs/operations/budgets), poi chiama quel provider. Non ne prova mai un altro. Apre anche un secondo socket privato per container, `/run/credential-proxy.sock`, per gli [strumenti aziendali](#strumenti-aziendali). Non c'è alcun socket da creare.
 
 ## Agent di programmazione
 
@@ -98,7 +98,7 @@ Prova: chiedi una modifica al codice, invia `tune`, scegli un altro effort e pre
 
 Solo pi usa il proxy di uscita. Claude Code e il suo script di setup non hanno accesso alla rete esterna.
 
-Il container non ha rete a nessun livello. Quando il suo ambiente ha [regole di rete](/docs/operations/configuration#regole-di-rete), il servizio apre per il job un terzo socket, `/run/egress-proxy.sock`, e imposta le variabili del proxy (`HTTP_PROXY`, `HTTPS_PROXY`) per lo script di setup e per pi. Senza regole non c’è socket né uscita.
+Il container non ha rete a nessun livello. Quando il suo ambiente ha [regole di rete](/docs/operations/configuration#regole-di-rete), il servizio apre per il container un terzo socket, `/run/egress-proxy.sock`, e imposta le variabili del proxy (`HTTP_PROXY`, `HTTPS_PROXY`) per lo script di setup e per pi. Senza regole non c’è socket né uscita.
 
 Con `Limitata` e i domini `github.com, *.npmjs.org`:
 
@@ -118,12 +118,30 @@ Con `Limitata` e i domini `github.com, *.npmjs.org`:
 
 ![Pagina “Ambienti” della console: l’ambiente pi “Web app” è su Limitata con i domini github.com e *.npmjs.org](/images/console/environments.png)
 
+## Tra una richiesta e l’altra
+
+Claude Code si ferma a fine esecuzione. Solo **pi** può riutilizzare un container.
+
+Dopo un’esecuzione, il container e i suoi file aspettano la prossima richiesta del thread che ha bisogno del codice. Aspettano per i minuti di **auto-stop** del suo ambiente: da 0 a 240, 30 se non indicati. Li imposta un admin org nella pagina **Ambienti** della console, e una modifica vale per le sandbox create dopo. Con 0, o senza ambiente, il container finisce con la sua esecuzione.
+
+![Pagina “Ambienti” della console: Managed Agents dice “Spegnimento automatico”, pi “Spegnimento dopo 30 minuti”, Web app “Spegnimento dopo 60 minuti”; nel modulo di Web app il campo “Auto-stop (minuti)” contiene 60](/images/console/environments.png)
+
+| Prossima richiesta | Cosa succede |
+| --- | --- |
+| Entro i minuti | Lo stesso container, comprese le modifiche non salvate. pi riparte e riceve le richieste e i risultati precedenti del thread |
+| Più tardi, o dopo `stop`, `close`, `redo` o un crash | Un container nuovo al commit attuale del repository, con le stesse informazioni. Il messaggio di avanzamento inizia con `New sandbox at commit …`. Le modifiche precedenti non salvate non ci sono |
+
+- In attesa il container non esegue alcun agent. Entrambi i socket rifiutano le richieste. Ogni esecuzione riceve nuove credenziali e le skill aggiornate dei plugin.
+- Esistono al massimo 4 container, compresi quelli in attesa. Al limite, un nuovo avvio ferma quello inattivo da più tempo.
+- `run <skill>` riceve sempre un container proprio, che finisce con l’esecuzione.
+- Il runner EC2 dello stack serverless ha un timer suo. Si spegne `idleStopMinutes` (predefinito 5) dopo l’arresto dell’ultimo container: con i valori predefiniti, circa 35 minuti dopo l’ultima esecuzione.
+
 ## Strumenti aziendali
 
 pi può chiamare i [Connector](/docs/operations/configuration#connectors) del canale del thread, con le regole della chat: stessi strumenti, stesse scritture abilitate, stesso audit. Sull'host non c'è nulla da configurare.
 
 1. Un admin concede uno strumento al canale, qui `get_account` del Connector `crm` al canale C1.
-2. Quando la sandbox parte, pi registra gli strumenti concessi. Li chiama tramite un socket che il servizio ha aperto solo per questo job.
+2. A ogni esecuzione pi registra gli strumenti concessi e usa il socket del container con un token valido solo per quella esecuzione.
 3. A ogni chiamata il servizio ricontrolla il permesso, aggiunge la chiave e restituisce il risultato. La chiave non entra mai nel container.
 
 ![Pannello della console per il Connector sintetico crm: chiave mostrata con gli ultimi 4 caratteri, get_account segnato come lettura e abilitato, due tool di scrittura spenti, canale C1 scelto](/images/console/connector.png)
@@ -135,7 +153,7 @@ Se l'admin toglie C1 da `crm` durante l'esecuzione, la chiamata successiva è ri
 | `crm__get_account` con `{"id":"acme"}` | `Acme, active` | `ok` |
 | la stessa, dopo la modifica | errore: `tool crm__get_account is not available` | `rejected-grant`, chiave non letta |
 
-Questi risultati vengono da un replay automatico con un Connector sintetico, non da uno strumento reale. Uno strumento aggiunto durante l'esecuzione è offerto dal prossimo avvio di una sandbox. Per fermare tutti gli strumenti aziendali, togli il canale dai suoi Connector. I file di un repository possono contenere istruzioni ostili e le scritture abilitate partono senza conferma: vedi [Sicurezza](/docs/concepts/security#credential-proxy).
+Questi risultati vengono da un replay automatico con un Connector sintetico, non da uno strumento reale. Uno strumento aggiunto durante l'esecuzione è offerto dalla prossima esecuzione. Per fermare tutti gli strumenti aziendali, togli il canale dai suoi Connector. I file di un repository possono contenere istruzioni ostili e le scritture abilitate partono senza conferma: vedi [Sicurezza](/docs/concepts/security#credential-proxy).
 
 ## Cosa riceve il container
 
@@ -161,7 +179,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 | --- | --- |
 | Il servizio non parte e cita `PI_IMAGE` | Vuota, con spazi o che inizia con `-`. Usa un riferimento a immagine semplice. |
 | pi non ha strumenti aziendali | Il canale non ha Connector, o la selezione del thread lo esclude: controlla i canali del Connector e `tune`. Gli strumenti si leggono all'avvio della sandbox. |
-| Uno strumento risponde `connector request refused`, o nella directory temporanea resta una cartella `conn-*` | Il socket è di un'esecuzione terminata, o la sua capability di 24 ore è scaduta: avvia una nuova esecuzione. Un crash del servizio può lasciare la cartella: eliminala quando non ci sono esecuzioni attive. |
+| Uno strumento risponde `connector request refused`, o nella directory temporanea resta una cartella `conn-*` | Il socket rifiuta le chiamate quando la sandbox è inattiva o quando scade il token di 24 ore. Avvia una nuova esecuzione per ottenere un nuovo token. Dopo un crash, elimina le cartelle residue solo quando tutti i container sono fermi, compresi quelli inattivi. |
 | Un download o uno script di setup fallisce con 403 | Le regole dell’ambiente bloccano l’host: cerca `sandbox.egress.denied` nel log del servizio, poi chiedi a un admin org di aggiungere il dominio. |
 | Job rifiutato con messaggio sulle risorse | Disco o memoria liberi sotto `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, oppure 4 esecuzioni attive (il job si accoda). |
 | `unsafe-spec` o rifiuto dell'isolamento | La specifica del container non ha superato il profilo di isolamento (immagine, socket). Ricontrolla `PI_IMAGE`. Se è valida, trattalo come bug e segnalalo. |

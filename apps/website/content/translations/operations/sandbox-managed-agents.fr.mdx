@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Exécutez chaque job dans une session cloud gérée par Anthropic, sans infrastructure de sandbox de votre côté.'
-sourceRevision: f82f352aaea8
+sourceRevision: 423cf112746f
 ---
 
-Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **Managed Agents**. Chaque job est une session Claude Managed Agents (bêta, header `managed-agents-2026-04-01`) dans un environnement cloud Anthropic, avec le dépôt monté à un commit fixe. Le **service lui-même tourne toujours sur votre hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui, et vous n’avez pas besoin de Docker.
+Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **Managed Agents**. Chaque sandbox utilise une session Claude Managed Agents (bêta, header `managed-agents-2026-04-01`) dans un environnement cloud Anthropic, avec le dépôt monté à un commit fixe. Le **service lui-même tourne toujours sur votre hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui, et vous n’avez pas besoin de Docker.
 
 ## Prérequis
 
@@ -69,6 +69,22 @@ Quand l’environnement du fil a des [règles réseau](/docs/operations/configur
 - Le service ne supprime jamais ces environnements cloud : retirez-les dans votre compte Anthropic.
 
 ![Page « Ambienti » de la console : la carte « Managed Agents » indique « Rete: senza regole », elle utilise donc l’environnement que vous avez créé](/images/console/environments.png)
+
+## Entre deux demandes
+
+Une session inactive attend chez Anthropic et il n’y a rien à régler : son environnement affiche **Auto-stop** comme `automatico`. La prochaine demande du fil qui a besoin de code continue la même session, avec ses fichiers et son historique. Le message de progression commence par `Session resumed, with its files and history.`
+
+![Formulaire de l’environnement Managed Agents sur la page « Ambienti » de la console : le champ « Auto-stop » est désactivé et indique « automatico »](/images/console/environment-managed.png)
+
+Une nouvelle session démarre plutôt quand :
+
+- Anthropic refuse l’ancienne, par exemple parce qu’elle a été archivée ou supprimée ;
+- 30 jours ont passé depuis son démarrage. Anthropic ne [conserve pas les fichiers](https://platform.claude.com/docs/en/managed-agents/events-and-streaming) plus longtemps, quelle que soit l’activité ;
+- quelqu’un a envoyé `stop`, `close` ou `redo`, ou la dernière exécution a échoué.
+
+Elle s’ouvre au commit actuel du dépôt et reçoit les demandes et les résultats précédents du fil. Le message de progression commence par `New sandbox at commit …` : les modifications précédentes non enregistrées n’y sont pas.
+
+Si la demande n’atteint pas Anthropic, le fil indique que le sandbox est indisponible. Envoyez-la de nouveau : la session est toujours là. `run <skill>` ouvre toujours sa propre session.
 
 ## Outils de l’entreprise
 

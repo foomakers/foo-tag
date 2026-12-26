@@ -3,7 +3,7 @@ import { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
 import { DockerPiSandboxProvider } from '../docker-pi/provider.js'
 import { FakeDockerRuntime } from '../test-utils/index.js'
 import type { SandboxProvider } from '../sandbox-provider.js'
-import { runSandboxProviderContract } from './sandbox-provider-contract.js'
+import { runKeptSandboxContract, runSandboxProviderContract } from './sandbox-provider-contract.js'
 
 // docker-pi runs the SAME shared contract suite as the fake and managed-agents
 // (AC-5), driven by a scripted fake pi. jobId === container id.
@@ -30,3 +30,4 @@ function complete(provider: SandboxProvider, jobId: string): Promise<void> {
 }
 
 runSandboxProviderContract('DockerPiSandboxProvider', makeProvider, complete)
+runKeptSandboxContract('DockerPiSandboxProvider', makeProvider, complete)

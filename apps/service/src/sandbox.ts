@@ -4,6 +4,7 @@ import {
   AnthropicManagedAgentsSdk,
   type AnthropicManagedAgentsOptions,
   createProviderResolver,
+  type DockerPiSandboxProvider,
   type Continuation,
   type ConnectorsFor,
   type ManagedAgentsProviderDeps,
@@ -50,6 +51,7 @@ export const hasManagedAgents = (env: NodeJS.ProcessEnv): boolean =>
   !!env['ANTHROPIC_AGENT_ID']?.trim() && !!env['ANTHROPIC_ENVIRONMENT_ID']?.trim()
 
 type JobOwner = SandboxProvider & { has(jobId: string): boolean }
+type PiOwner = JobOwner & Pick<DockerPiSandboxProvider, 'kept' | 'stopKept' | 'stopWaiting'>
 
 interface ProviderOptions {
   /** Serverless: runs are read from history and continue across invocations. */
@@ -59,7 +61,7 @@ interface ProviderOptions {
   env?: NodeJS.ProcessEnv | undefined
   onLeftOut?: ReportLeftOut | undefined
   /** Builds docker-pi where containers run; absent in Lambda. */
-  docker?: (() => JobOwner) | undefined
+  docker?: (() => PiOwner) | undefined
   /** Connector tools of the Managed Agents runs; docker-pi gets them from `docker`. */
   connectors?: ConnectorsFor | undefined
   /** What Managed Agents needs to apply network rules; without it they are refused. */
@@ -69,13 +71,10 @@ interface ProviderOptions {
 /**
  * The provider an environment names, else the channel's configured one. Resolved only for a sandbox
  * route, so its availability cannot disable read-only replies.
+ * A failed checkout falls back to the remote head. A null checkout refuses an unbound repository.
  */
 export function configuredProvider(
   config: AppConfig,
-  /**
-   * The checkout's commit and skills for a repository; failing falls back to the remote head,
-   * `null` refuses a repository no channel may use.
-   */
   checkedOut?: (repo: string, request?: StartJobRequest) => Promise<SessionMount | null> | null,
   options: ProviderOptions = {},
 ) {
@@ -95,7 +94,7 @@ export function configuredProvider(
   }
   // One instance each keeps its jobs, so a later `stop` reaches a run an earlier mention started.
   let managed: ManagedAgentsSandboxProvider | undefined
-  let pi: JobOwner | undefined
+  let pi: PiOwner | undefined
   const openManaged = () =>
     (managed ??= new ManagedAgentsSandboxProvider({
       sdk: managedAgentsSdk(config, undefined, tokens, env),
@@ -114,9 +113,11 @@ export function configuredProvider(
     return createProviderResolver(chosen, factories).resolve(channelId)
   }
   return Object.assign(resolve, {
-    ownerOf: (jobId: string): SandboxProvider | undefined =>
-      [managed, pi].find(provider => provider?.has(jobId)),
+    ownerOf: (id: string): SandboxProvider | undefined => [managed, pi].find(p => p?.has(id)),
     managed: openManaged,
+    /** pi sandboxes waiting for their thread's next run. */
+    stopWaiting: async (key: string) => pi?.stopWaiting(key),
+    kept: { count: () => pi?.kept ?? 0, stop: async () => pi?.stopKept() },
   })
 }
 

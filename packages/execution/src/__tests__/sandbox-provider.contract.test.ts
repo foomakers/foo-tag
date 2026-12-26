@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import { InMemoryFakeSandboxProvider } from '../test-utils/index.js'
-import { runSandboxProviderContract } from './sandbox-provider-contract.js'
+import { runKeptSandboxContract, runSandboxProviderContract } from './sandbox-provider-contract.js'
 
 // The fake is the first SandboxProvider implementation; it runs the shared
 // contract suite that the real providers will reuse (ADR-004, AC-5).
-runSandboxProviderContract(
+const suite = [
   'InMemoryFakeSandboxProvider',
   () => new InMemoryFakeSandboxProvider(),
   (provider, jobId) => (provider as InMemoryFakeSandboxProvider).complete(jobId),
-)
+] satisfies Parameters<typeof runSandboxProviderContract>
+runSandboxProviderContract(...suite)
+runKeptSandboxContract(...suite)
 
 describe('InMemoryFakeSandboxProvider specifics', () => {
   it('echoes each input as output and records it in the result', async () => {

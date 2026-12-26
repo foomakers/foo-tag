@@ -1,5 +1,5 @@
 import { lookup } from 'node:dns/promises'
-import { connect } from 'node:net'
+import { connect, type Socket } from 'node:net'
 import type { EgressDenialReason, EgressDenials, Logger, NetworkRules } from '@learnn/shared'
 import { openSocketLease } from '../model-proxy/server.js'
 import { decideEgress } from './policy.js'
@@ -18,28 +18,33 @@ interface EgressProxyDeps {
 const lookupAll = async (name: string) =>
   (await lookup(name, { all: true })).map(({ address }) => address)
 
-export function createEgressProxy({
-  socketRoot,
-  denials,
-  logger,
-  resolve = lookupAll,
-  dial = (host, port) => connect({ host, port }),
-}: EgressProxyDeps) {
-  async function record(runId: string, { host, port }: EgressTarget, reason: EgressDenialReason) {
-    logger.warn({ event: 'sandbox.egress.denied', runId, host, port, reason }, 'egress denied')
-    try {
-      await denials.append({ run: runId, host, port, reason, timestamp: Date.now() })
-    } catch (err) {
-      logger.error(
-        { event: 'sandbox.egress.denial.failed', runId, err },
-        'egress denial not stored',
-      )
-    }
+async function record(
+  { logger, denials }: EgressProxyDeps,
+  runId: string,
+  { host, port }: EgressTarget,
+  reason: EgressDenialReason,
+) {
+  logger.warn({ event: 'sandbox.egress.denied', runId, host, port, reason }, 'egress denied')
+  try {
+    await denials.append({ run: runId, host, port, reason, timestamp: Date.now() })
+  } catch (err) {
+    logger.error({ event: 'sandbox.egress.denial.failed', runId, err }, 'egress denial not stored')
   }
+}
 
+export function createEgressProxy(deps: EgressProxyDeps) {
+  const {
+    socketRoot,
+    resolve = lookupAll,
+    dial = (host: string, port: number) => connect({ host, port }),
+  } = deps
   return {
-    /** The socket is the job's identity: it serves one run, under the rules it was opened with. */
+    /** The container keeps its mount and initial rules. Only an active run can use it. */
     async open(network: NetworkRules) {
+      const clients = new Set<Socket>()
+      const disconnect = () => {
+        for (const client of clients) client.destroy()
+      }
       let run: string | undefined
       let closed = false
       const admit = async (target: EgressTarget) => {
@@ -47,21 +52,24 @@ export function createEgressProxy({
         if (!runId) return undefined
         const decision = await decideEgress(network, target, resolve)
         if ('address' in decision) return decision.address
-        await record(runId, target, decision.refused)
+        await record(deps, runId, target, decision.refused)
         return undefined
       }
       const socket = await openSocketLease(socketRoot, 'egress-', path =>
-        listenEgressSocket(path, { admit, dial }),
+        listenEgressSocket(path, { admit, dial }, clients),
       )
       return {
         socket: { hostPath: socket.hostPath, containerPath: egressSocketPath },
-        close() {
-          closed = true
+        async close(keepSocket = false) {
           run = undefined
-          return socket.close()
+          disconnect()
+          if (keepSocket) return
+          closed = true
+          await socket.close()
         },
         activate(job: string) {
           if (closed || run) throw new Error('egress lease already activated or closed')
+          disconnect()
           run = `run-${job}`
         },
       }
