@@ -147,10 +147,21 @@ function describeAgents(factory: StorageFactory): void {
       expect(await config.getAgent(agent.id)).toStrictEqual(off)
     })
   })
-  describeAgentRejects(factory)
+  describeAgentGuards(factory)
 }
 
-function describeAgentRejects(factory: StorageFactory): void {
+function describeAgentGuards(factory: StorageFactory): void {
+  it('config port agents (#169) rejects expiry of a lease the runner renewed', async () => {
+    const config = await fresh(factory)
+    const queued = { ...installing, lease: { phase: 'queued', expiresAt: 1000 } } as const
+    const building = { ...installing, lease: { phase: 'building', expiresAt: 2000 } } as const
+    const failed = { ...agent, state: 'failed', reason: 'Installation timed out' } as const
+    expect(await config.putAgent(queued, undefined)).toBe(true)
+    expect(await config.putAgent(building, queued)).toBe(true)
+    expect(await config.putAgent(failed, queued)).toBe(false)
+    expect(await config.getAgent(agent.id)).toStrictEqual(building)
+  })
+
   it.each([
     { ...installing, id: 'managed-agents' },
     { ...installing, id: 'unknown' },

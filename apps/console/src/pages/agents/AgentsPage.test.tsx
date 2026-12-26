@@ -99,6 +99,7 @@ describe('Plugins e Agents', () => {
   it.each([
     ['Runner dispatch failed', /invio|coda|runner/i],
     ['Version check failed', /versione/i],
+    ['Installation timed out', /tempo.*scaduto/i],
   ] as const)('explains %s in Italian', async (reason, message) => {
     open([listed('failed', { reason })])
     const row = await claude()

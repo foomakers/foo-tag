@@ -1,7 +1,14 @@
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { seedPi } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { disableAgent, finishAgentBuild, installAgent, NodeDockerRuntime } from '../index.js'
+import {
+  disableAgent,
+  dispatchAgentBuild,
+  finishAgentBuild,
+  installAgent,
+  listAgents,
+  NodeDockerRuntime,
+} from '../index.js'
 import { dockerAgents } from './catalogue.js'
 
 const id = 'claude-code'
@@ -138,6 +145,106 @@ it('only builds the current attempt, even on a delayed delivery after retry', as
   await finishAgentBuild(store, second, runtime)
   expect(await store.getAgent(id)).toEqual(active)
   expect(calls.filter(c => c.args[0] === 'build')).toHaveLength(1)
+})
+
+function installClock() {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  return (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000)
+}
+
+it.each(['local', 'runner'])(
+  'recovers a lost %s build result after SQLite accepts writes again',
+  async path => {
+    const advance = installClock()
+    const { db, ports, close } = openSqliteStorage()
+    onTestFinished(close)
+    const store = ports.config
+    const runtime = new NodeDockerRuntime(async args => {
+      if (args[0] === 'version') return '29.5.2'
+      db.pragma('query_only = ON')
+      throw new Error('sensitive docker output')
+    })
+    if (path === 'local') {
+      await expect(installAgent(store, id, { runtime })).rejects.toMatchObject({
+        code: 'SQLITE_READONLY',
+      })
+    } else {
+      let attempt = ''
+      await installAgent(store, id, { dispatch: async value => void (attempt = value) })
+      await expect(finishAgentBuild(store, attempt, runtime)).rejects.toMatchObject({
+        code: 'SQLITE_READONLY',
+      })
+    }
+    db.pragma('query_only = OFF')
+    const retry = () => installAgent(store, id, { runtime: docker().runtime }, 'failed')
+    advance(14)
+    expect(await retry()).toBe(false)
+    advance(1)
+    const failed = { state: 'failed', reason: 'Installation timed out' }
+    expect((await listAgents(store))[1]).toMatchObject(failed)
+    expect(await store.getAgent(id)).toMatchObject(failed)
+    expect(await retry()).toBe(true)
+    expect(await store.getAgent(id)).toEqual(active)
+  },
+)
+
+it('ignores an expired queue delivery even before an admin refreshes the list', async () => {
+  const advance = installClock()
+  const store = configStore()
+  const attempts: string[] = []
+  const dispatch = async (attempt: string) => void attempts.push(attempt)
+  await installAgent(store, id, { dispatch })
+  advance(15)
+  const { runtime, calls } = docker()
+  await dispatchAgentBuild(store, attempts[0]!, dispatch)
+  await finishAgentBuild(store, attempts[0]!, runtime)
+  expect(attempts).toHaveLength(1)
+  expect(calls).toEqual([])
+  expect(await installAgent(store, id, { dispatch }, 'failed')).toBe(true)
+  expect(attempts).toHaveLength(2)
+  expect(attempts[1]).not.toBe(attempts[0])
+})
+
+it('makes an abandoned claim from before leases retryable', async () => {
+  const store = configStore()
+  await store.putAgent({ ...active, state: 'installing', attemptId: 'old' }, undefined)
+  expect((await listAgents(store))[1]).toMatchObject({ state: 'failed' })
+  expect(await installAgent(store, id, { runtime: docker().runtime }, 'failed')).toBe(true)
+})
+
+it('gives the runner its full build window and ignores a late completion after retry', async () => {
+  const advance = installClock()
+  const store = configStore()
+  const attempts: string[] = []
+  const dispatch = async (attempt: string) => void attempts.push(attempt)
+  await installAgent(store, id, { dispatch })
+  advance(14)
+  const started = Promise.withResolvers<void>()
+  const done = Promise.withResolvers<void>()
+  const runtime = new NodeDockerRuntime(async args => {
+    if (args[0] === 'build') {
+      started.resolve()
+      await done.promise
+    }
+    return reported
+  })
+  const completion = finishAgentBuild(store, attempts[0]!, runtime)
+  await started.promise
+  advance(2)
+  const duplicate = docker()
+  await finishAgentBuild(store, attempts[0]!, duplicate.runtime)
+  expect((await listAgents(store))[1]).toMatchObject({ state: 'installing' })
+  expect(duplicate.calls).toEqual([])
+  expect(await installAgent(store, id, { dispatch }, 'failed')).toBe(false)
+  advance(13)
+  const retried = await installAgent(store, id, { dispatch }, 'failed')
+  done.resolve()
+  await completion
+  expect(retried).toBe(true)
+  expect(await store.getAgent(id)).toMatchObject({ state: 'installing', attemptId: attempts[1] })
 })
 
 it.skipIf(process.env['AGENT_BUILD_CONTRACT'] !== '1')(
