@@ -69,7 +69,8 @@ const probingPi = `#!${process.execPath}
 const { providers } = JSON.parse(require('fs').readFileSync(process.env.PI_CODING_AGENT_DIR + '/models.json'))
 fetch(providers.anthropic.baseUrl + '/v1', { method: 'POST', body: '{}' }).then(response => {
   const env = Object.entries(process.env).filter(([name]) => /proxy/i.test(name))
-  console.log(JSON.stringify({ model: response.status, env: Object.fromEntries(env) }))
+  const offline = process.argv.includes('--offline')
+  console.log(JSON.stringify({ model: response.status, env: Object.fromEntries(env), offline }))
 })
 `
 
@@ -112,6 +113,11 @@ describe('egress of a job', () => {
   }
   const allowlist: NetworkRules = { level: 'allowlist', domains: ['github.com'] }
 
+  it('disables pi startup requests to pi.dev when network rules apply', async () => {
+    const { run } = await launch({ level: 'none' })
+    expect(JSON.parse((await run).stdout).offline).toBe(true)
+  })
+
   it('gives the script and pi a loopback proxy that reaches the socket', async () => {
     const variables = [{ name: 'HTTPS_PROXY', value: 'http://elsewhere:1' }]
     const script = 'node "$HOME/connect.cjs" github.com'
@@ -138,6 +144,6 @@ describe('egress of a job', () => {
 
   it('without rules sets no proxy', async () => {
     const { run } = await launch(undefined)
-    expect(JSON.parse((await run).stdout)).toEqual({ model: 200, env: {} })
+    expect(JSON.parse((await run).stdout)).toEqual({ model: 200, env: {}, offline: false })
   })
 })

@@ -44,6 +44,8 @@ export function modelCommand(
     'rpc',
     '--no-session',
     '--no-skills',
+    // Skip pi.dev startup checks to avoid spurious network denials.
+    ...(egress ? ['--offline'] : []),
     ...(effort ? ['--thinking', effort] : []),
     ...skills.flatMap(skill => ['--skill', '/workspace/' + skill]),
   ]

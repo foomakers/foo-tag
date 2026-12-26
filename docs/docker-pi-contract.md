@@ -60,6 +60,16 @@ What pi sends and the service accepts:
 
 An environment with network rules adds a third read-only socket, `/run/egress-proxy.sock`. The container still has only loopback. Without rules the container is the one above.
 
+On 2026-12-25, the isolation test and all five real pi cases passed on Docker Engine 29.5.2, Ubuntu 24.04 ARM64, Node 24.15.0 and pi 1.4.0. With rules enabled, pi starts with `--offline` to skip its catalog requests to `pi.dev`. Under `none`, the scripted model and Connector calls completed without an egress denial. Under `allowlist`, the test proxy forwarded an allowed CONNECT to a test double and recorded one refusal for a blocked host.
+
+Run both suites on the Docker host with the image and workspace above.
+
+```sh
+PI_ISOLATION_INTEGRATION=1 PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 \
+  PI_WORKSPACE="$workspace" PI_SOCKET_ROOT=/tmp \
+  pnpm --filter @learnn/execution test isolation.integration.test.ts real-pi.contract.test.ts
+```
+
 | Case | Expected | Covered by |
 | --- | --- | --- |
 | Proxy probe before pi starts | 403 from inside the container, else nothing starts | `isolation.integration.test.ts` (opt-in), `isolation-self-test.test.ts` |
