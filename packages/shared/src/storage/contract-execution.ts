@@ -129,6 +129,20 @@ const sandbox = (over: Partial<ThreadSandbox> = {}): ThreadSandbox => ({
 
 function describeThreadSandboxes(factory: StorageFactory): void {
   describe('thread sandboxes', () => {
+    it('allows just one worker to stop the observed idle session', async () => {
+      const { threadSandboxes: store } = await fresh(factory)
+      const idle = sandbox()
+      await store.put(idle)
+      const results = await Promise.all([store.stopIfIdle(idle), store.stopIfIdle(idle)])
+      expect(results.sort()).toEqual([false, true])
+      expect(await store.get(idle.conversation)).toEqual({ ...idle, state: 'stopped' })
+      for (const next of [sandbox({ state: 'active' }), sandbox({ sandboxId: 'new' })]) {
+        await store.put(next)
+        expect(await store.stopIfIdle(idle)).toBe(false)
+        expect(await store.get(idle.conversation)).toEqual(next)
+      }
+    })
+
     it('round-trips one per conversation; a put replaces it', async () => {
       const { threadSandboxes } = await fresh(factory)
       const { conversation } = sandbox()

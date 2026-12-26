@@ -269,6 +269,34 @@ it.each(['stop', 'run cap'])(
   },
 )
 
+it('captures once when another worker confirms close during an idle stop', async () => {
+  const { api, say, confirmClose, sandbox, said } = await wire()
+  await say('fix the login')
+  await say('close')
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof api.fetch>) => {
+    if (String(args[1]?.body).includes('/mnt/session/outputs/') && !api.asked()[0]?.[1]) {
+      const response = await api.fetch(...args)
+      started.resolve()
+      await release.promise
+      return response
+    }
+    return api.fetch(...args)
+  })
+  const stopping = say('stop')
+  await started.promise
+  try {
+    await confirmClose()
+  } finally {
+    release.resolve()
+    await stopping
+  }
+  expect(api.asked()[0]).toHaveLength(2)
+  expect(said().match(/not saved as a patch/g)).toHaveLength(1)
+  expect(await sandbox()).toMatchObject({ state: 'stopped' })
+})
+
 it('a close confirmed on another worker ends the idle session before it returns (#165)', async () => {
   const { api, say, confirmClose, sandbox } = await wire(({ execution: { threadSandboxes } }) => {
     const get = threadSandboxes.get.bind(threadSandboxes)
