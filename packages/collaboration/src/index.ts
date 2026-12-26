@@ -86,7 +86,12 @@ export {
   type Question,
   type RaiseQuestion,
 } from '@learnn/shared'
-export { parseThreadCommand, isCommandAuthorized, type ThreadCommand } from './command.js'
+export {
+  parseThreadCommand,
+  parseRestoreCommand,
+  isCommandAuthorized,
+  type ThreadCommand,
+} from './command.js'
 export {
   parseLifecycleCommand,
   CLOSE_ACTION,

@@ -14,7 +14,7 @@
  *    the agent.
  */
 
-import type { UncertainWrite } from '@learnn/shared'
+import type { PatchRecord, UncertainWrite } from '@learnn/shared'
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
 import type { PluginSkill } from './repository-workspace/skill-validator.js'
@@ -42,6 +42,9 @@ export type Restored =
   | { readonly state: 'same-sandbox' | 'same-session' }
   | { readonly state: 'new-sandbox'; readonly commit: string }
 
+/** A GitHub repository name, UTC date and random suffix. Bound lookups before hitting storage. */
+export const isPatchName = (name: string) => /^[a-zA-Z0-9_.-]{1,100}-\d{8}-[a-f0-9]{12}$/.test(name)
+
 /** Request to start a sandboxed job. */
 export interface StartJobRequest {
   /** Thread-bound callback executed by the host. */
@@ -56,6 +59,8 @@ export interface StartJobRequest {
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
   readonly repo: string
+  /** Apply on a fresh checkout. The provider verifies and reads the object at startup. */
+  readonly patch?: Pick<PatchRecord, 'name' | 'baseCommit'>
   /** What the thread's environment starts it with; absent without environments. */
   readonly snapshot?: SandboxSnapshot | undefined
   /** The instruction the agent runs. */

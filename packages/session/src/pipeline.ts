@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { MemoryProposals, ProposeMemory } from '@learnn/execution'
-import type { AppConfig, Logger } from '@learnn/shared'
+import type { AppConfig, Logger, PatchRepository } from '@learnn/shared'
 import type { RunTracker } from '@learnn/execution'
 import type {
   ConnectorStateStore,
@@ -34,6 +34,7 @@ import {
   presentBacklogRepositoryQuestion,
   presentClarification,
   parseThreadCommand,
+  parseRestoreCommand,
   parseLifecycleCommand,
   parseSettingsCommand,
   isCommandAuthorized,
@@ -111,7 +112,7 @@ import { buildThreadContext } from './thread-context.js'
 import { currentState, stopIdleSandbox, type ThreadSandboxes } from './thread-sandbox.js'
 import type { PilotActivity } from './metrics/activity.js'
 import type { SessionTimings } from './metrics/latency.js'
-import type { RunIssuer } from './sandbox-run.js'
+import { canStartRun, type RunIssuer } from './sandbox-run.js'
 import { queueKey } from './next-run-input.js'
 import {
   stopJob,
@@ -129,6 +130,7 @@ import { suggestRepository } from './repository-proposal.js'
 import {
   hasRepository,
   mayHaveSandbox,
+  restoreRepository,
   selectRepository,
   workRepository,
   type BacklogTracker,
@@ -220,6 +222,7 @@ export interface MentionPipelineDeps {
   stopOnRunner?: (thread: ThreadKey) => Promise<void>
   /** The sandbox of each thread, kept between its runs; absent ⇒ each run gets a new one. */
   sandboxes?: ThreadSandboxes
+  patches?: PatchRepository
   /** Pilot KPI producers; absent means nothing is measured. */
   timings?: SessionTimings
   activity?: PilotActivity
@@ -1130,7 +1133,18 @@ export async function handleMention(
   if (event.retryRefusal || !(await allowed(deps, event))) {
     return refuseUnauthorized(deps, event, threadTs)
   }
+  return dispatchMention(deps, event, threadTs, onRegistered)
+}
+
+async function dispatchMention(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage,
+  threadTs: string,
+  onRegistered?: () => Promise<void> | void,
+): Promise<void> {
   const prompt = event.text
+  const restore = parseRestoreCommand(prompt)
+  if (restore) return dispatchRestore(deps, { ...event, threadTs }, restore, onRegistered)
   const { control, settings, queue, requiresAuth } = inputRoute(deps, event, threadTs, prompt)
   if (denied(deps, event.userId, requiresAuth)) return refuseCommand(deps, event, threadTs)
   if (settings) return dispatchSettings(deps, { ...event, threadTs }, settings, onRegistered)
@@ -1815,6 +1829,34 @@ type SandboxDeps = MentionPipelineDeps & { sandbox: SandboxConversationDeps }
 interface SandboxWork {
   prompt: string
   proposeMemory: ProposeMemory | undefined
+  restore?: string
+}
+
+/** Channel membership authorizes restore. Claim it once, outside the model and input queue. */
+async function dispatchRestore(
+  deps: MentionPipelineDeps,
+  event: ChannelMessage & { threadTs: string },
+  restore: string,
+  onRegistered?: () => Promise<void> | void,
+) {
+  if (!(await registerInput(deps, event)).isNew) return
+  await onRegistered?.()
+  if (!(await deps.inputs.lease(event))) return
+  await completeMention(deps.inputs, event)
+  const run = scoped(deps, event)
+  if (!run.sandbox || !run.sandboxes || !run.patches)
+    return run.publisher.publishInThread({
+      ...reply(event),
+      text: presentSessionOpenFailed(UNAVAILABLE),
+    })
+  const prompt =
+    'The saved patch is already applied. Leave the files unchanged and wait for instructions.'
+  return runSandbox(
+    { ...run, sandbox: run.sandbox },
+    event,
+    { prompt, restore, proposeMemory: undefined },
+    Promise.resolve(),
+  )
 }
 
 async function runSandbox(
@@ -1841,16 +1883,32 @@ async function runSandbox(
 
 const reply = ({ channelId, threadTs }: ThreadKey) => ({ channelId, threadTs })
 
+async function requestedRepository(
+  deps: SandboxDeps,
+  thread: ThreadKey,
+  restore?: string,
+): Promise<WorkRepository> {
+  if (!restore) return workRepository(deps, thread)
+  const state = deps.sandboxes && (await currentState(deps.sandboxes, jobKey(thread)))
+  if (state === 'active' || state === 'idle')
+    return { kind: 'refused', text: 'This thread already has a sandbox. Restore in a new thread.' }
+  if (!canStartRun({ ...deps.sandbox, ...thread }))
+    return { kind: 'refused', text: presentSessionNotReady() }
+  return restoreRepository(deps, thread, restore, repo =>
+    deps.repositoryAccess?.(parseRepo(repo), 'read'),
+  )
+}
+
 /** Runs the thread's work to its end, or answers why nothing was started. */
 async function startWork(
   deps: SandboxDeps,
   event: ChannelMessage,
-  { prompt, proposeMemory }: SandboxWork,
+  { prompt, proposeMemory, restore }: SandboxWork,
   reaction: Promise<void>,
 ): Promise<string | undefined> {
   const thread = threadOf(event)
   // Read again: the list may have changed while the run waited for its slot.
-  const work = await workRepository(deps, thread)
+  const work = await requestedRepository(deps, thread, restore)
   if (work.kind !== 'ready') return work.text
   const plan = await startPlan(deps, thread)
   if (typeof plan === 'string') return plan
@@ -1860,6 +1918,7 @@ async function startWork(
     thread,
     repo,
     prompt,
+    patch: work.patch,
     userId: event.userId,
     snapshot: plan?.snapshot,
     before: { eventId: event.eventId, eventTs: event.ts },
@@ -1889,8 +1948,9 @@ const THREAD_CONTEXT_CAP = 12_000
 /** What a sandbox that replaces the thread's last one is told; nothing for the first. */
 export async function threadContext(
   { sandboxes, inputs }: Pick<MentionPipelineDeps, 'sandboxes' | 'inputs'>,
-  { thread, before, context, userId }: ConversationRun,
+  { thread, before, context, userId, patch }: ConversationRun,
 ) {
+  if (patch) return undefined
   if (!before) return context
   const sandbox = await sandboxes?.store.get(jobKey(thread))
   if (!sandbox) return undefined

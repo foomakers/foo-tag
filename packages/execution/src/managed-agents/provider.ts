@@ -253,6 +253,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   constructor(private readonly deps: ManagedAgentsProviderDeps) {}
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
+    if (request.patch) throw new Error('Patch restore unavailable')
     const { keep } = request
     if (keep?.resume) return this.continueSession(request, keep.resume)
     const mount = await this.mount(request)

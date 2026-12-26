@@ -27,7 +27,8 @@ import {
   type RpcStdio,
 } from './docker-lifecycle.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
-import type { PatchService } from '../repository-workspace/save-patch.js'
+import { applyPatch } from '../repository-workspace/patch.js'
+import { readPatch, type PatchService } from '../repository-workspace/save-patch.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
 import { ClaudeCodeAdapter } from './claude-code.js'
@@ -130,6 +131,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 
   async startJob(input: StartJobRequest): Promise<SandboxJob> {
+    const patch = input.patch && (await readPatch(this.deps.patches, input))
     const { image, request, pi } = await launchFor(this.deps, input)
     const { keep } = request
     const continued = keep && (await this.continueKept(keep, request))
@@ -138,12 +140,9 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const mount = await this.deps
       .resolveMount(request.repo, pi ? request : undefined)
       .catch(this.leaveRoom)
-    const { box, stdio } = await this.createBox(
-      request,
-      pi ? mount : { ...mount, plugins: [] },
-      image,
-    ).catch(this.leaveRoom)
-    const { commit } = mount
+    const commit = request.patch?.baseCommit ?? mount.commit
+    const pinned = { ...mount, commit, ...(!pi && { plugins: [] }) }
+    const { box, stdio } = await this.createBox(request, pinned, image, patch).catch(this.leaveRoom)
     const job = await this.run(box, box.id, stdio, request.prompt).catch(async (e: unknown) => {
       await this.remove(box)
       throw e
@@ -168,6 +167,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const { key, resume } = keep
     const box = this.waiting.get(key)?.box
     if (!box) return undefined
+    if (request.patch) throw new Error('Sandbox busy')
     if (box.id !== resume?.sandboxId) {
       await this.stopWaiting(key)
       return undefined
@@ -212,7 +212,12 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     return (await lifecycle.restart(box.id, { ...box.spec, command }, activate)).stdio
   }
 
-  private async createBox(request: StartJobRequest, mount: SessionMount, image: string) {
+  private async createBox(
+    request: StartJobRequest,
+    mount: SessionMount,
+    image: string,
+    restore?: string,
+  ) {
     const { keep, snapshot } = request
     const plugins = await this.mountPlugins(request, mount)
     const workspaceDir = await this.prepare(request, mount, plugins.dispose)
@@ -221,6 +226,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     let lease: Lease | undefined
     let patch: Box['patch']
     try {
+      if (restore) await applyPatch(workspaceDir, restore)
       patch = await preparePatch(this.deps.patches, request, workspaceDir, mount.commit)
       const model = await this.deps.modelProxy.open(snapshot)
       lease = await this.openLeases(request, model)

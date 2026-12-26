@@ -204,8 +204,15 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
   }
   const open: OpenSandbox = async (request, provider) => {
     const previous = await store.get(conversation)
+    // A newer sandbox may have opened while the restore was in the runner queue.
+    if (request.patch && previous && sandboxState(previous, now()) !== 'stopped')
+      throw new Error('Sandbox busy')
     const job = await start(previous, request, provider)
     record = startedRecord(job, run, previous, now())
+    if (request.patch && job.restored?.state === 'new-sandbox') {
+      const notice = presentRestore(job.restored, request.patch.name)
+      if (notice) record = { ...record, notice }
+    }
     await quietly(store.put(record))
     return job
   }

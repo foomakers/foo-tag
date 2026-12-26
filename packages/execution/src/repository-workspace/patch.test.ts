@@ -2,7 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, assert, beforeEach, expect, it } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { InMemoryObjectStore } from '@learnn/integrity'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
+import { afterEach, assert, beforeEach, expect, it, onTestFinished } from 'vitest'
+import { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
+import { DockerPiSandboxProvider } from '../docker-pi/provider.js'
+import { gitWorkspace } from '../docker-pi/workspace.js'
+import { FakeDockerRuntime, fakeProviderProxies } from '../test-utils/index.js'
+import { savePatch } from './save-patch.js'
 
 let root: string
 let workspace: string
@@ -41,6 +49,96 @@ async function capture() {
   const { capturePatch } = await import('./patch.js')
   return capturePatch({ workspace, gitDir: join(base, '.git'), baseCommit })
 }
+
+async function restore(fault?: string) {
+  writeFileSync(join(workspace, 'a.txt'), 'unsaved')
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(close)
+  const store = new InMemoryObjectStore()
+  const { patches } = ports.execution
+  const service = {
+    ...{ integrity: ports.integrity, patches, store, retentionDays: 7, maxBytes: 4096 },
+    report: async () => {},
+  }
+  const source = { teamId: 'T1', channelId: 'C1', repo: 'org/web' }
+  const commit = fault === 'missing base' ? 'f'.repeat(40) : baseCommit
+  const patch = fault === 'bad diff' ? 'not a diff' : await capture()
+  const saved = await savePatch(service, { ...source, patch, baseCommit: commit, runId: 'first' })
+  assert(saved.status === 'saved')
+  const lookup = () => patches.get('T1', 'C1', saved.name)
+  const record = await lookup()
+  assert.isDefined(record)
+  if (fault === 'hash mismatch') await store.put(record.objectKey, patch! + '\n')
+  if (fault === 'missing object') store.objects.delete(record.objectKey)
+  const before = await store.get(record.objectKey)
+
+  git(base, 'commit', '--allow-empty', '-qm', 'new head')
+  const clone = gitWorkspace({ root, cloneUrl: () => pathToFileURL(base).href })
+  let dir: string
+  const runtime = new FakeDockerRuntime()
+  const create = runtime.create.bind(runtime)
+  let mounted: unknown
+  runtime.create = async args => {
+    mounted = {
+      commit: git(dir, 'rev-parse', 'HEAD'),
+      text: readFileSync(join(dir, 'a.txt'), 'utf8'),
+    }
+    return create(args)
+  }
+  const provider = new DockerPiSandboxProvider({
+    ...fakeProviderProxies(),
+    patches: { ...service, now: () => (fault === 'expired' ? saved.expiresAt : Date.now()) },
+    lifecycle: new DockerLifecycle(runtime),
+    image: 'learnn/pi:1.4.0',
+    resolveMount: async () => ({ commit: git(base, 'rev-parse', 'HEAD'), skills: [] }),
+    prepareWorkspace: async (repo, sha) => {
+      dir = await clone(repo, sha)
+      return dir
+    },
+  })
+  const requester = {
+    teamId: fault === 'wrong team' ? 'T2' : 'T1',
+    channelId: fault === 'wrong channel' ? 'C2' : 'C1',
+    threadTs: '2.2',
+    userId: 'U',
+  }
+  const start = async () => {
+    const job = await provider.startJob({
+      channelId: requester.channelId,
+      requester,
+      repo: fault === 'wrong repo' ? 'org/other' : source.repo,
+      prompt: 'go',
+      keep: { key: 'thread', minutes: 10 },
+      patch: { name: saved.name, baseCommit: fault === 'wrong base' ? 'd'.repeat(40) : commit },
+    })
+    await provider.stop(job.jobId)
+    return job
+  }
+  if (!fault) {
+    expect((await start()).restored).toEqual({ state: 'new-sandbox', commit })
+    expect(mounted).toEqual({ commit, text: 'unsaved' })
+  } else {
+    await expect(start()).rejects.toThrow()
+    expect(runtime.created).toEqual([])
+  }
+  expect(await lookup()).toEqual(record)
+  expect(await store.get(record.objectKey)).toBe(before)
+}
+
+it('applies a saved patch on a fresh clone of its base before Docker creates the container', () =>
+  restore())
+
+it.each([
+  'missing base',
+  'bad diff',
+  'hash mismatch',
+  'missing object',
+  'expired',
+  'wrong team',
+  'wrong channel',
+  'wrong repo',
+  'wrong base',
+])('starts no container and keeps the patch on %s', restore)
 
 it('restores local commits, edits, deletions and new files byte-for-byte on the base', async () => {
   writeFileSync(join(workspace, 'committed'), 'local')

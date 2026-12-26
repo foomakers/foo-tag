@@ -113,6 +113,23 @@ const requests = [
 ] as const
 
 describe('an environment on pi', () => {
+  it('dispatches a named patch to the runner without confirming it before startup', async () => {
+    const run = await wire('pi')
+    const patch = { name: 'web-20261225-abcdef123456', baseCommit: 'beef'.repeat(10) }
+    const repo = 'org/web'
+    await run.ports.execution.patches.create({
+      ...patch,
+      ...{ teamId, channelId, repo, objectKey: 'patches/private', hash: 'a'.repeat(64) },
+      expiresAt: Date.now() + 60_000,
+    })
+    await run.say(`restore ${patch.name}`)
+    expect(run.conversation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ thread, repo, patch, snapshot: run.snapshot, userId: 'U_HUMAN' }),
+    )
+    expect(run.said()).not.toMatch(/restored|beefbee|patches\/private/i)
+    expect(await run.saved()).toEqual({})
+  })
+
   it('hands code requests and skills to the runner, never building docker-pi here', async () => {
     const run = await wire('pi')
     await run.say('fix the login')

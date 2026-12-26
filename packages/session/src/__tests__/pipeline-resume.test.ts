@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { channelRepositories } from '@learnn/collaboration'
+import { channelRepositories, presentUnauthorized } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
   SessionUnavailableError,
@@ -55,6 +55,8 @@ class Sandboxes extends InMemoryFakeSandboxProvider {
       await this.during(job.jobId)
       await (this.end === 'completed' ? this.complete(job.jobId) : super.stop(job.jobId))
     })
+    if (request.patch && job.restored?.state === 'new-sandbox')
+      return { ...job, restored: { ...job.restored, commit: request.patch.baseCommit } }
     return job
   }
   /** What a run says while it works. */
@@ -101,12 +103,13 @@ function setup(
   const store = { get: (k: string) => jobs.get(k) ?? null, set: jobs.set.bind(jobs) }
   const clock = { now: 1_000_000 }
   const snapshot = snapshotOf(agent, minutes)
+  const anthropic = new FakeToolClient(codeWork, [])
   const deps: MentionPipelineDeps = {
     ...withChannels(makeTestConfig({ channels: [{ channelId, allowlist: [], admins: [] }] })),
     allowlist: { isAllowed: () => true, isAdmin: () => false },
     commandAllowlist: ['U_HUMAN'],
     inputs,
-    anthropic: new FakeToolClient(codeWork, []),
+    anthropic,
     publisher,
     logger,
     backlog: new FakeGitHubBacklogApi({ issues: [] }),
@@ -146,10 +149,138 @@ function setup(
   const record = () => ports.threadSandboxes.get(key)
   return {
     ...{ say, said, provider, issued, clock, record, progress, jobs, snapshot, chat },
+    anthropic,
     ports,
     deps,
   }
 }
+
+describe('restore a named patch', () => {
+  const patch = { name: 'web-20261225-abcdef123456', baseCommit: 'beef'.repeat(10) }
+  const command = `restore ${patch.name}`
+  const repo = 'org/web'
+  const other = 'org/other'
+  const channel = (repos: string[]) => ({ allowed: repos, defaultRepo: other })
+
+  async function saved(over = {}) {
+    const run = setup('pi', { over: { commandAllowlist: ['U_OPERATOR'] } })
+    const { patches } = run.ports
+    await patches.create({
+      ...patch,
+      ...{ teamId: thread.teamId, channelId, repo },
+      ...{ hash: 'a'.repeat(64), objectKey: 'patches/private', expiresAt: Date.now() + MINUTE },
+      ...over,
+    })
+    run.deps.patches = patches
+    run.deps.repositories!.ofChannel = async () => channel([other, repo])
+    return { ...run, threads: run.deps.repositories!.threads }
+  }
+
+  it('starts fresh for a member on the patch repo over the channel default and confirms the base', async () => {
+    const run = await saved()
+    await run.say(command)
+    expect(run.anthropic.prompts).toEqual([])
+    expect(run.provider.requests).toMatchObject([
+      { repo, patch, requester: { ...thread, userId: 'U_HUMAN' }, snapshot: run.snapshot },
+    ])
+    expect(run.provider.requests[0]!.keep).not.toHaveProperty('resume')
+    expect(await run.threads.getThreadSettings(thread)).toMatchObject({ repo, repoLocked: true })
+    expect(run.said()).toContain(patch.name)
+    expect(run.said()).toContain(patch.baseCommit.slice(0, 7))
+    await run.say('add tests')
+    expect(run.provider.requests[1]!.keep).toHaveProperty('resume')
+    expect(run.provider.requests[1]).not.toHaveProperty('patch')
+  })
+
+  it('denies a user outside the channel allowlist before looking up a name', async () => {
+    const run = await saved()
+    let lookedUp = false
+    const get = run.ports.patches.get.bind(run.ports.patches)
+    run.ports.patches.get = async (...args) => {
+      lookedUp = true
+      return get(...args)
+    }
+    run.deps.allowlist = { isAllowed: () => false }
+    await run.say(command)
+    expect(lookedUp).toBe(false)
+    expect(run.provider.requests).toEqual([])
+    expect(run.said()).toBe(presentUnauthorized())
+  })
+
+  it.each([
+    ['unknown', { name: 'different' }, /channel|unknown|not found/i],
+    ['other channel', { channelId: 'C2' }, /channel|unknown|not found/i],
+    ['other team', { teamId: 'T2' }, /channel|unknown|not found/i],
+    ['expired', { expiresAt: 0 }, /expir/i],
+  ] as const)('refuses %s with no model or sandbox start', async (_, over, notice) => {
+    const run = await saved(over)
+    await run.say(command)
+    expect(run.provider.requests).toEqual([])
+    expect(run.anthropic.prompts).toEqual([])
+    expect(run.said()).toMatch(notice)
+    expect(run.said()).not.toContain('patches/private')
+    expect(await run.threads.getThreadSettings(thread)).toEqual({})
+  })
+
+  it.each(['different thread repo', 'repo removed', 'access denied', 'manual stop'])(
+    'refuses before startup and preserves thread state on %s',
+    async reason => {
+      const run = await saved()
+      if (reason === 'different thread repo')
+        await run.threads.setThreadSettings(thread, { repo: other })
+      if (reason === 'repo removed') run.deps.repositories!.ofChannel = async () => channel([other])
+      if (reason === 'access denied')
+        run.deps.repositoryAccess = async ({ name }) =>
+          name === 'web' ? 'Access denied.' : undefined
+      if (reason === 'manual stop')
+        run.jobs.set(key, {
+          status: 'open',
+          blocks: ['manual_stop'],
+          activeRunId: null,
+          queuedInputs: [],
+        })
+      const before = await run.threads.getThreadSettings(thread)
+      const job = run.jobs.get(key)
+      await run.say(command)
+      expect(run.provider.requests).toEqual([])
+      expect(run.anthropic.prompts).toEqual([])
+      expect(run.said()).toBeTruthy()
+      expect(await run.threads.getThreadSettings(thread)).toEqual(before)
+      expect(run.jobs.get(key)).toEqual(job)
+    },
+  )
+
+  it.each(['active', 'idle'] as const)('leaves an %s sandbox alone before handoff', async state => {
+    const run = await saved()
+    const sent: ConversationRun[] = []
+    run.deps.handOff = async input => {
+      sent.push(input)
+      return true
+    }
+    const live = {
+      ...{ conversation: key, sandboxId: 'box', state, startedAt: run.clock.now },
+      ...{ agent: run.snapshot.agent, snapshot: run.snapshot, results: [] },
+    }
+    await run.ports.threadSandboxes.put(live)
+    await run.say(command)
+    expect(sent).toEqual([])
+    expect(run.provider.requests).toEqual([])
+    expect(run.provider.stops).toEqual([])
+    expect(await run.record()).toEqual(live)
+    expect(run.said()).toMatch(/sandbox/i)
+  })
+
+  it('does not announce success or lock the thread if the base or apply failed', async () => {
+    const run = await saved()
+    run.provider.failures.push(new Error('private workspace path'))
+    await run.say(command)
+    expect(run.provider.requests).toMatchObject([{ patch }])
+    expect(run.said()).toMatch(/couldn.t|failed|unavailable|could not/i)
+    expect(run.said()).not.toMatch(/private workspace path|restored|beefbee/i)
+    expect(await run.threads.getThreadSettings(thread)).toEqual({})
+    expect(await run.record()).toBeUndefined()
+  })
+})
 
 describe('the next request that needs code', () => {
   it('starts Claude Code without the pi idle timer or session reuse', async () => {

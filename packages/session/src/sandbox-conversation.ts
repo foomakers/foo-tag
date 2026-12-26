@@ -103,6 +103,7 @@ function startupNotice(error: unknown): string {
     return presentSessionOpenFailed('queued inputs could not be delivered')
   }
   // Only service-owned messages are safe for the thread.
+  if (error instanceof Error && error.message === 'Patch expired') return 'This patch has expired.'
   if (error instanceof ProviderConstructionError && error.provider === 'docker-pi') {
     return presentSessionOpenFailed('docker-pi is unavailable')
   }

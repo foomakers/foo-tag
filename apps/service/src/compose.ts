@@ -40,6 +40,7 @@ import {
   presentConnectorNotice,
   presentRepositorySetup,
   presentSessionOpenFailed,
+  presentUnauthorized,
   presentTrackerSaved,
   type ApplyTuneDeps,
   type Question,
@@ -570,6 +571,7 @@ async function mentionBase(
       onError: err => logger.warn({ event: 'bindings.unavailable', err }, 'channel gate closed'),
     }),
     identityLinks: ports.collaboration.identityLinks,
+    patches: ports.execution.patches,
     ...(await openThreadInputs(ports.collaboration)),
     logger,
     ...extras,
@@ -1078,6 +1080,15 @@ const converseWith =
     // Earlier queued turns may have finished since the worker handed this request over.
     let context: string | undefined
     try {
+      if (run.patch) {
+        const { channelId, threadTs } = run.thread
+        if (!run.userId || !(await authorize(mentionDeps.allowlist, channelId, run.userId)))
+          return chat.publisher.publishInThread({
+            channelId,
+            threadTs,
+            text: presentUnauthorized(),
+          })
+      }
       context = await threadContext(mentionDeps, run)
     } catch {
       const { channelId, threadTs } = run.thread

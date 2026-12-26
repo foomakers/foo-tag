@@ -13,9 +13,11 @@ import {
   type ChannelRepositories,
   type RepositoryResolution,
 } from '@learnn/collaboration'
+import { findPatch, type StartJobRequest } from '@learnn/execution'
 import type {
   AppConfig,
   ChannelMessage,
+  PatchRepository,
   RaiseQuestion,
   ThreadKey,
   ThreadSettingsStore,
@@ -169,10 +171,33 @@ async function setRepository(
 
 export type WorkRepository =
   /** `notice` announces a default nobody chose in the thread. */
-  | { kind: 'ready'; repo: string; notice?: string }
+  | { kind: 'ready'; repo: string; notice?: string; patch?: StartJobRequest['patch'] }
   /** Nobody named one and there is no default. */
   | { kind: 'choose'; allowed: readonly string[]; text: string }
   | { kind: 'refused'; text: string }
+
+/** Use the patch repository instead of the channel default. Only startup may lock the choice. */
+export async function restoreRepository(
+  deps: Deps & { patches?: PatchRepository },
+  thread: ThreadKey,
+  name: string,
+  access: (repo: string) => Promise<string | undefined> | undefined,
+): Promise<WorkRepository> {
+  const refused = (text: string) => ({ kind: 'refused', text }) as const
+  const { channelId } = thread
+  const patch = await findPatch(deps.patches, thread, name)
+  if (!patch) return refused('Patch not found in this channel.')
+  if (patch.expiresAt <= Date.now()) return refused('This patch has expired.')
+  const { repo, baseCommit } = patch
+  const { allowed } = await repositoriesOf(deps, channelId)
+  if (!allowed.includes(repo)) return refused(presentRepositoryNotAllowed(repo, allowed))
+  const saved = await deps.repositories?.threads.getThreadSettings(thread)
+  if (saved?.repo && saved.repo !== repo)
+    return refused('This thread uses another repository. Restore the patch in a new thread.')
+  const notice = await access(repo)
+  if (notice) return refused(notice)
+  return { kind: 'ready', repo, patch: { name, baseCommit } }
+}
 
 /** The repository the thread's work goes to, or what the thread is told instead. */
 export async function workRepository(deps: Deps, thread: ThreadKey): Promise<WorkRepository> {

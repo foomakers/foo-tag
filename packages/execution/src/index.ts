@@ -1,5 +1,9 @@
 export { checkoutSkills } from './repository-workspace/checkout-skills.js'
-export type { PatchNotice, PatchService } from './repository-workspace/save-patch.js'
+export {
+  findPatch,
+  type PatchNotice,
+  type PatchService,
+} from './repository-workspace/save-patch.js'
 export { checkFreshness, type Freshness } from './repository-workspace/freshness.js'
 export type { LocalCopy } from './repository-workspace/local-copy.js'
 export {
@@ -33,6 +37,7 @@ export {
   SessionUnavailableError,
   UnknownJobError,
   InputDeliveryUnknownError,
+  isPatchName,
   type SandboxProvider,
   type SandboxJob,
   type SandboxJobStatus,

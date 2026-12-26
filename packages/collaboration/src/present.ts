@@ -156,12 +156,15 @@ export function presentRestore(
   restored:
     | { readonly state: 'same-sandbox' | 'same-session' }
     | { readonly state: 'new-sandbox'; readonly commit: string },
+  patchName?: string,
 ): string | undefined {
   if (restored.state !== 'new-sandbox')
     return restored.state === 'same-session'
       ? 'Session resumed, with its files and history.'
       : undefined
   const commit = restored.commit.slice(0, 7)
+  if (patchName)
+    return `Restored patch \`${untrusted(patchName)}\` in a new sandbox at commit \`${commit}\`.`
   return `New sandbox at commit \`${commit}\`. Earlier changes that were not saved are not in it.`
 }
 

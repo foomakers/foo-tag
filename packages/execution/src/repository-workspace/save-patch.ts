@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { recordOperation, resolveOperation, type ObjectStore } from '@learnn/integrity'
 import type { IntegrityStore, PatchRecord, PatchRepository, ThreadKey } from '@learnn/shared'
+import { isPatchName, type StartJobRequest } from '../sandbox-provider.js'
 
 export interface SavePatchDeps {
   readonly integrity: IntegrityStore
@@ -26,6 +27,49 @@ type Input = Pick<PatchRecord, 'teamId' | 'channelId' | 'repo' | 'baseCommit'> &
 }
 
 const hashOf = (patch: string) => createHash('sha256').update(patch).digest('hex')
+
+export async function findPatch(
+  patches: PatchRepository | undefined,
+  { teamId, channelId }: ThreadKey,
+  name: string,
+) {
+  if (!patches || !isPatchName(name)) return
+  const record = await patches.get(teamId, channelId, name)
+  if (record?.teamId === teamId && record.channelId === channelId && record.name === name)
+    return record
+  return undefined
+}
+
+/** A queued reference grants no access on its own. Re-read and verify before mounting. */
+export async function readPatch(
+  service: PatchService | undefined,
+  { patch, requester, channelId, repo, keep }: StartJobRequest,
+): Promise<string | undefined> {
+  if (!patch) return
+  if (!service || !requester?.userId || requester.channelId !== channelId || keep?.resume)
+    throw new Error('Patch unavailable')
+  const record = await findPatch(service.patches, requester, patch.name)
+  return verifiedPatch(service, record, repo, patch.baseCommit)
+}
+
+async function verifiedPatch(
+  { now = Date.now, store }: PatchService,
+  record: PatchRecord | undefined,
+  repo: string,
+  baseCommit: string,
+) {
+  if (
+    !record ||
+    record.repo !== repo ||
+    record.baseCommit !== baseCommit ||
+    !/^[0-9a-f]{40}$/.test(baseCommit)
+  )
+    throw new Error('Patch unavailable')
+  if (record.expiresAt <= now()) throw new Error('Patch expired')
+  const body = await store.get(record.objectKey)
+  if (!body || hashOf(body) !== record.hash) throw new Error('Patch unavailable')
+  return body
+}
 
 /** Publish a name only after reading back and verifying the stored patch. */
 export async function savePatch(
