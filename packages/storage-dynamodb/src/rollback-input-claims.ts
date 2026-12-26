@@ -41,6 +41,8 @@ function canonicalId(row: Item): number {
     ) ||
     row.sk !== inputSk(row) ||
     typeof row['text'] !== 'string' ||
+    typeof row['eventTs'] !== 'string' ||
+    typeof row['handled'] !== 'boolean' ||
     !['pending', 'leased', 'consumed', 'completed'].includes(String(row['state']))
   )
     throw new Error('Malformed canonical input; rollback refused')
