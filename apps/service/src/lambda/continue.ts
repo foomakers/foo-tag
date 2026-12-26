@@ -91,8 +91,10 @@ export async function stopCheckpointed(
 ): Promise<void> {
   const conversation = conversationGroup(message)
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
-    await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
-    await recordEnd(d, message, cp)
+    if (cp.continuation && !cp.posted) {
+      await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
+      await recordEnd(d, message, cp)
+    }
     // A run that never handed over states its own when it ends.
     if (cp.continuation) await stateUncertain(d, message, cp)
     await d.control.checkpoints.delete(conversation, cp.runId)

@@ -196,6 +196,7 @@ async function runNormalMessage(
 async function scheduleIfYielded(c: WorkerCore['continuation'], message: ChannelMessage) {
   const handedOver = c?.control.yielded
   if (c && handedOver) await scheduleContinuation(c.queue, message, handedOver)
+  else await c?.control.finish()
 }
 
 async function applyTuneSave(core: WorkerCore, save: TuneSave) {
