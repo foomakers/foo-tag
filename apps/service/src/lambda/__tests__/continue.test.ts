@@ -92,7 +92,25 @@ function rejectNotice(report: ReturnType<typeof vi.fn>, fault: string) {
   const unsent = () => Object.assign(new Error('notice unsent'), { posted: false })
   if (fault.startsWith('unsent')) report.mockRejectedValueOnce(unsent())
   if (fault === 'unsent twice') report.mockRejectedValueOnce(unsent())
-  if (fault === 'unknown') report.mockRejectedValueOnce(new Error('no response'))
+  if (fault.startsWith('unknown')) report.mockRejectedValueOnce(new Error('no response'))
+}
+
+function recordProgress(updates: string[], fault: string) {
+  let rejectWarning = fault.endsWith('warning rejected')
+  const record = async (text: string) => {
+    updates.push(text)
+    if (rejectWarning && text.includes('saving or notifying its patch could not be confirmed')) {
+      rejectWarning = false
+      throw new Error('progress warning unavailable')
+    }
+  }
+  return {
+    open: async (_: unknown, text: string) => {
+      await record(text)
+      return 'p1'
+    },
+    update: async (_: unknown, __: string, text: string) => record(text),
+  }
 }
 
 it.each([
@@ -105,6 +123,8 @@ it.each([
   { mode: 'history', fault: 'unsent twice' },
   { mode: 'stream', fault: 'unknown' },
   { mode: 'history', fault: 'unknown' },
+  { mode: 'stream', fault: 'unknown and warning rejected' },
+  { mode: 'history', fault: 'unknown and warning rejected' },
 ])(
   'saves changed files when a conversation without an environment ends ($mode; notice fault=$fault)',
   async ({ mode, fault }) => {
@@ -152,17 +172,7 @@ it.each([
     }
     const { deps, updates } = setup(done)
     const logger = createLogger('silent')
-    const sandbox = {
-      provider,
-      logger,
-      progress: {
-        ...deps.chat.progress,
-        open: async (_: unknown, text: string) => {
-          updates.push(text)
-          return 'p1'
-        },
-      },
-    }
+    const sandbox = { provider, logger, progress: recordProgress(updates, fault) }
     const ask = (prompt: string) =>
       runConversation({ sandbox, sandboxes, logger }, { thread, repo, prompt, userId })
     control.begin({ message, deadlineAt: 0 })
@@ -185,7 +195,7 @@ it.each([
       repo,
       baseCommit: commit,
     })
-    if (fault === 'unknown' || fault === 'unsent twice') {
+    if (fault.startsWith('unknown') || fault === 'unsent twice') {
       expect(await results.mock.results.at(-1)?.value).toMatchObject({
         status: 'failed',
         patchCapturePending: true,
@@ -202,7 +212,7 @@ it.each([
         capturePendingUntil: expect.any(Number),
       })
       const stop = () => stopIdleSandbox({ sandboxes, stop: vi.fn() }, thread)
-      if (fault === 'unknown') {
+      if (fault.startsWith('unknown')) {
         await expect(stop()).rejects.toThrow('Patch notice delivery unconfirmed')
         expect(await store.get(jobKey(thread))).toMatchObject({
           capturePendingUntil: expect.any(Number),
