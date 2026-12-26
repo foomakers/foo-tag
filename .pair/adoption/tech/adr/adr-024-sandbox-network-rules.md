@@ -31,7 +31,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 ## Consequences
 
 - An allowed host can receive whatever the sandbox reads. No secret is in the sandbox; the repository is.
-- Tools that ignore the proxy variables, and protocols other than HTTP and HTTPS, have no way out on pi.
+- pi supports HTTP and HTTPS clients through the proxy. The proxy restricts [`CONNECT` tunnels](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) to allowed hosts at public addresses on ports 80 and 443. It forwards bytes without inspecting the protocol inside the tunnel.
 - The launcher confirms startup over IPC only after setup succeeds and pi spawns. A failed setup, a missing executable or no confirmation within 60 seconds leaves both thread locks unset on a first start.
 - GitHub and package registries are not implicit in `allowlist`.
 - Two sessions of one environment starting while its rules change share one cloud environment: the last update wins for containers created after it.

@@ -73,7 +73,8 @@ With `Limitata` and the domains `github.com, *.npmjs.org`:
 
 `Nessuna` refuses every call with `network-none`. `Completa` applies the last two rows only. The caller sees 403; the service logs `sandbox.egress.denied` with run, host, port and reason, never the path or the body. The model and the company tools use their own sockets and always work.
 
-- A tool that ignores the proxy variables, or a protocol other than HTTP and HTTPS, has no way out.
+- Use HTTP and HTTPS clients that support the proxy. The container has no direct internet access.
+- Before opening a `CONNECT` tunnel, the proxy checks the host, its resolved addresses and the port (80 or 443). It forwards traffic without inspecting the protocol inside the tunnel.
 - If the socket or its check fails, no container runs pi.
 
 ![Console page “Ambienti”: the pi environment “Web app” is set to Limitata with the domains github.com and *.npmjs.org](/images/console/environments.png)

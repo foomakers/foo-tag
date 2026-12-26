@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi, sur votre propre hôte.'
-sourceRevision: 148290b5113b
+sourceRevision: 3f8554f09355
 ---
 
 Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **pi**. Chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
@@ -74,7 +74,8 @@ Avec `Limitata` et les domaines `github.com, *.npmjs.org` :
 
 `Nessuna` refuse tous les appels avec `network-none`. `Completa` n’applique que les deux dernières lignes. L’appelant voit 403 ; le service journalise `sandbox.egress.denied` avec le run, l’hôte, le port et le motif, jamais le chemin ni le corps. Le modèle et les outils de l’entreprise utilisent leurs propres sockets et fonctionnent toujours.
 
-- Un outil qui ignore les variables de proxy, ou un protocole autre que HTTP et HTTPS, n’a pas de sortie.
+- Utilisez des clients HTTP et HTTPS compatibles avec le proxy. Le conteneur n’a pas d’accès direct à Internet.
+- Avant d’ouvrir un tunnel `CONNECT`, le proxy vérifie le nom d’hôte, les adresses IP issues de la résolution DNS et le port (80 ou 443). Il transmet le trafic sans examiner le protocole utilisé dans le tunnel.
 - Si le socket ou sa vérification échoue, aucun conteneur n’exécute pi.
 
 ![Page « Ambienti » de la console : l’environnement pi « Web app » est sur Limitata avec les domaines github.com et *.npmjs.org](/images/console/environments.png)
