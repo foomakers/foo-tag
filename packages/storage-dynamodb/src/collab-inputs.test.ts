@@ -146,6 +146,20 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     }
   })
 
+  it('returns an empty batch when a rival wins and the refusal is lost', async () => {
+    await inputs.register(event(1))
+    await inputs.register(event(2))
+    const table = interceptWrites(test.table, async apply => {
+      expect(await inputs.leaseConversation(conv)).toEqual([event(1), event(2)])
+      expect(await apply()).toBe(false)
+      throw new StorageError('lost refusal', {
+        cause: Object.assign(new Error('response lost'), { name: 'TimeoutError' }),
+      })
+    })
+    expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual([])
+    expect(await inputs.recoverLeased()).toBe(2)
+  })
+
   it('drops an input revoked after the read and leaves a newly registered input pending', async () => {
     await inputs.register(event(2))
     await inputs.register(event(3))
