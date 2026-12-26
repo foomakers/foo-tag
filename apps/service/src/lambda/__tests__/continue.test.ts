@@ -321,6 +321,25 @@ describe('the thread sandbox of a continued run (#165)', () => {
     expect((await t.sandbox())?.state).toBe('stopped')
   })
 
+  it('interrupts a live first invocation after a crash before handoff, only once', async () => {
+    const t = await kept(done)
+    await t.checkpoints.put(checkpoint({ continuation: 0, answeredToolIds: ['t1'], from: 'e0' }))
+    await t.checkpoints.put(checkpoint({ continuation: 0, runId: 'run-old', cursor: 'e0' }))
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual(['s'])
+    expect((await t.sandbox())?.state).toBe('stopped')
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('leaves a completed first invocation idle for the thread stop handler', async () => {
+    const t = await kept(done, 1000, { ...running, state: 'idle' })
+    await t.checkpoints.put(checkpoint({ continuation: 0, answeredToolIds: ['t1'] }))
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual([])
+    expect((await t.sandbox())?.state).toBe('idle')
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
   it('has ended after a stop between invocations', async () => {
     const t = await kept(done)
     await stopCheckpointed(t.deps, message)
