@@ -14,6 +14,7 @@ export function interceptWrites(
   write: <T>(apply: () => Promise<T>) => Promise<T>,
 ): Table {
   return Object.assign(new Table(table.doc, table.name), {
+    put: (...args: Parameters<Table['put']>) => write(() => table.put(...args)),
     update: (...args: Parameters<Table['update']>) => write(() => table.update(...args)),
     transact: (...args: Parameters<Table['transact']>) => write(() => table.transact(...args)),
   })

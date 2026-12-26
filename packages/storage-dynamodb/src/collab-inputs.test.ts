@@ -222,6 +222,36 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
   })
 
+  it('returns an edit committed between the queue read and the claim', async () => {
+    const first = event(1)
+    const row = await inputs.register(first)
+    if (!row.isNew) throw new Error('expected fresh input')
+    await collaborationStore(test.table).pendingInputs.append('job', '', { inputId: row.inputId })
+    const table = interceptWrites(test.table, async apply => {
+      expect(await inputs.edit({ ...first, userId: first.authorId }, 'edited')).toBe('replaced')
+      return apply()
+    })
+    const next = await collaborationStore(table).pendingInputs.takeNext(conv)
+    expect(next).toEqual({ ...first, text: 'edited' })
+    expect(await inputs.consumeText(first)).toBe('edited')
+  })
+
+  it('does not dispatch a queue head released and leased again before dispatch', async () => {
+    const first = event(1)
+    const row = await inputs.register(first)
+    if (!row.isNew) throw new Error('expected fresh input')
+    const { pendingInputs } = collaborationStore(test.table)
+    await pendingInputs.append('job', '', { inputId: row.inputId })
+    const table = interceptWrites(test.table, async apply => {
+      const won = await apply()
+      expect(await pendingInputs.release(first)).toBe(true)
+      expect(await inputs.lease(first)).toBe(true)
+      return won
+    })
+    expect(await collaborationStore(table).pendingInputs.takeNext(conv)).toBeUndefined()
+    expect(await inputs.consumeText(first)).toBe(first.text)
+  })
+
   it.each(['release', 'recover'])(
     'fences stale consumption across %s and re-lease',
     async change => {
