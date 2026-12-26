@@ -84,14 +84,28 @@ async function stateUncertain(
   })
 }
 
+// A worker can disappear after a tool answer, before the first handoff.
+async function needsInterrupt(
+  sandboxes: ThreadSandboxes | undefined,
+  message: ChannelMessage,
+  cp: RunCheckpoint,
+) {
+  if (cp.posted) return false
+  if (cp.continuation) return true
+  const sandbox = await sandboxes?.store.get(threadOf(message))
+  return sandbox?.state === 'active' && sandbox.sandboxId === cp.sessionId
+}
+
 /** A thread `stop` ends the run: its session is interrupted and the checkpoint goes. */
 export async function stopCheckpointed(
   d: Pick<ContinueDeps, 'control' | 'resume' | 'sandboxes' | 'chat'>,
   message: ChannelMessage,
 ): Promise<void> {
   const conversation = conversationGroup(message)
+  const interrupted = new Set<string>()
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
-    if (cp.continuation && !cp.posted) {
+    if (!interrupted.has(cp.sessionId) && (await needsInterrupt(d.sandboxes, message, cp))) {
+      interrupted.add(cp.sessionId)
       await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
       await recordEnd(d, message, cp)
     }
