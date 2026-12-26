@@ -299,7 +299,7 @@ Every job is admitted against resources: at most 4 concurrent skill runs, the re
 
 ### Environments
 
-An environment is what a sandbox starts from: agent, AI provider, model, effort, setup script and variables that are not secret. The console page **Ambienti** holds them, on the serverless stack.
+An environment is what a sandbox starts from: agent, AI provider, model, effort, setup script, variables that are not secret and network rules. The console page **Ambienti** holds them, on the serverless stack.
 
 **Every sandbox starts from its thread's environment**, with the thread's own model and effort if it has them. Once the sandbox exists the thread keeps the environment: see [Docker](/docs/operations/sandbox-docker#when-a-sandbox-starts) and [Managed Agents](/docs/operations/sandbox-managed-agents#when-a-sandbox-starts). `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` decide only while no environment is stored.
 
@@ -322,7 +322,7 @@ This happens once. A second start, or other values in these variables, changes n
 
 An org admin opens **Ambienti**, chooses **Nuovo ambiente**, fills the form and presses **Salva**. Write one variable per line, for example `NODE_ENV=test`. Everyone else signed in can read environments, not change them. There is no delete. A change applies to sandboxes started later.
 
-![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, setup script, two variables and an auto-stop of 60 minutes](/images/console/environments.png)
+![Console page “Ambienti”: three environments, pi is the org default, and the form of “Web app” with agent, provider, model, effort, network Limitata with two domains, setup script and two variables, auto-stop after 60 minutes](/images/console/environments.png)
 
 - **Managed Agents runs Anthropic models only.** pi takes any provider that is on. The form offers only what fits, and the server refuses the rest with the allowed values. [Claude Code](/docs/operations/sandbox-docker) appears after activation and requires the organization’s Anthropic API key.
 - **No secrets.** A variable is refused by name when a part of it is `SECRET`, `TOKEN`, `PASSWORD`, `KEY` or `CREDENTIAL`, so `API_TOKEN=x` and also `PUBLIC_KEY=x`. It is refused by value when that looks like a key. The setup script is checked too. The message names the variable and nothing is saved.
@@ -330,6 +330,26 @@ An org admin opens **Ambienti**, chooses **Nuovo ambiente**, fills the form and 
 - Limits: unique name, script up to 10,000 characters, 50 variables.
 
 ![The same form after saving API_TOKEN=x: the variables field is marked and the message says that the name API_TOKEN looks like a secret](/images/console/environment-refused.png)
+
+#### Network rules
+
+**Rete** decides what the sandbox can reach. A new environment starts at `Nessuna`. The network settings apply to pi and Managed Agents. Claude Code has no external network access. A reused sandbox keeps its original rules. Stop it before starting another one to apply a change immediately.
+
+| Rete | Reaches |
+| --- | --- |
+| `Nessuna` | No external network |
+| `Limitata` | Only **Domini consentiti**: 1 to 50, separated by commas, spaces or lines |
+| `Completa` | Any public destination |
+| `Senza regole (come prima)` | What it did before the rules: nothing on pi, the environment of `ANTHROPIC_ENVIRONMENT_ID` on Managed Agents |
+
+`github.com` allows that host only. `*.github.com` allows its subdomains, not `github.com`. GitHub and package registries are not included: list the ones a setup script needs, for example `registry.npmjs.org`.
+
+Try it: choose `Limitata`, write `github.com, https://npmjs.org` and press **Salva**. The message names the second entry and nothing is saved. Write `github.com, *.npmjs.org` and save again.
+
+![The same form after saving github.com, https://npmjs.org: the domains field is marked and the message says that https://npmjs.org is not a valid domain](/images/console/environment-network.png)
+
+- Before downgrading to a version without network rules, choose `Senza regole (come prima)` for each pi and Managed Agents environment. For Claude Code, open each environment and press **Salva** to clear any hidden rules.
+- What each agent enforces: [Docker](/docs/operations/sandbox-docker#network), [Managed Agents](/docs/operations/sandbox-managed-agents#network), [Security](/docs/concepts/security#network-rules).
 
 #### Choose the default
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { networkSchema } from './network.js'
 import { efforts, providerIds } from './provider-settings.js'
 import type { SandboxConfig, SandboxProviderName } from './sandbox-config.js'
 
@@ -41,6 +42,8 @@ export const environmentItemSchema = z
         })
       })
       .default([]),
+    /** Absent: the behaviour from before network rules. */
+    network: networkSchema.optional(),
     /** pi only: how long its sandbox waits for the next run; 0 ends it with its run. */
     autoStopMinutes: z.number().int().min(0).max(240).optional(),
   })

@@ -10,6 +10,7 @@ import { ProxyAuditStore } from '@learnn/storage-sqlite'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { createModelProxy } from '../model-proxy/run.js'
 import { anthropicTurn, responsesTurn } from '../test-utils/index.js'
+import { createEgressProxy } from '../egress-proxy/socket.js'
 import { modelCommand } from '../model-proxy/command.js'
 import { requester, setup } from '../sandbox-connectors/__tests__/harness.js'
 import { createConnectorProxy } from '../sandbox-connectors/socket.js'
@@ -62,12 +63,31 @@ const routes: [string, SandboxSnapshot | undefined, string, typeof responsesTurn
     responsesTurn,
   ],
   [
+    'Anthropic, behind the egress proxy',
+    { ...base, provider: 'anthropic', model, network: { level: 'none' } },
+    'https://api.anthropic.com/v1/messages?beta=true',
+    anthropicTurn,
+  ],
+  [
     'OpenRouter',
     { ...base, provider: 'openrouter', model: 'acme/router-x' },
     'https://openrouter.ai/api/v1/responses',
     responsesTurn,
   ],
 ]
+
+/** The third socket of a job with network rules, and what it refused. */
+async function openEgress(root: string, network: SandboxSnapshot['network']) {
+  const denials: unknown[] = []
+  if (!network) return { denials, mounts: [], lease: {} }
+  const egress = await createEgressProxy({
+    socketRoot: root,
+    denials: { append: async row => void denials.push(row) },
+    logger: { warn: () => {}, error: () => {} },
+  }).open(network)
+  onTestFinished(() => egress.close())
+  return { denials, mounts: [egress.socket], lease: { egress } }
+}
 
 describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
   it.each(routes)(
@@ -117,6 +137,7 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         },
       })
       const lease = await proxy.open(snapshot)
+      const egress = await openEgress(root, snapshot?.network)
       let id: string | undefined
       try {
         const started = await lifecycle.start(
@@ -129,12 +150,18 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
                 containerPath: '/run/credential-proxy.sock',
               },
               lease.socket,
+              ...egress.mounts,
             ],
-            command: modelCommand(lease, [], snapshot, connectorLease),
+            command: modelCommand(lease, [], snapshot, {
+              connectors: connectorLease,
+              ...egress.lease,
+            }),
+            startup: 'ipc',
           },
           container => {
             lease.activate(container)
             connectorLease.activate(container)
+            egress.lease.egress?.activate(container)
           },
         )
         id = started.id
@@ -161,9 +188,15 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
         expect(inspectSandbox(id)).toEqual({
           pi: true,
           leaks: [],
-          sockets: ['/run/credential-proxy.sock', lease.socket.containerPath],
+          sockets: [
+            '/run/credential-proxy.sock',
+            ...egress.mounts.map(s => s.containerPath),
+            lease.socket.containerPath,
+          ],
           interfaces: ['lo'],
         })
+        // pi itself asks nothing of the outside.
+        expect(egress.denials).toEqual([])
         expect(inspectSandbox(id, true).leaks).toEqual(['argv', 'env', 'file'])
       } finally {
         if (id) await lifecycle.stop(id)
@@ -174,9 +207,9 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
   )
 })
 
-it.skipIf(!enabled)(
-  'a kept sandbox gives its files to the next runs, without running its setup again',
-  async () => {
+it.skipIf(!enabled).each([false, true])(
+  'keeps files without repeating setup (network rules: %s)',
+  async withRules => {
     const root = await mkdtemp(join(process.env['PI_SOCKET_ROOT'] ?? tmpdir(), 'pi-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
     const db = new Database(join(root, 'service.sqlite'))
@@ -204,11 +237,22 @@ it.skipIf(!enabled)(
             : anthropicTurn(model, { text: 'socket reply' }),
       }),
       connectorProxy: createConnectorProxy({ socketRoot: root, ttlMs: 120_000 }),
+      egressProxy: createEgressProxy({
+        socketRoot: root,
+        denials: { append: async () => {} },
+        logger: { warn: () => {}, error: () => {} },
+      }),
     })
     onTestFinished(() => provider.stopKept())
     // This script fails when it runs twice.
     const setupScript = 'mkdir /workspace/once'
-    const snapshot = { ...base, provider: 'anthropic', model, setupScript } as const
+    const snapshot: SandboxSnapshot = {
+      ...base,
+      provider: 'anthropic',
+      model,
+      setupScript,
+      ...(withRules && { network: { level: 'none' } }),
+    }
     const run = async (sandboxId?: string) => {
       const { jobId, restored } = await provider.startJob({
         ...{ channelId: 'C1', repo: 'o/r', prompt: 'Reply once.' },

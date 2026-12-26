@@ -29,7 +29,7 @@ const success = { type: 'result', subtype: 'success', is_error: false, result: '
 
 async function setup(plugins: PluginSkill[] = []) {
   const runtime = new FakeDockerRuntime()
-  const { modelProxy, connectorProxy } = fakeProviderProxies()
+  const { modelProxy, connectorProxy, egressProxy } = fakeProviderProxies()
   const storage = openSqliteStorage()
   onTestFinished(() => storage.close())
   const agents = storage.ports.config
@@ -49,6 +49,7 @@ async function setup(plugins: PluginSkill[] = []) {
     },
     prepareWorkspace: async () => join(root, 'workspace'),
     modelProxy,
+    egressProxy,
     connectorProxy: {
       open(who) {
         if (who) grants.push(who)
@@ -59,6 +60,18 @@ async function setup(plugins: PluginSkill[] = []) {
   })
   return { runtime, provider, agents, grants, copies: () => copies }
 }
+
+it('keeps Claude Code isolated even when a snapshot carries open pi rules', async () => {
+  const { provider, runtime, grants } = await setup()
+  const { jobId } = await provider.startJob({
+    ...job,
+    snapshot: { ...snapshot, network: { level: 'open' } },
+  })
+  expect(runtime.created[0]!.args.join(' ')).not.toContain('/run/egress-proxy.sock')
+  expect(runtime.commands.get(jobId)).not.toContain('--offline')
+  expect(grants).toEqual([])
+  await provider.stop(jobId)
+})
 
 it('ignores plugins even if resolved and refuses a request to run one before Docker', async () => {
   const plugins = [

@@ -1,7 +1,7 @@
 ---
 title: 'Modello di sicurezza'
-description: 'Niente rete e niente segreti nella sandbox, scritture registrate prima che avvengano.'
-sourceRevision: 8d2f5bbccb76
+description: 'Niente rete di default e niente segreti nella sandbox, scritture registrate prima che avvengano.'
+sourceRevision: c218d22a3bf7
 ---
 
 La sandbox è considerata non fidata: i contenuti degli strumenti possono contenere istruzioni ostili, quindi il design non conta mai sul buon comportamento dell'agente.
@@ -9,9 +9,28 @@ La sandbox è considerata non fidata: i contenuti degli strumenti possono conten
 ## Sandbox fail-closed
 
 - Ogni sandbox di conversazione appartiene a un solo thread. Solo il servizio comunica con il daemon Docker.
-- **Niente rete**: il container ha solo il loopback. Le connessioni TCP dirette falliscono.
+- **Niente rete di default**: il container ha solo il loopback. Le connessioni TCP dirette falliscono. Un admin org può [aprirla per ambiente](#regole-di-rete).
 - **Niente segreti**: le chiavi API esistono solo nel processo del servizio. Nulla viene montato dall'ambiente dell'host.
 - Se il daemon non è disponibile o i controlli di isolamento falliscono all'avvio, nessun job parte.
+
+## Regole di rete
+
+Un admin org imposta **Rete** su un [ambiente](/docs/operations/configuration#regole-di-rete). La modifica vale per le sandbox avviate dopo. Le regole vengono solo dall’ambiente: un repository, un prompt o il risultato di uno strumento non le cambiano mai.
+
+| Livello | pi | Managed Agents |
+| --- | --- | --- |
+| `Nessuna`, il default di un ambiente nuovo | Niente | Niente |
+| `Limitata` | I domini elencati, indirizzi pubblici, porte 80 e 443 | I domini elencati |
+| `Completa` | Qualsiasi indirizzo pubblico, porte 80 e 443 | Qualsiasi destinazione ammessa da Anthropic |
+| `Senza regole`, gli ambienti precedenti alle regole | Niente | L’ambiente che hai creato in Anthropic |
+
+- Il modello e i [Connector](#credential-proxy) funzionano a ogni livello.
+- Con pi il container continua a non avere rete. L’uscita è un proxy del servizio, su un terzo socket Unix aperto per il job. Risolve i nomi da sé e rifiuta sempre indirizzi privati, di loopback e di metadati.
+- Ogni rifiuto su pi è registrato con esecuzione, host, porta e motivo, mai con il percorso o il corpo. Su Managed Agents è Anthropic a bloccare la chiamata, senza segnalarla: il servizio scrive nel log le regole applicate a ogni sessione.
+- Se le regole non si possono applicare, non parte nulla.
+- Un host consentito può ricevere ciò che la sandbox legge, repository compreso. Consenti solo host di cui ti fidi.
+
+![Pagina “Ambienti” della console: ogni scheda mostra il livello di rete; “Web app” è su Limitata con due domini consentiti](/images/console/environments.png)
 
 ## Credential proxy
 

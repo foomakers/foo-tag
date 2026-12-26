@@ -71,6 +71,7 @@ export {
   type ProviderSettings,
   type TuneValues,
 } from './provider-settings.js'
+export { networkSchema, type NetworkRules } from './network.js'
 export {
   agentIds,
   autoStopMinutesOf,
@@ -239,6 +240,9 @@ export {
   type PatchRecord,
   type PatchRepository,
   type UncertainWrite,
+  type EgressDenialReason,
+  type EgressDenial,
+  type EgressDenials,
   type UnavailableReason,
   connectorCallRecordSchema,
   type ConnectorAuditLog,
@@ -308,9 +312,12 @@ export {
   githubAppSchema,
   githubAppChangeSchema,
   type ConfigStore,
+  cloudEnvironmentSchema,
   type AgentItem,
   type AgentStore,
   type EnvironmentStore,
+  type CloudEnvironment,
+  type CloudEnvironmentStore,
   type ProviderCapChange,
   type WorkspaceIdentity,
   type ChannelBindingItem,

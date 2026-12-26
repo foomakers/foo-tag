@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import {
   createConnectorProxy,
   createDockerPiFactory,
+  createEgressProxy,
   createModelProxy,
   type ConnectorsFor,
   createProviderResolver,
@@ -66,6 +67,9 @@ const connectorProxy = (connectors: ConnectorsFor | undefined) =>
     ...(connectors && { connectors }),
   })
 
+const egressProxy = ({ execution }: StoragePorts, logger: Logger) =>
+  createEgressProxy({ socketRoot: tmpdir(), denials: execution.egressDenials, logger })
+
 type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | 'onLeftOut'> & {
   workspace: ReturnType<typeof gitWorkspace>
 }
@@ -88,7 +92,7 @@ export function dockerFactory(
   mount: DockerMount,
 ) {
   const { ports, logger, secrets, publisher, env = process.env } = deps
-  const { resolveMount, workspace, ...plugins } = mount
+  const { workspace, ...mounts } = mount
   const { model, apiKey } = sandboxAnthropic(config)
   const store = objectStoreFromEnv(env)
   return createDockerPiFactory({
@@ -106,13 +110,13 @@ export function dockerFactory(
       routes: modelRoutes(config, ports.config, secrets),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
-    resolveMount,
-    ...plugins,
+    ...mounts,
     prepareWorkspace: (repo, sha) =>
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
     connectorProxy: connectorProxy(deps.connectors),
+    egressProxy: egressProxy(ports, logger),
     settle: archiveOutput(ports.integrity, store),
     patches: {
       ...loadPatchConfig(env),
@@ -149,6 +153,7 @@ async function repositoryRuntime(
       new ManagedAgentsSandboxProvider({
         sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {
       'docker-pi': dockerFactory(config, deps, docker, { resolveMount, workspace }),

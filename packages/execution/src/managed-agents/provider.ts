@@ -13,7 +13,7 @@ import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import type { PluginSkill } from '../repository-workspace/skill-validator.js'
-import type { UncertainWrite } from '@learnn/shared'
+import type { CloudEnvironmentStore, UncertainWrite } from '@learnn/shared'
 import type { ConnectorsFor, SandboxConnectors } from '../sandbox-connectors/bridge.js'
 import {
   InputDeliveryUnknownError,
@@ -22,6 +22,7 @@ import {
   UnknownJobError,
 } from '../sandbox-provider.js'
 import { ManagedAgentsSessionError } from './sdk.js'
+import { cloudEnvironmentFor } from './cloud-environment.js'
 import { AsyncQueue } from './async-queue.js'
 import type {
   AgentDefinition,
@@ -37,13 +38,13 @@ const builtinToolset = { type: 'agent_toolset_20260401' } as const
 
 const quoted = (value: string) => `'${value.replaceAll("'", String.raw`'\''`)}'`
 
-/** The session has no setup hook: the agent runs the environment's script as its first step. */
+const exportsFor = (snapshot: StartJobRequest['snapshot']) =>
+  (snapshot?.variables ?? []).map(v => `export ${v.name}=${quoted(v.value)}`)
+
+/** Only legacy sessions still run their setup script as part of the work prompt. */
 function setupStep({ snapshot }: StartJobRequest): string[] {
-  const { setupScript = '', variables = [] } = snapshot ?? {}
-  const script = [
-    ...variables.map(v => `export ${v.name}=${quoted(v.value)}`),
-    ...(setupScript.trim() ? [setupScript] : []),
-  ]
+  const script = exportsFor(snapshot)
+  if (!snapshot?.network && snapshot?.setupScript.trim()) script.push(snapshot.setupScript)
   if (!script.length) return []
   return [
     `First run this in the repository, and keep its variables set for every later command:\n\n${script.join('\n')}`,
@@ -65,7 +66,7 @@ function agentOf(
   const memory = proposeMemory ? [{ type: 'custom' as const, ...memoryTool }] : []
   const custom = [...memory, ...connectorTools]
   return {
-    prompt,
+    prompt: snapshot?.network && snapshot.setupScript.trim() ? '' : prompt,
     skills,
     ...(plugins.length && { pluginSkills: plugins.flatMap(p => p.managed ?? []) }),
     ...(snapshot && {
@@ -137,6 +138,11 @@ export interface ManagedAgentsProviderDeps {
   readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
   /** The Connectors a run may call; its calls are answered here, never through the proxy. */
   readonly connectors?: ConnectorsFor
+  /** Without it, an environment with network rules is refused. */
+  readonly cloud?: {
+    readonly store: CloudEnvironmentStore
+    readonly logger: { info(fields: object, message: string): void }
+  }
 }
 
 /** What a run's tool calls are answered with. */
@@ -257,21 +263,25 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const { keep } = request
     if (keep?.resume) return this.continueSession(request, keep.resume)
     const mount = await this.mount(request)
+    const definition = await this.define(request, mount)
+    const proxy = this.deps.continuation ? undefined : await this.deps.provisionProxy?.()
+    const session = await this.openSession(
+      { ...definition, ...(proxy === undefined ? {} : { mcp: proxy.mcp }) },
+      proxy,
+    )
+    this.logNetwork(request, definition, session.sessionId)
+    const cursor = await this.setup(session.sessionId, request, proxy)
     const job = this.deps.continuation
-      ? await this.startHistoryJob(request, mount)
-      : await this.startStreamJob(request, mount)
+      ? await this.startHistoryJob(request, session.sessionId, cursor)
+      : await this.startStreamJob(request, session.sessionId, proxy)
     return keep ? { ...job, restored: { state: 'new-sandbox', commit: mount.commit } } : job
   }
 
-  private async startStreamJob(request: StartJobRequest, mount: SessionMount): Promise<SandboxJob> {
-    const agent = agentOf(request, mount, await this.connectorTools(request))
-    const proxy = await this.deps.provisionProxy?.()
-    const definition: SessionDefinition = {
-      agent,
-      environment: { repo: request.repo, commit: mount.commit },
-      ...(proxy === undefined ? {} : { mcp: proxy.mcp }),
-    }
-    const { sessionId } = await this.openSession(definition, proxy)
+  private async startStreamJob(
+    request: StartJobRequest,
+    sessionId: string,
+    proxy?: ProxyAccess,
+  ): Promise<SandboxJob> {
     // The proxy token of the session ends with this run.
     const state = newJob({
       sessionId,
@@ -304,23 +314,70 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     void this.pump(jobId, state, events)
   }
 
-  /** Opens the session and delivers the prompt; the run itself is read later, from history. */
+  private async define(request: StartJobRequest, mount: SessionMount): Promise<SessionDefinition> {
+    const cloudId = await this.cloudEnvironment(request)
+    return {
+      agent: agentOf(request, mount, await this.connectorTools(request)),
+      environment: { repo: request.repo, commit: mount.commit, ...(cloudId && { cloudId }) },
+    }
+  }
+
+  /** `undefined` without network rules: the configured cloud environment. */
+  private async cloudEnvironment({ snapshot }: StartJobRequest): Promise<string | undefined> {
+    if (!snapshot?.network) return undefined
+    const { cloud, sdk } = this.deps
+    const provisionEnvironment = sdk.provisionEnvironment?.bind(sdk)
+    if (!cloud || !provisionEnvironment)
+      throw new ManagedAgentsSessionError('this deployment cannot apply network rules')
+    const { environmentId, network } = snapshot
+    return cloudEnvironmentFor(
+      { sdk: { provisionEnvironment }, store: cloud.store },
+      { environmentId, network },
+    )
+  }
+
+  /** Anthropic enforces the rules and reports no blocked call: this is the only record. */
+  private logNetwork(
+    { snapshot }: StartJobRequest,
+    { environment: { cloudId } }: SessionDefinition,
+    sessionId: string,
+  ): void {
+    if (!snapshot?.network) return
+    const { environmentId, network } = snapshot
+    this.deps.cloud?.logger.info(
+      { event: 'sandbox.network.applied', sessionId, environmentId, cloudId, network },
+      'network rules applied',
+    )
+  }
+
+  private async setup(sessionId: string, { snapshot }: StartJobRequest, proxy?: ProxyAccess) {
+    if (!snapshot?.network || !snapshot.setupScript.trim()) return
+    const { sdk, continuation } = this.deps
+    const command = [
+      ...exportsFor(snapshot),
+      `bash -e -o pipefail -c ${quoted(snapshot.setupScript)}`,
+    ].join('\n')
+    try {
+      const cursor = await sdk.runSetup?.(sessionId, command)
+      if (cursor && !continuation?.shouldYield()) return cursor
+    } catch {
+      // Keep script text, provider output and any credentials out of startup errors.
+    }
+    proxy?.revoke()
+    await sdk.closeSession(sessionId).catch(() => {})
+    throw new ManagedAgentsSessionError('managed-agents setup failed or was not confirmed')
+  }
+
   private async startHistoryJob(
     request: StartJobRequest,
-    mount: SessionMount,
+    sessionId: string,
+    from?: string,
   ): Promise<SandboxJob> {
-    const { sessionId } = await this.openSession(
-      {
-        agent: agentOf(request, mount, await this.connectorTools(request)),
-        environment: { repo: request.repo, commit: mount.commit },
-      },
-      undefined,
-    )
     await this.sendPrompt(sessionId, firstPrompt(request))
     const history = { started: false }
     this.jobs.set(
       sessionId,
-      newJob({ sessionId, tools: this.toolsOf(request), history, keep: !!request.keep }),
+      newJob({ sessionId, tools: this.toolsOf(request), history, from, keep: !!request.keep }),
     )
     return { jobId: sessionId, ...(request.initialInput && { initialInputSent: true }) }
   }

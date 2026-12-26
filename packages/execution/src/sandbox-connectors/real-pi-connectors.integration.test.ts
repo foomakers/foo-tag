@@ -7,6 +7,7 @@ import { piHost, runPi } from '../model-proxy/__tests__/real-pi.js'
 import { modelCommand } from '../model-proxy/command.js'
 import { createModelProxy } from '../model-proxy/run.js'
 import { anthropicTurn, responsesTurn } from '../test-utils/index.js'
+import { createEgressProxy } from '../egress-proxy/socket.js'
 import { KEY, requester, setup } from './__tests__/harness.js'
 import { createConnectorProxy } from './socket.js'
 
@@ -52,11 +53,25 @@ async function runWith(
   onTestFinished(() => connectors.close())
   model.activate('job-1')
   connectors.activate('job-1')
-  const onHost = <L extends typeof model | typeof connectors>(lease: L) => ({
+  const { network } = snapshot
+  const denials: unknown[] = []
+  const egress =
+    network &&
+    (await createEgressProxy({
+      socketRoot: root,
+      denials: { append: async row => void denials.push(row) },
+      logger: { warn: () => {}, error: () => {} },
+    }).open(network))
+  onTestFinished(() => egress?.close())
+  egress?.activate('job-1')
+  const onHost = <L extends { socket: { hostPath: string; containerPath: string } }>(lease: L) => ({
     ...lease,
     socket: { ...lease.socket, containerPath: lease.socket.hostPath },
   })
-  const args = modelCommand(onHost(model), [], snapshot, onHost(connectors)).slice(1)
+  const args = modelCommand(onHost(model), [], snapshot, {
+    connectors: onHost(connectors),
+    ...(egress && { egress: onHost(egress) }),
+  }).slice(1)
   const out = await runPi(args, env, home)
   /** Everything the sandbox could read: its arguments, its files, its output and the model's input. */
   const inside = async () => {
@@ -66,7 +81,7 @@ async function runWith(
       .map(f => readFile(join(f.parentPath, f.name), 'utf8'))
     return [args.join(' '), out, ...requests, ...(await Promise.all(texts))].join('\n')
   }
-  return { out, requests, inside }
+  return { out, requests, inside, denials }
 }
 
 const call = (tool: string): Turn => ({ tool, input: { id: 'acme' } })
@@ -74,11 +89,12 @@ const call = (tool: string): Turn => ({ tool, input: { id: 'acme' } })
 it.each([
   ['Anthropic', anthropic],
   ['OpenAI', openai],
+  ['Anthropic, behind the egress proxy', { ...anthropic, network: { level: 'none' } as const }],
 ])(
   "pi calls the channel's tools through the job socket on %s",
   async (_, snapshot) => {
     const s = await setup()
-    const { out, requests, inside } = await runWith(s, snapshot, [call('crm__get')])
+    const { out, requests, inside, denials } = await runWith(s, snapshot, [call('crm__get')])
     expect(out).toContain('all done')
     expect(requests).toHaveLength(2)
     expect(requests[0]).toContain('crm__get')
@@ -87,6 +103,8 @@ it.each([
     expect(requests[1]).toContain('Acme')
     expect(s.server.calls).toEqual(['get'])
     expect(await s.outcomes()).toEqual([['get', 'ok']])
+    // The model and the Connectors never go through the egress proxy.
+    expect(denials).toEqual([])
     expect((await inside()) + (await s.recorded())).not.toContain(KEY)
   },
   60_000,

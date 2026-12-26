@@ -1,5 +1,7 @@
 import type {
   ActiveRun,
+  EgressDenial,
+  EgressDenials,
   ExecutionStore,
   ModelProxyAudit,
   PatchRecord,
@@ -71,6 +73,27 @@ class DynamoModelAudit implements ModelProxyAudit {
   async rows(): Promise<ProxyCallMetadata[]> {
     return (await this.t.query(P.modelAudit)).map(
       ({ pk: _pk, sk: _sk, ...row }) => row as unknown as ProxyCallMetadata,
+    )
+  }
+}
+
+class DynamoEgressDenials implements EgressDenials {
+  private readonly log: Appender
+  constructor(private readonly t: Table) {
+    this.log = new Appender(t, P.egressDenials, 'egressDenials')
+  }
+  append(r: EgressDenial): Promise<void> {
+    return this.log.append({
+      run: r.run,
+      host: r.host,
+      port: r.port,
+      reason: r.reason,
+      timestamp: r.timestamp,
+    })
+  }
+  async rows(): Promise<EgressDenial[]> {
+    return (await this.t.query(P.egressDenials)).map(
+      ({ pk: _pk, sk: _sk, ...row }) => row as unknown as EgressDenial,
     )
   }
 }
@@ -149,6 +172,7 @@ const patches = (t: Table): PatchRepository => ({
 export const executionStore = (t: Table): ExecutionStore => ({
   proxyAudit: new DynamoAuditSink(t),
   modelAudit: new DynamoModelAudit(t),
+  egressDenials: new DynamoEgressDenials(t),
   runCheckpoints: new DynamoRunCheckpoints(t),
   threadSandboxes: threadSandboxes(t),
   patches: patches(t),

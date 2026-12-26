@@ -10,7 +10,7 @@
 
 ## Business Scope and Purpose
 
-Owns everything that runs or mediates untrusted work: per-sandbox workspace with the repository clone and its skills, the Docker container, the pi and Claude Code executors, the credential proxy and the model proxy.
+Owns everything that runs or mediates untrusted work: per-sandbox workspace with the repository clone and its skills, the Docker container, the pi and Claude Code executors, the credential proxy, the model proxy and the egress proxy.
 
 The [agent catalogue](../adr/adr-024-agents-plugin-model.md) fixes each Docker image source, version, executable, event format and provider choices. An org admin can install a release of Claude Code. A conditional write claims one build attempt. A failed build records the failed step for retry. The service checks the installed image against the release pin when it offers a choice, plans a start and launches a job. Turning Claude Code off invalidates dependent environments and leaves running jobs alone.
 
@@ -21,6 +21,8 @@ Also reads marketplaces and gives a channel its skills ([ADR-023](../adr/adr-023
 Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-container JSON-RPC socket with a per-run capability. The channel configuration is the only grant. Claude Code receives no Connector grant.
 
 For Claude Code the model proxy allows one approved Anthropic model with the org API key and checks the agent’s tool names and betas. It rejects subscriptions. The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
+
+Applies the network rules of an environment ([ADR-026](../adr/adr-026-sandbox-network-rules.md)): `decideEgress` is the pure policy, `egress-proxy` enforces it for pi and records refusals, `cloudEnvironmentFor` provisions the Managed Agents environment.
 
 Keeps a thread's sandbox between its runs ([ADR-025](../adr/adr-025-sandbox-outlives-its-run.md)): the docker-pi provider owns the waiting containers, their auto-stop timers and the cap of four; the Managed Agents provider continues a session from its cursor.
 
@@ -41,7 +43,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 ## Integration Patterns
 
-- Only Unix sockets reach the container (credential proxy, model proxy).
+- Only Unix sockets reach the container (credential proxy, model proxy, and the egress proxy for pi under network rules).
 - pi uses `pi --mode rpc`. Claude Code uses headless stream JSON with project settings, session persistence and hooks disabled. Both use the same isolation profile.
 - Anti-corruption: repository and tool content is untrusted and never changes grants.
 
@@ -49,7 +51,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 
 - Persisted through `ExecutionStore` (`packages/shared/src/storage/execution.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
 - `ThreadSandbox` records: the sandbox of each thread, its state and latest results. `session` writes them through the port.
-- Workspaces, clone metadata, run capabilities, grants and proxy audit records.
+- Workspaces, clone metadata, run capabilities, grants, proxy audit records and egress denials.
 - `ConfigStore` holds agent state, the pinned image and default flag, plus an attempt ID while installing or a short reason on failure. The SQLite and DynamoDB adapters compare the expected record on each write.
 
 ## Team Alignment
@@ -66,6 +68,8 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Capability          | Local token bound to job, run, generation and expiry; one per job for the model socket, one for the Connector socket            |
 | Agent               | `pi` or `claude-code` on Docker, or the hosted `managed-agents` service                                                                  |
 | Environment         | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables                       |
+| Network rules       | What a sandbox may reach: none, listed domains or any public destination; absent = the behaviour before them                    |
+| Egress denial       | A pi call the rules refused: run, host, port, reason                                                                            |
 | Snapshot            | The environment as read at one start, with the thread's model and effort; nothing secret                                        |
 | Idle sandbox        | A pi container or a Managed Agents session that waits for the thread's next run; it holds no valid capability                     |
 | Auto-stop           | Minutes an idle pi sandbox waits, from its start snapshot; 0 ends it with its run                                                 |
@@ -78,7 +82,7 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Quality Attributes
 
 - Performance: job start with clone and container p95 <= 60 s.
-- Security: fail-closed, no network, no secrets. Plugin content changes only with a pin.
+- The sandbox has no secrets. Its network rules fail closed. Plugin content changes only with a pin.
 - Reliability: executor recreatable, token revoked on stop.
 
 ## Encapsulated Knowledge

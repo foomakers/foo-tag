@@ -1,5 +1,6 @@
 import { isPatchName, type PluginSkill, type SandboxSnapshot } from '@learnn/execution'
 import type { ConversationRun, SkillRunInvocation } from '@learnn/session'
+import { networkSchema } from '@learnn/shared'
 
 /**
  * A docker-pi run, of a skill or a conversation, handed from the worker to the EC2 runner. Serializable: live callbacks
@@ -83,6 +84,9 @@ function decodeThread(value: ThreadRequest): ThreadRequest {
       areText(talk.channelId, talk.repo, talk.prompt, talk.context ?? '') &&
       validCutoff(talk.before) &&
       validPatch(talk, value.teamId)
-  if (!work || !areText(value.id, value.threadTs)) throw new Error('Invalid run request')
+  // Lost rules would give the run another network.
+  const network = networkSchema.optional().safeParse(value.snapshot?.network)
+  if (!work || !network.success || !areText(value.id, value.threadTs))
+    throw new Error('Invalid run request')
   return value
 }
