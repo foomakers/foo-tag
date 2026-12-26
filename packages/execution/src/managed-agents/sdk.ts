@@ -51,6 +51,8 @@ export interface CloudEnvironmentDefinition {
 export interface SessionDefinition {
   readonly agent: AgentDefinition
   readonly environment: CloudEnvironmentDefinition
+  /** Verified patch mounted for the initial setup turn only. */
+  readonly patchFileId?: string
   /**
    * The credential proxy as an MCP server (#55): its tunnel endpoint plus the
    * job-bound capability token. The only credential-bearing field — and it is
@@ -149,6 +151,8 @@ export interface ManagedAgentsSdk {
   openSession(definition: SessionDefinition): Promise<ManagedAgentsSession>
   /** Run a separate setup turn and return the id of its confirmed end. */
   runSetup?(sessionId: string, command: string): Promise<string>
+  uploadPatch?(patch: string): Promise<string>
+  capturePatch?(sessionId: string, baseCommit: string, maxBytes: number): Promise<string | null>
   /** Post a thread message to the session as a session event (AC-2). */
   sendEvent(sessionId: string, text: string): Promise<void>
   sendToolResult(sessionId: string, id: string, text: string, isError?: boolean): Promise<void>

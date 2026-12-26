@@ -2,16 +2,8 @@ import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { capturePatch } from '../repository-workspace/patch.js'
-import { savePatch, type PatchService } from '../repository-workspace/save-patch.js'
+import { patchThread, savePatch, type PatchService } from '../repository-workspace/save-patch.js'
 import type { StartJobRequest } from '../sandbox-provider.js'
-
-/** A run without Connector access still has a service-assigned billing thread. */
-function patchThread({ requester, thread, channelId }: StartJobRequest) {
-  if (requester) return requester
-  const [teamId, channel, threadTs, extra] = thread?.split('/') ?? []
-  if (!teamId || channel !== channelId || !threadTs || extra !== undefined) return
-  return { teamId, channelId, threadTs }
-}
 
 /** Pin independent objects before mounting. The sandbox can rewrite its entire .git. */
 export async function preparePatch(

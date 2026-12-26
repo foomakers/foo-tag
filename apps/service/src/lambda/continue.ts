@@ -96,6 +96,19 @@ async function needsInterrupt(
   return sandbox?.state === 'active' && sandbox.sandboxId === cp.sessionId
 }
 
+async function interrupt(
+  { resume, sandboxes }: Pick<ContinueDeps, 'resume' | 'sandboxes'>,
+  message: ChannelMessage,
+  { sessionId }: RunCheckpoint,
+) {
+  const { teamId, channelId } = message
+  await resume.interrupt(channelId, sessionId)
+  if (!sandboxes?.capture) return
+  const sandbox = await sandboxes.store.get(threadOf(message))
+  if (sandbox?.sandboxId === sessionId && sandbox.state === 'active')
+    await sandboxes.capture({ teamId, channelId, threadTs: replyThreadTs(message) }, sandbox)
+}
+
 /** A thread `stop` ends the run: its session is interrupted and the checkpoint goes. */
 export async function stopCheckpointed(
   d: Pick<ContinueDeps, 'control' | 'resume' | 'sandboxes' | 'chat'>,
@@ -106,7 +119,7 @@ export async function stopCheckpointed(
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
     if (!interrupted.has(cp.sessionId) && (await needsInterrupt(d.sandboxes, message, cp))) {
       interrupted.add(cp.sessionId)
-      await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
+      await interrupt(d, message, cp).catch(() => {})
       await recordEnd(d, message, cp)
     }
     // A run that never handed over states its own when it ends.
@@ -221,7 +234,7 @@ export async function continueRun(
   if (cp.posted) return finishPosted(d, message, cp)
   const now = (d.now ?? Date.now)()
   if (now - cp.startedAt > d.maxRunMs) {
-    await d.resume.interrupt(message.channelId, cp.sessionId).catch(() => {})
+    await interrupt(d, message, cp).catch(() => {})
     await reply(d, message, cp, RUN_CAP_TEXT)
     await recordEnd(d, message, cp)
     await stateUncertain(d, message, cp)

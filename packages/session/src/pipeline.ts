@@ -387,7 +387,7 @@ async function stopIdle(
   if (!sandboxes || jobs.get(key)?.activeRunId || startingRun(jobs, key)) return false
   const stop = async (sandboxId: string) =>
     stopOnRunner ? stopOnRunner(thread) : provider?.stop(sandboxId, thread.channelId)
-  return stopIdleSandbox({ sandboxes, stop }, key)
+  return stopIdleSandbox({ sandboxes, stop }, thread)
 }
 
 /** Apply the block to the latest state of the same run, preserving concurrent updates. */

@@ -12,6 +12,7 @@ import {
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
+  type PatchService,
   NodeDockerRuntime,
   resolveProviderName,
   RunTracker,
@@ -84,6 +85,22 @@ interface DockerFactoryDeps {
   publisher?: Pick<ConversationPublisher, 'publishInThread'> | undefined
 }
 
+export function patchService(
+  { ports, publisher, env = process.env }: Pick<DockerFactoryDeps, 'ports' | 'publisher' | 'env'>,
+  store = objectStoreFromEnv(env),
+): PatchService {
+  return {
+    ...loadPatchConfig(env),
+    patches: ports.execution.patches,
+    integrity: ports.integrity,
+    store,
+    async report({ channelId, threadTs }, outcome) {
+      if (!publisher) throw new Error('Patch publisher unavailable')
+      await publisher.publishInThread({ channelId, threadTs, text: presentPatch(outcome) })
+    },
+  }
+}
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
@@ -91,7 +108,7 @@ export function dockerFactory(
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: DockerMount,
 ) {
-  const { ports, logger, secrets, publisher, env = process.env } = deps
+  const { ports, logger, secrets, env = process.env } = deps
   const { workspace, ...mounts } = mount
   const { model, apiKey } = sandboxAnthropic(config)
   const store = objectStoreFromEnv(env)
@@ -118,16 +135,7 @@ export function dockerFactory(
     connectorProxy: connectorProxy(deps.connectors),
     egressProxy: egressProxy(ports, logger),
     settle: archiveOutput(ports.integrity, store),
-    patches: {
-      ...loadPatchConfig(env),
-      patches: ports.execution.patches,
-      integrity: ports.integrity,
-      store,
-      async report({ channelId, threadTs }, outcome) {
-        if (!publisher) throw new Error('Patch publisher unavailable')
-        await publisher.publishInThread({ channelId, threadTs, text: presentPatch(outcome) })
-      },
-    },
+    patches: patchService(deps, store),
     onStopped: recordStopped(ports, logger),
   })
 }
@@ -153,6 +161,7 @@ async function repositoryRuntime(
       new ManagedAgentsSandboxProvider({
         sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        patches: patchService(deps),
         cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {

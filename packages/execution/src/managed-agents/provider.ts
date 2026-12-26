@@ -12,8 +12,14 @@ import type {
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
+import {
+  patchThread,
+  readPatch,
+  savePatch,
+  type PatchService,
+} from '../repository-workspace/save-patch.js'
 import type { PluginSkill } from '../repository-workspace/skill-validator.js'
-import type { CloudEnvironmentStore, UncertainWrite } from '@learnn/shared'
+import type { CloudEnvironmentStore, ThreadKey, UncertainWrite } from '@learnn/shared'
 import type { ConnectorsFor, SandboxConnectors } from '../sandbox-connectors/bridge.js'
 import {
   InputDeliveryUnknownError,
@@ -23,6 +29,7 @@ import {
 } from '../sandbox-provider.js'
 import { ManagedAgentsSessionError } from './sdk.js'
 import { cloudEnvironmentFor } from './cloud-environment.js'
+import { restoreCommand } from './patch.js'
 import { AsyncQueue } from './async-queue.js'
 import type {
   AgentDefinition,
@@ -40,6 +47,13 @@ const quoted = (value: string) => `'${value.replaceAll("'", String.raw`'\''`)}'`
 
 const exportsFor = (snapshot: StartJobRequest['snapshot']) =>
   (snapshot?.variables ?? []).map(v => `export ${v.name}=${quoted(v.value)}`)
+
+function setupCommands({ snapshot, patch }: StartJobRequest, body?: string) {
+  const commands = patch && body ? [restoreCommand(patch.baseCommit, body)] : []
+  if (snapshot?.network && snapshot.setupScript.trim())
+    commands.push(...exportsFor(snapshot), `bash -e -o pipefail -c ${quoted(snapshot.setupScript)}`)
+  return commands
+}
 
 /** Only legacy sessions still run their setup script as part of the work prompt. */
 function setupStep({ snapshot }: StartJobRequest): string[] {
@@ -132,6 +146,7 @@ export interface ManagedAgentsProviderDeps {
     ): Promise<AsyncIterable<ManagedAgentsEvent>>
   }
   readonly resolveMount: MountResolver
+  readonly patches?: PatchService
   readonly onLeftOut?: ReportLeftOut | undefined
   readonly continuation?: Continuation
   /** Per-job credential-proxy access (#55): endpoint + capability token only. */
@@ -224,6 +239,8 @@ interface JobState {
   history?: { started: boolean }
   /** What its calls are answered with. */
   readonly tools: RunTools
+  /** Base of the session, even when this job continues an earlier run. */
+  workspace?: { thread: ThreadKey; repo: string; commit: string | undefined }
   /** A later invocation continues the run and reports its uncertain writes. */
   yielded?: boolean
 }
@@ -259,22 +276,39 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   constructor(private readonly deps: ManagedAgentsProviderDeps) {}
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
-    if (request.patch) throw new Error('Patch restore unavailable')
+    const patch = request.patch && (await readPatch(this.deps.patches, request))
     const { keep } = request
-    if (keep?.resume) return this.continueSession(request, keep.resume)
+    if (keep?.resume) {
+      const job = await this.continueSession(request, keep.resume)
+      const commit = keep.resume.commit ?? this.jobs.get(keep.resume.sandboxId)?.workspace?.commit
+      this.rememberWorkspace(job, request, commit)
+      return job
+    }
+    return this.startNew(request, patch)
+  }
+
+  private async startNew(request: StartJobRequest, patch: string | undefined) {
     const mount = await this.mount(request)
-    const definition = await this.define(request, mount)
+    const definition = await this.define(request, mount, patch)
     const proxy = this.deps.continuation ? undefined : await this.deps.provisionProxy?.()
     const session = await this.openSession(
-      { ...definition, ...(proxy === undefined ? {} : { mcp: proxy.mcp }) },
+      { ...definition, ...(proxy && { mcp: proxy.mcp }) },
       proxy,
     )
     this.logNetwork(request, definition, session.sessionId)
-    const cursor = await this.setup(session.sessionId, request, proxy)
+    const cursor = await this.setup(session.sessionId, request, proxy, patch)
     const job = this.deps.continuation
       ? await this.startHistoryJob(request, session.sessionId, cursor)
       : await this.startStreamJob(request, session.sessionId, proxy)
-    return keep ? { ...job, restored: { state: 'new-sandbox', commit: mount.commit } } : job
+    this.rememberWorkspace(job, request, mount.commit)
+    return request.keep
+      ? { ...job, restored: { state: 'new-sandbox' as const, commit: mount.commit } }
+      : job
+  }
+
+  private rememberWorkspace({ jobId }: SandboxJob, request: StartJobRequest, commit?: string) {
+    const thread = patchThread(request)
+    if (thread) this.require(jobId).workspace = { thread, repo: request.repo, commit }
   }
 
   private async startStreamJob(
@@ -304,7 +338,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const ready = plugins.filter(p => p.managed)
     const leftOut = plugins.filter(p => !p.managed)
     await checkPluginSkills(request, { ready, leftOut }, this.deps.onLeftOut)
-    return { ...mount, plugins: ready }
+    return { ...mount, commit: request.patch?.baseCommit ?? mount.commit, plugins: ready }
   }
 
   /** Sends the prompt and follows the turn it starts. */
@@ -314,11 +348,18 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     void this.pump(jobId, state, events)
   }
 
-  private async define(request: StartJobRequest, mount: SessionMount): Promise<SessionDefinition> {
+  private async define(
+    request: StartJobRequest,
+    mount: SessionMount,
+    patch?: string,
+  ): Promise<SessionDefinition> {
     const cloudId = await this.cloudEnvironment(request)
+    const patchFileId = patch && (await this.deps.sdk.uploadPatch?.(patch))
+    if (patch && !patchFileId) throw new ManagedAgentsSessionError('Patch upload unavailable')
     return {
       agent: agentOf(request, mount, await this.connectorTools(request)),
       environment: { repo: request.repo, commit: mount.commit, ...(cloudId && { cloudId }) },
+      ...(patchFileId && { patchFileId }),
     }
   }
 
@@ -350,15 +391,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     )
   }
 
-  private async setup(sessionId: string, { snapshot }: StartJobRequest, proxy?: ProxyAccess) {
-    if (!snapshot?.network || !snapshot.setupScript.trim()) return
+  private async setup(
+    sessionId: string,
+    request: StartJobRequest,
+    proxy?: ProxyAccess,
+    body?: string,
+  ) {
+    const commands = setupCommands(request, body)
+    if (!commands.length) return
     const { sdk, continuation } = this.deps
-    const command = [
-      ...exportsFor(snapshot),
-      `bash -e -o pipefail -c ${quoted(snapshot.setupScript)}`,
-    ].join('\n')
     try {
-      const cursor = await sdk.runSetup?.(sessionId, command)
+      const cursor = await sdk.runSetup?.(sessionId, commands.join('\n'))
       if (cursor && !continuation?.shouldYield()) return cursor
     } catch {
       // Keep script text, provider output and any credentials out of startup errors.
@@ -566,6 +609,21 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     await this.deps.sdk.closeSession(sessionId)
   }
 
+  /** Called only once the work turn has ended or been interrupted. */
+  async captureChanges(
+    sessionId: string,
+    { thread, repo, commit }: NonNullable<JobState['workspace']>,
+  ) {
+    const { sdk, patches } = this.deps
+    if (!patches) return
+    const outcome = await (async () => {
+      if (!commit || !repo || !sdk.capturePatch) throw new Error('Patch unavailable')
+      const patch = await sdk.capturePatch(sessionId, commit, patches.maxBytes)
+      return savePatch(patches, { ...thread, repo, baseCommit: commit, patch, runId: sessionId })
+    })().catch(() => ({ status: 'failed' as const }))
+    if (outcome.status !== 'unchanged') await patches.report(thread, outcome)
+  }
+
   async stop(jobId: string): Promise<void> {
     const state = this.require(jobId)
     if (!state.terminal) state.stopping = true
@@ -750,11 +808,16 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 
   /** Share an in-flight or acknowledged close with stream recovery. */
   private closeOnce(state: JobState): Promise<void> {
-    state.close ??= this.deps.sdk.closeSession(state.sessionId).catch(error => {
+    state.close ??= this.finishSession(state).catch(error => {
       state.close = undefined
       throw error
     })
     return state.close
+  }
+
+  private async finishSession({ sessionId, status, workspace }: JobState) {
+    if (status !== 'completed' || !workspace) await this.interruptSession(sessionId)
+    if (workspace) await this.captureChanges(sessionId, workspace)
   }
 
   private translate(

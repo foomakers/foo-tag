@@ -45,7 +45,7 @@ import type { cloneUrlFor, GitHubSource } from './github-access.js'
 import { pluginFiles } from './plugin-sync.js'
 import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
-import { dockerFactory, repositorySnapshot } from './skills.js'
+import { dockerFactory, patchService, repositorySnapshot } from './skills.js'
 
 /** Runs pi on another host: a skill, or a request that needs code. */
 export interface RunnerHandoff {
@@ -292,7 +292,9 @@ export function sandboxStarts(
   }
   const cloud = { store: ports.config, logger }
   const onLeftOut = reportLeftOut(o.tell, 'managed-agents')
-  const options = { continuation, tokens, env, docker, connectors, cloud, onLeftOut }
+  const patches = () =>
+    patchService({ ports, env, publisher: o.tell && { publishInThread: o.tell } })
+  const options = { continuation, tokens, env, docker, connectors, cloud, onLeftOut, patches }
   const provider = configuredProvider(config, mount, options)
   for (const { channelId, repo } of config.channels) {
     if (repo === undefined) continue

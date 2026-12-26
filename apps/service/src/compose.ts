@@ -67,7 +67,6 @@ import {
   endCrashedSandboxes,
   handleMention,
   handleMessageChange,
-  jobKey,
   stopIdleSandbox,
   type ThreadSandboxes,
   handlePassiveReply,
@@ -414,7 +413,7 @@ function questionBroker(
     publish,
     endSandbox: async q => {
       const stop = (sandboxId: string) => provider.stop(sandboxId, q.channelId)
-      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, jobKey(q))
+      return stopIdleSandbox({ sandboxes: mentionDeps.sandboxes, stop }, q)
     },
     onError: err => logger.error({ err }, 'close click failed'),
   })
@@ -904,9 +903,18 @@ function* seeds(
 }
 
 const threadSandboxes = (
-  { execution }: StoragePorts,
+  { execution, collaboration }: StoragePorts,
   { sandboxBusy: busy }: Pick<ComposeOptions, 'sandboxBusy'>,
-): ThreadSandboxes => ({ store: execution.threadSandboxes, ...(busy && { busy }) })
+  { managed }: Pick<ReturnType<typeof wireJobControl>, 'managed'>,
+): ThreadSandboxes => ({
+  store: execution.threadSandboxes,
+  ...(busy && { busy }),
+  async capture(thread, { sandboxId, commit }) {
+    const settings = await collaboration.threadSettings.getThreadSettings(thread)
+    const repo = settings.repoLocked && settings.repo
+    await managed().captureChanges(sandboxId, { thread, commit, repo: repo || '' })
+  },
+})
 
 /** The pipeline's stores and wiring, over whichever chat clients are running. */
 async function pipelineParts(
@@ -941,7 +949,7 @@ async function pipelineParts(
   const pilot = await pilotState(ports, config, logger)
   const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const repositories = repositoryDeps(config, ports, o.githubTokens)
-  const sandboxes = threadSandboxes(ports, o)
+  const sandboxes = threadSandboxes(ports, o, jobControl)
   const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools, sandboxes }
   return {
     coordinator,

@@ -15,6 +15,7 @@ import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { routeChat } from '../chat.js'
 import { compose } from '../compose.js'
 import { RunControl } from '../lambda/continuation.js'
+import { continueRun, stopCheckpointed } from '../lambda/continue.js'
 
 const channelId = 'C_MANY'
 const threadTs = '1700000000.000100'
@@ -41,6 +42,8 @@ function sessionsApi() {
     const add = (event: { type: string }) => events.push({ id: `${id}-${events.length}`, ...event })
     for (const event of body.events) {
       add(event)
+      if (event.type === 'user.interrupt')
+        add({ type: 'session.status_idle', stop_reason: { type: 'end_turn' } } as never)
       if (event.type !== 'user.message') continue
       const n = events.filter(e => e.type === 'user.message').length
       add({ type: 'session.status_running' })
@@ -136,6 +139,7 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     })
     control.begin({ message, deadlineAt })
     await core.dispatch(message)
+    return message
   }
   /** Confirms the thread's `close` on another worker, frozen by Lambda as soon as it returns. */
   const confirmClose = async () => {
@@ -154,10 +158,22 @@ async function wire(prepare: (ports: ReturnType<typeof sqlitePorts>) => void = (
     })!
     const replies = publisher.replies.length
     await receiveBlockAction((await worker()).hooks.questionActions, action, async () => {})
-    return publisher.replies[replies]?.text
+    return publisher.replies
+      .slice(replies)
+      .map(r => r.text)
+      .join('\n')
   }
   const said = () => plainText(JSON.stringify([publisher.replies, slack.posts, slack.updates]))
-  return { api, say, said, confirmClose, sandbox: () => ports.execution.threadSandboxes.get(key) }
+  return {
+    api,
+    say,
+    said,
+    confirmClose,
+    sandbox: () => ports.execution.threadSandboxes.get(key),
+    worker,
+    control,
+    chat: client,
+  }
 }
 
 it('the next request continues the session; a refused one is replaced with the thread context', async () => {
@@ -175,8 +191,7 @@ it('the next request continues the session; a refused one is replaced with the t
   expect(await sandbox()).toMatchObject({ sandboxId: 'sesn_2', state: 'idle' })
 })
 
-it('a request while a run is handed over starts nothing', async () => {
-  const { api, say, said, sandbox } = await wire()
+async function handOver({ api, say }: Awaited<ReturnType<typeof wire>>) {
   const { fetch } = api
   // The session is still working when the invocation ends.
   vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
@@ -185,12 +200,74 @@ it('a request while a run is handed over starts nothing', async () => {
     const { data } = (await response.json()) as { data: { type: string }[] }
     return Response.json({ data: data.filter(e => e.type !== 'session.status_idle') })
   })
-  await say('fix the login', 0)
+  const message = await say('fix the login', 0)
+  vi.stubGlobal('fetch', fetch)
+  return message
+}
+
+it('a request while a run is handed over starts nothing', async () => {
+  const run = await wire()
+  const { api, say, said, sandbox } = run
+  await handOver(run)
   expect(await sandbox()).toMatchObject({ state: 'active' })
   await say('now add a test')
   expect(api.asked()).toEqual([[expect.stringContaining('fix the login')]])
   expect(said()).toContain("isn't ready")
 })
+
+// This transport answers every request with text only. A successful step needs server evidence.
+it.each(['stop', 'close'])(
+  'attempts one capture of the idle session on %s and reports unverified work',
+  async command => {
+    const { api, say, said, confirmClose, sandbox } = await wire()
+    await say('fix the login')
+    await say('now add a test')
+    expect(api.asked()[0]).toHaveLength(2)
+    await say(command)
+    if (command === 'close') await confirmClose()
+    expect(await sandbox()).toMatchObject({ state: 'stopped' })
+    expect(api.asked()[0]).toEqual([
+      expect.stringContaining('fix the login'),
+      'now add a test',
+      expect.stringContaining('/mnt/session/outputs/'),
+    ])
+    expect(said().match(/not saved as a patch/g)).toHaveLength(1)
+  },
+)
+
+it.each(['stop', 'run cap'])(
+  'captures a handed-over session once on %s from a new worker',
+  async reason => {
+    const run = await wire()
+    const { api, control, chat, sandbox, said } = run
+    const message = await handOver(run)
+    expect(await sandbox()).toMatchObject({ state: 'active' })
+    expect(api.asked()[0]).toHaveLength(1)
+    const { resume, sandboxes } = await run.worker()
+    const { runId, continuation: n, startedAt } = control.yielded!
+    const deps = {
+      resume,
+      sandboxes,
+      control,
+      chat,
+      queue: { send: async () => {} },
+      maxRunMs: 1000,
+      now: () => startedAt + 1001,
+    }
+    const stop = () =>
+      reason === 'stop'
+        ? stopCheckpointed(deps, message)
+        : continueRun(deps, { kind: 'continue', message, runId, n }, 60_000)
+    await stop()
+    await stop()
+    expect(await sandbox()).toMatchObject({ state: 'stopped' })
+    expect(api.asked()[0]).toEqual([
+      expect.stringContaining('fix the login'),
+      expect.stringContaining('/mnt/session/outputs/'),
+    ])
+    expect(said().match(/not saved as a patch/g)).toHaveLength(1)
+  },
+)
 
 it('a close confirmed on another worker ends the idle session before it returns (#165)', async () => {
   const { api, say, confirmClose, sandbox } = await wire(({ execution: { threadSandboxes } }) => {

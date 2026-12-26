@@ -26,7 +26,22 @@ type Input = Pick<PatchRecord, 'teamId' | 'channelId' | 'repo' | 'baseCommit'> &
   readonly patch: string | null
 }
 
-const hashOf = (patch: string) => createHash('sha256').update(patch).digest('hex')
+export const hashOf = (patch: string) => createHash('sha256').update(patch).digest('hex')
+
+/** A run without Connector access still has a service-assigned billing thread. */
+export function patchThread({
+  requester,
+  thread,
+  channelId,
+}: StartJobRequest): ThreadKey | undefined {
+  if (requester && requester.channelId === channelId) {
+    const { teamId, threadTs } = requester
+    return { teamId, channelId, threadTs }
+  }
+  const [teamId, channel, threadTs, extra] = thread?.split('/') ?? []
+  if (!teamId || channel !== channelId || !threadTs || extra !== undefined) return
+  return { teamId, channelId, threadTs }
+}
 
 export async function findPatch(
   patches: PatchRepository | undefined,

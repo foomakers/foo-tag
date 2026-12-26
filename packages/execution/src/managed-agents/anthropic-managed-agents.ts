@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { memoryTool } from '../propose-memory.js'
 import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
 import { cloudNetworking, type CloudNetworking } from './networking.js'
+import { captureCommand, downloadPatch, PATCH_MOUNT, uploadPatch } from './patch.js'
 import {
   ManagedAgentsSessionError,
   type HistoryEntry,
@@ -205,7 +207,7 @@ const setupStops = new Set([
 ])
 
 // Only the server's result for the exact foreground command can confirm setup.
-function setupCursor(events: unknown[], command: string): string | undefined {
+function confirmedStep(events: unknown[], command: string) {
   const steps: Record<string, unknown>[] = []
   for (const raw of events) {
     const event = recordOf(raw)
@@ -220,7 +222,7 @@ function setupCursor(events: unknown[], command: string): string | undefined {
         toManagedAgentsEvent(raw)?.type === 'completed' &&
         setupSucceeded(steps, command)
       )
-        return id
+        return { cursor: id, content: field(steps[1], 'content') }
       throw new ManagedAgentsSessionError('unconfirmed setup')
     }
   }
@@ -297,6 +299,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
     const { repo, commit, cloudId } = definition.environment
+    const { patchFileId } = definition
     const grant = this.options.githubReadToken
     const token = typeof grant === 'function' ? await grant(repo) : grant
     const response = await this.post('/v1/sessions', {
@@ -309,6 +312,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
           checkout: { type: 'commit', sha: commit },
           authorization_token: token,
         },
+        ...(patchFileId ? [{ type: 'file', file_id: patchFileId, mount_path: PATCH_MOUNT }] : []),
       ],
     })
     const sessionId = field(await response.json(), 'id')
@@ -458,7 +462,43 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   }
 
   async runSetup(sessionId: string, command: string): Promise<string> {
+    return (await this.runStep(sessionId, command, AbortSignal.timeout(60_000))).cursor
+  }
+
+  private files(signal: AbortSignal): FetchLike {
+    // Files API with session scoping. FormData must supply its own multipart boundary.
+    const headers = {
+      'x-api-key': this.options.apiKey,
+      'anthropic-version': '2026-10-21',
+      [ANTHROPIC_BETA_HEADER_NAME]: MANAGED_AGENTS_BETA_HEADER,
+    }
+    return (path, init) => this.request(path, { ...init, headers, signal })
+  }
+
+  async uploadPatch(patch: string) {
+    return uploadPatch(this.files(AbortSignal.timeout(60_000)), patch)
+  }
+
+  async capturePatch(sessionId: string, baseCommit: string, maxBytes: number) {
+    const file = `${randomUUID()}.patch`
+    const command = captureCommand(baseCommit, file, maxBytes)
     const signal = AbortSignal.timeout(60_000)
+    const { content } = await this.runStep(sessionId, command, signal, true)
+    const output = message(content, 'agent.message')
+    if (output?.type !== 'output') throw new ManagedAgentsSessionError('Missing patch digest')
+    return downloadPatch(this.files(signal), sessionId, {
+      file,
+      digest: output.text.trim(),
+      maxBytes,
+    })
+  }
+
+  private async runStep(
+    sessionId: string,
+    command: string,
+    signal: AbortSignal,
+    continued = false,
+  ) {
     const prompt = `Run only this exact foreground Bash command in the repository, then end the turn:\n\n${command}`
     await this.request(eventsPath(sessionId), {
       method: 'POST',
@@ -467,8 +507,16 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       body: JSON.stringify({ events: [userMessage(prompt)] }),
     })
     for (;;) {
-      const cursor = setupCursor(await this.rawHistory(sessionId, signal), command)
-      if (cursor) return cursor
+      const history = await this.rawHistory(sessionId, signal)
+      // Capture commands carry a unique filename. An older turn cannot confirm this step.
+      const start = continued
+        ? history.findIndex(raw => {
+            const event = toManagedAgentsEvent(raw)
+            return event?.type === 'input-received' && event.text === prompt
+          })
+        : 0
+      const step = start >= 0 && confirmedStep(history.slice(start), command)
+      if (step) return step
       await sleep(1000, undefined, { signal })
     }
   }

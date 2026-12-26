@@ -15,6 +15,7 @@ import {
   type ThreadSandbox,
   type ThreadSandboxRepository,
 } from '@learnn/shared'
+import { jobKey } from './job-key.js'
 
 /** Anthropic keeps a session's files for 30 days from its start, whatever its activity. */
 const SESSION_FILES_MS = 30 * 24 * 60 * 60_000
@@ -25,6 +26,8 @@ const RESULTS_KEPT = 5
 
 export interface ThreadSandboxes {
   store: ThreadSandboxRepository
+  /** Managed session stopped outside its original worker. */
+  capture?: (thread: ThreadKey, sandbox: ThreadSandbox) => Promise<void>
   /** Whether a run of the thread goes on in another invocation. */
   busy?: (thread: ThreadKey) => Promise<boolean>
   now?: () => number
@@ -100,16 +103,18 @@ export async function recordRunEnd(
 /** Ends a sandbox that waits for the thread's next run; false when there is none. */
 export async function stopIdleSandbox(
   {
-    sandboxes: { store, now = Date.now },
+    sandboxes: { store, capture, now = Date.now },
     stop,
   }: { sandboxes: ThreadSandboxes; stop: (sandboxId: string) => Promise<void> },
-  conversation: string,
+  thread: ThreadKey,
 ): Promise<boolean> {
+  const conversation = jobKey(thread)
   const sandbox = await store.get(conversation)
   if (!sandbox || sandboxState(sandbox, now()) !== 'idle') return false
-  // Only a container is stopped, and it may be gone already; an idle session costs nothing.
+  // An idle Managed Agents turn has ended. Capture before forgetting its session.
+  if (sandbox.agent === 'managed-agents') await capture?.(thread, sandbox)
   if (sandbox.agent === 'pi') await stop(sandbox.sandboxId).catch(() => undefined)
-  await endSandbox(store, conversation)
+  await endSandbox(store, conversation, sandbox.sandboxId)
   return true
 }
 
@@ -137,8 +142,8 @@ function requestsFor(
   const fresh: StartJobRequest = { ...request, prompt: told, keep }
   const plan = previous?.agent === snapshot?.agent ? planResume(previous, now) : 'new-sandbox'
   if (!previous || plan === 'new-sandbox') return { fresh }
-  const { sandboxId, cursor } = previous
-  const resume = { sandboxId, ...(cursor !== undefined && { cursor }) }
+  const { sandboxId, cursor, commit } = previous
+  const resume = { sandboxId, ...(cursor !== undefined && { cursor }), ...(commit && { commit }) }
   // pi restarts without memory; a session has its own.
   const prompt = plan === 'same-session' ? request.prompt : told
   return { fresh, continued: { ...request, prompt, keep: { ...keep, resume } } }

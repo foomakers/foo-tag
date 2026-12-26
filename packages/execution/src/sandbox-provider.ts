@@ -34,7 +34,11 @@ export interface KeepSandbox {
   /** pi: how long the sandbox waits for that run; 0 ends it with this one. */
   readonly minutes: number
   /** The sandbox to continue: the id of the job that created it. Absent ⇒ a new one. */
-  readonly resume?: { readonly sandboxId: string; readonly cursor?: string }
+  readonly resume?: {
+    readonly sandboxId: string
+    readonly cursor?: string
+    readonly commit?: string
+  }
 }
 
 /** Where a run of a kept sandbox works. */
