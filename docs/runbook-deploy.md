@@ -138,6 +138,9 @@ const handle = createConsoleHandler(
    version mismatch, check the deployed release and runner. For dispatch
    failure, check both queues and EC2 startup. Choose **Riprova** and wait
    for **Attivo**. Use **Aggiorna** to check an EC2 build in progress.
+   If a storage outage prevents saving the result, restore writes. The
+   queue and build each have a 15-minute timeout. After expiry, choose
+   **Aggiorna** to see **Errore**, then **Riprova**.
 
 ![The org admin sees the Claude Code build failure and Riprova alongside the active pi default](../apps/website/public/images/console/agents-failed.png)
 

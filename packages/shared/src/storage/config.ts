@@ -130,6 +130,10 @@ export const agentItemSchema = z.union([
     ...claudeCode,
     state: z.literal('installing'),
     attemptId: z.string().trim().min(1),
+    // Epoch milliseconds. Only claims from before lease tracking lack this field.
+    lease: z
+      .strictObject({ phase: z.enum(['queued', 'building']), expiresAt: z.int().positive() })
+      .optional(),
   }),
   z.strictObject({ ...claudeCode, state: z.literal('failed'), reason: z.string().trim().min(1) }),
 ])

@@ -25,6 +25,7 @@ function detail({ state, reason, outdated, version }: Agent) {
   if (state !== 'failed') return
   if (reason === 'Runner dispatch failed') return 'Invio della richiesta al runner non riuscito.'
   if (reason === 'Version check failed') return 'Verifica della versione non riuscita.'
+  if (reason === 'Installation timed out') return 'Tempo per l’installazione scaduto.'
   return 'Creazione dell’immagine non riuscita.'
 }
 

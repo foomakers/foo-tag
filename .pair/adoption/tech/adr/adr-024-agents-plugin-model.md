@@ -26,6 +26,8 @@ Pi 1.4.0 starts active and remains the default. Its image comes from `PI_IMAGE`.
 
 The state in `ConfigStore` determines availability. A conditional write claims an off or failed agent. Each attempt has its own ID. A local host builds in process. On the serverless stack the console queues the attempt for the worker, which starts the EC2 runner and enqueues the build. Only a successful Docker build and version check activate the agent. Disabling Claude Code keeps the image and allows existing runs to finish. Subsequent starts and selections fail until reactivation. There is no fallback.
 
+Queueing and building each have a 15-minute lease. This gives Docker its full nine-minute build limit even after a delayed handoff. If the final write fails, the next listing or retry after expiry marks the attempt failed. Claims predating leases count as expired. Recovery, runner handoff and completion all compare the stored attempt ID and lease so a late write cannot replace a retry.
+
 Claude Code accepts an allowed Anthropic model with the org API key only. The service authenticates upstream calls and checks the model, budget and agent-specific betas for each generation. The isolated client receives a short-lived run capability. The repository cannot configure project hooks, MCP servers or account settings. Connector access, plugins and session resume are outside this agent's scope.
 
 ## Consequences
