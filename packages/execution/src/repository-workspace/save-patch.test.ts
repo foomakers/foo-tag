@@ -6,7 +6,7 @@ import {
   openTestDb,
   runIntegrityMigrations,
 } from '@learnn/storage-sqlite'
-import { assert, expect, it } from 'vitest'
+import { assert, expect, it, vi } from 'vitest'
 
 const now = Date.UTC(2026, 11, 25, 12)
 const source = { teamId: 'T1', channelId: 'C1', repo: 'org/app', baseCommit: 'a'.repeat(40) }
@@ -103,3 +103,14 @@ it.each(['corrupt object', 'missing object', 'metadata failure'])(
     expect(await operations()).toEqual([expect.objectContaining({ status: 'failed' })])
   },
 )
+
+it('retries acknowledgment after verified metadata without losing the saved name', async () => {
+  const { deps, operations, records, savePatch } = await setup()
+  const acknowledge = vi.spyOn(deps.integrity, 'setOperationStatus')
+  acknowledge.mockRejectedValueOnce(new Error('ledger temporarily failed'))
+  const result = await savePatch(deps, input)
+  expect(result.status).toBe('saved')
+  expect(records()).toHaveLength(1)
+  expect(deps.store.objects.size).toBe(1)
+  expect(await operations()).toEqual([expect.objectContaining({ status: 'verified' })])
+})
