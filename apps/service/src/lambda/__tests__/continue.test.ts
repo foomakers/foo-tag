@@ -196,6 +196,11 @@ it.each([
         state: 'stopped',
         capturePendingUntil: expect.any(Number),
       })
+      await ask('start over before capture is resolved')
+      expect(sdk.opened).toHaveLength(1)
+      expect(await store.get(jobKey(thread))).toMatchObject({
+        capturePendingUntil: expect.any(Number),
+      })
       const stop = () => stopIdleSandbox({ sandboxes, stop: vi.fn() }, thread)
       if (fault === 'unknown') {
         await expect(stop()).rejects.toThrow('Patch notice delivery unconfirmed')
