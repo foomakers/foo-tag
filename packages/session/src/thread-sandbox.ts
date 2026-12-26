@@ -27,7 +27,10 @@ const RESULTS_KEPT = 5
 export interface ThreadSandboxes {
   store: ThreadSandboxRepository
   /** Managed session stopped outside its original worker. */
-  capture?: (thread: ThreadKey, sandbox: ThreadSandbox) => Promise<void>
+  capture?: (
+    thread: ThreadKey,
+    sandbox: Pick<ThreadSandbox, 'sandboxId' | 'commit'> & { repo?: string },
+  ) => Promise<void>
   /** Whether a run of the thread goes on in another invocation. */
   busy?: (thread: ThreadKey) => Promise<boolean>
   now?: () => number

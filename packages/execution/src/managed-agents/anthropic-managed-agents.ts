@@ -453,8 +453,8 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     body: AsyncIterable<Uint8Array>,
     failure: ManagedAgentsEvent | null,
   ): AsyncIterable<ManagedAgentsEvent> {
-    if (failure) {
-      yield failure
+    if (failure?.type === 'failed') {
+      yield { ...failure, beforeTurn: true }
       return
     }
     const decoder = rawDecoder()

@@ -84,7 +84,7 @@ export type ManagedAgentsEvent =
   | { readonly type: 'output'; readonly text: string }
   | { readonly type: 'stopped' }
   | { readonly type: 'completed' }
-  | { readonly type: 'failed'; readonly reason: string }
+  | { readonly type: 'failed'; readonly reason: string; readonly beforeTurn?: true }
 
 /** The events that wait for a tool result. */
 export type ToolCall = Extract<ManagedAgentsEvent, { id: string }>

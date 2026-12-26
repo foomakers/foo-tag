@@ -19,7 +19,12 @@ import {
   type PatchService,
 } from '../repository-workspace/save-patch.js'
 import type { PluginSkill } from '../repository-workspace/skill-validator.js'
-import type { CloudEnvironmentStore, ThreadKey, UncertainWrite } from '@learnn/shared'
+import type {
+  CloudEnvironmentStore,
+  RunCheckpoint,
+  ThreadKey,
+  UncertainWrite,
+} from '@learnn/shared'
 import type { ConnectorsFor, SandboxConnectors } from '../sandbox-connectors/bridge.js'
 import {
   InputDeliveryUnknownError,
@@ -120,6 +125,7 @@ export interface Continuation {
   /** Persist where the run stands: on each answered tool call and when it yields. */
   save(state: {
     sessionId: string
+    oneShot?: RunCheckpoint['oneShot']
     /** Set for a later run of the session: its own id, and the event before its first. */
     jobId?: string
     from?: string
@@ -240,12 +246,20 @@ interface JobState {
   /** What its calls are answered with. */
   readonly tools: RunTools
   /** Base of the session, even when this job continues an earlier run. */
-  workspace?: { thread: ThreadKey; repo: string; commit: string | undefined }
+  readonly workspace?: { thread: ThreadKey; repo: string; commit: string | undefined }
   /** A later invocation continues the run and reports its uncertain writes. */
   yielded?: boolean
 }
 
 type NewJob = Pick<JobState, 'sessionId' | 'tools'> & Partial<JobState>
+
+function workspaceOf(request: StartJobRequest, commit?: string, previous?: JobState) {
+  const thread = patchThread(request)
+  if (!thread) return {}
+  return {
+    workspace: { thread, repo: request.repo, commit: commit ?? previous?.workspace?.commit },
+  }
+}
 
 const newJob = (job: NewJob): JobState => ({
   ...{ stream: new AbortController(), events: new AsyncQueue<SandboxEvent>(), outputs: [] },
@@ -278,12 +292,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
     const patch = request.patch && (await readPatch(this.deps.patches, request))
     const { keep } = request
-    if (keep?.resume) {
-      const job = await this.continueSession(request, keep.resume)
-      const commit = keep.resume.commit ?? this.jobs.get(keep.resume.sandboxId)?.workspace?.commit
-      this.rememberWorkspace(job, request, commit)
-      return job
-    }
+    if (keep?.resume) return this.continueSession(request, keep.resume)
     return this.startNew(request, patch)
   }
 
@@ -298,22 +307,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     this.logNetwork(request, definition, session.sessionId)
     const cursor = await this.setup(session.sessionId, request, proxy, patch)
     const job = this.deps.continuation
-      ? await this.startHistoryJob(request, session.sessionId, cursor)
-      : await this.startStreamJob(request, session.sessionId, proxy)
-    this.rememberWorkspace(job, request, mount.commit)
+      ? await this.startHistoryJob(request, session.sessionId, mount.commit, cursor)
+      : await this.startStreamJob(request, session.sessionId, mount.commit, proxy)
     return request.keep
       ? { ...job, restored: { state: 'new-sandbox' as const, commit: mount.commit } }
       : job
   }
 
-  private rememberWorkspace({ jobId }: SandboxJob, request: StartJobRequest, commit?: string) {
-    const thread = patchThread(request)
-    if (thread) this.require(jobId).workspace = { thread, repo: request.repo, commit }
-  }
-
   private async startStreamJob(
     request: StartJobRequest,
     sessionId: string,
+    commit: string,
     proxy?: ProxyAccess,
   ): Promise<SandboxJob> {
     // The proxy token of the session ends with this run.
@@ -322,6 +326,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       tools: this.toolsOf(request),
       proxy,
       keep: !!request.keep && !proxy,
+      ...workspaceOf(request, commit),
     })
     await this.stream(sessionId, state, firstPrompt(request))
     proxy?.onDrop?.(() => this.onDrop(state))
@@ -414,13 +419,21 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private async startHistoryJob(
     request: StartJobRequest,
     sessionId: string,
+    commit: string,
     from?: string,
   ): Promise<SandboxJob> {
     await this.sendPrompt(sessionId, firstPrompt(request))
     const history = { started: false }
     this.jobs.set(
       sessionId,
-      newJob({ sessionId, tools: this.toolsOf(request), history, from, keep: !!request.keep }),
+      newJob({
+        sessionId,
+        tools: this.toolsOf(request),
+        history,
+        from,
+        keep: !!request.keep,
+        ...workspaceOf(request, commit),
+      }),
     )
     return { jobId: sessionId, ...(request.initialInput && { initialInputSent: true }) }
   }
@@ -440,7 +453,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   /** Another run of a session that is idle: its files, history and setup are already there. */
   private async continueSession(
     request: StartJobRequest,
-    { sandboxId: sessionId, cursor: from }: NonNullable<KeepSandbox['resume']>,
+    { sandboxId: sessionId, cursor: from, commit }: NonNullable<KeepSandbox['resume']>,
   ): Promise<SandboxJob> {
     const jobId = `${sessionId}-${randomUUID().slice(0, 8)}`
     const prompt = [request.prompt, request.initialInput].filter(Boolean).join('\n\n')
@@ -450,6 +463,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       from,
       cursor: from,
       keep: true,
+      ...workspaceOf(request, commit, this.jobs.get(sessionId)),
     })
     try {
       if (this.deps.continuation) {
@@ -541,7 +555,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       state.yielded = true
       this.markTerminal(state, 'stopped')
     } else {
-      this.translate(
+      await this.translate(
         jobId,
         state,
         status === 'failed' ? { type: 'failed', reason: 'session failed' } : { type: status },
@@ -630,7 +644,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     this.revoke(state)
     try {
       await this.closeOnce(state)
-      if (!state.terminal) this.translate(jobId, state, { type: 'stopped' })
+      if (!state.terminal) await this.translate(jobId, state, { type: 'stopped' })
     } catch (error) {
       this.markTerminal(state, 'failed')
       throw error
@@ -793,7 +807,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       for await (const event of events) {
         if (state.terminal) break
         if ('id' in event) await this.answer(sessionId, event, state.tools, `run-${jobId}`)
-        else this.translate(jobId, state, event)
+        else await this.translate(jobId, state, event)
         if (state.terminal) break
       }
     } catch {
@@ -820,11 +834,11 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (workspace) await this.captureChanges(sessionId, workspace)
   }
 
-  private translate(
+  private async translate(
     jobId: string,
     state: JobState,
     event: Exclude<ManagedAgentsEvent, ToolCall>,
-  ): void {
+  ): Promise<void> {
     switch (event.type) {
       case 'started':
         return state.events.push({ type: 'started', jobId })
@@ -834,14 +848,21 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
         state.outputs.push(event.text)
         return state.events.push({ type: 'output', jobId, text: event.text })
       case 'stopped':
-        state.events.push({ type: 'stopped', jobId })
-        return this.markTerminal(state, 'stopped')
       case 'completed':
-        state.events.push({ type: 'completed', jobId })
-        return this.markTerminal(state, 'completed')
       case 'failed':
-        return this.markTerminal(state, 'failed')
+        this.markTerminal(state, event.type)
+        // Checkout failed before any work prompt. Never send a capture prompt either.
+        if (event.type === 'failed' && event.beforeTurn) return
+        await this.captureTerminal(state)
+        if (event.type !== 'failed') state.events.push({ type: event.type, jobId })
     }
+  }
+
+  private async captureTerminal(state: JobState) {
+    if (!state.workspace || !this.deps.patches || (state.keep && state.status === 'completed'))
+      return
+    state.close ??= this.captureChanges(state.sessionId, state.workspace)
+    await state.close
   }
 
   private markTerminal(state: JobState, status: SandboxJobStatus): void {
@@ -861,8 +882,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
 const keptAt = (cursor: string | undefined) => (cursor === undefined ? {} : { cursor })
 
 /** The run as its checkpoint names it: a session's first run goes by the session. */
-const runOf = (jobId: string, { sessionId, from }: JobState) => ({
+const runOf = (jobId: string, { sessionId, from, keep, workspace }: JobState) => ({
   sessionId,
+  ...(!keep &&
+    workspace?.commit && { oneShot: { repo: workspace.repo, commit: workspace.commit } }),
   ...(from !== undefined && { jobId, from }),
 })
 

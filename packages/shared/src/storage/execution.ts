@@ -86,6 +86,8 @@ export interface RunCheckpoint {
   readonly conversation: string
   readonly runId: string
   readonly sessionId: string
+  /** A skill has no retained thread sandbox to recover its base from. */
+  readonly oneShot?: { readonly repo: string; readonly commit: string }
   /** The event before the run's first, when it continued a session that had earlier runs. */
   readonly from?: string
   /** History cursor of the last event consumed; absent before the first event. */

@@ -96,17 +96,27 @@ async function needsInterrupt(
   return sandbox?.state === 'active' && sandbox.sandboxId === cp.sessionId
 }
 
-async function interrupt(
-  { resume, sandboxes }: Pick<ContinueDeps, 'resume' | 'sandboxes'>,
+async function capture(
+  { sandboxes }: Pick<ContinueDeps, 'sandboxes'>,
   message: ChannelMessage,
-  { sessionId }: RunCheckpoint,
+  { sessionId, oneShot }: RunCheckpoint,
 ) {
-  const { teamId, channelId } = message
-  await resume.interrupt(channelId, sessionId)
   if (!sandboxes?.capture) return
+  const { teamId, channelId } = message
+  const thread = { teamId, channelId, threadTs: replyThreadTs(message) }
+  if (oneShot) return sandboxes.capture(thread, { sandboxId: sessionId, ...oneShot })
   const sandbox = await sandboxes.store.get(threadOf(message))
   if (sandbox?.sandboxId === sessionId && sandbox.state === 'active')
-    await sandboxes.capture({ teamId, channelId, threadTs: replyThreadTs(message) }, sandbox)
+    await sandboxes.capture(thread, sandbox)
+}
+
+async function interrupt(
+  d: Pick<ContinueDeps, 'resume' | 'sandboxes'>,
+  message: ChannelMessage,
+  cp: RunCheckpoint,
+) {
+  await d.resume.interrupt(message.channelId, cp.sessionId)
+  await capture(d, message, cp)
 }
 
 /** A thread `stop` ends the run: its session is interrupted and the checkpoint goes. */
@@ -145,6 +155,7 @@ async function settle(
     if (d.control.yielded) await scheduleContinuation(d.queue, m, d.control.yielded)
     return
   }
+  if (cp.oneShot || outcome.status !== 'completed') await capture(d, m, cp)
   if (outcome.status === 'completed') {
     await reply(d, m, cp, presentAnswer(outcome.output))
     await checkpoints.put({

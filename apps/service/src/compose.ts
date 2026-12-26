@@ -909,10 +909,14 @@ const threadSandboxes = (
 ): ThreadSandboxes => ({
   store: execution.threadSandboxes,
   ...(busy && { busy }),
-  async capture(thread, { sandboxId, commit }) {
+  async capture(thread, { sandboxId, commit, repo }) {
+    if (repo) return managed().captureChanges(sandboxId, { thread, commit, repo })
     const settings = await collaboration.threadSettings.getThreadSettings(thread)
-    const repo = settings.repoLocked && settings.repo
-    await managed().captureChanges(sandboxId, { thread, commit, repo: repo || '' })
+    await managed().captureChanges(sandboxId, {
+      thread,
+      commit,
+      repo: (settings.repoLocked && settings.repo) || '',
+    })
   },
 })
 
