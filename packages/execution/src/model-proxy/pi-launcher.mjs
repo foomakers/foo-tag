@@ -94,6 +94,7 @@ try {
     env: { ...env, PI_CODING_AGENT_DIR: dir },
     stdio: 'inherit',
   })
+  pi.once('spawn', () => process.send?.('job-started'))
   const [code] = await once(pi, 'exit')
   process.exitCode = code ?? 1
 } finally {

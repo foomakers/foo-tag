@@ -36,7 +36,11 @@ export interface DockerRuntime {
   startIdle(id: string): Promise<void>
   verifyIsolation(id: string, spec: ContainerSpec): Promise<void>
   /** Launch the job in the verified container and attach its stdio. */
-  attach(id: string, command: readonly string[]): Promise<RpcStdio>
+  attach(
+    id: string,
+    command: readonly string[],
+    startup?: ContainerSpec['startup'],
+  ): Promise<RpcStdio>
   /** Force-remove; idempotent. */
   remove(id: string): Promise<void>
 }
@@ -71,6 +75,8 @@ export interface ContainerSpec {
   readonly sockets: readonly SocketMount[]
   /** Command run in the container (e.g. `pi --mode rpc …`). */
   readonly command: readonly string[]
+  /** A launcher confirms the job over IPC. Direct executables are ready on spawn. */
+  readonly startup?: 'spawn' | 'ipc'
 }
 
 /** Isolation could not be established; no container is left running (ADR-003). */
@@ -259,7 +265,10 @@ export class DockerLifecycle {
     }
     try {
       beforeAttach?.(id)
-      return { id, stdio: await this.runtime.attach(id, spec.command) }
+      const stdio = spec.startup
+        ? await this.runtime.attach(id, spec.command, spec.startup)
+        : await this.runtime.attach(id, spec.command)
+      return { id, stdio }
     } catch (e) {
       await this.stop(id)
       if (e instanceof FailClosedError) throw e

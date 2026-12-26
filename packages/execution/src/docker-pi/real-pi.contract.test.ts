@@ -155,6 +155,7 @@ describe.skipIf(!enabled)('real pi --mode rpc over a real container', () => {
               connectors: connectorLease,
               ...egress.lease,
             }),
+            startup: 'ipc',
           },
           container => {
             lease.activate(container)

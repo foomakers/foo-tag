@@ -32,7 +32,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 
 - An allowed host can receive whatever the sandbox reads. No secret is in the sandbox; the repository is.
 - Tools that ignore the proxy variables, and protocols other than HTTP and HTTPS, have no way out on pi.
-- A setup script that needs a blocked host ends the run.
+- The launcher confirms startup over IPC only after setup succeeds and pi spawns. A failed setup, a missing executable or no confirmation within 60 seconds leaves both thread locks unset on a first start.
 - GitHub and package registries are not implicit in `allowlist`.
 - Two sessions of one environment starting while its rules change share one cloud environment: the last update wins for containers created after it.
 - Cloud environments are never deleted by the service.

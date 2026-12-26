@@ -228,16 +228,24 @@ export class NodeDockerRuntime implements DockerRuntime {
     if (probeError) throw probeError
   }
 
-  async attach(id: string, command: readonly string[]): Promise<RpcStdio> {
-    // A successful host-side spawn only proves the CLI exists. Wait for the
-    // process inside the verified container before handing stdin to the job.
+  async attach(
+    id: string,
+    command: readonly string[],
+    startup: ContainerSpec['startup'] = 'spawn',
+  ): Promise<RpcStdio> {
+    // Hold RPC output until the launcher confirms that setup succeeded and pi spawned.
     const launch = `
-      const child = require('node:child_process').spawn(process.argv[1], process.argv.slice(2),
-        { stdio: ['inherit', 'pipe', 'inherit'] })
-      child.once('spawn', () => { console.log('job-started'); child.stdout.pipe(process.stdout) })
+      const [startup, file, ...args] = process.argv.slice(1)
+      const stdio = ['inherit', 'pipe', 'inherit']
+      if (startup === 'ipc') stdio.push('ipc')
+      const child = require('node:child_process').spawn(file, args, { stdio })
+      const started = () => { console.log('job-started'); child.stdout.pipe(process.stdout) }
+      if (startup === 'ipc') child.once('message', msg => { if (msg === 'job-started') started() })
+      else child.once('spawn', started)
       child.once('close', code => { process.exitCode = code ?? 1 })
     `
-    const child = spawn('docker', ['exec', '-i', id, 'node', '-e', launch, '--', ...command], {
+    const args = ['exec', '-i', id, 'node', '-e', launch, '--', startup, ...command]
+    const child = spawn('docker', args, {
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     const lines = splitLines(child.stdout)
@@ -248,7 +256,7 @@ export class NodeDockerRuntime implements DockerRuntime {
         else fail(new Error('job executable did not start'))
       }, fail)
     })
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+    const timer = setTimeout(() => child.kill('SIGKILL'), startup === 'ipc' ? 60_000 : 5000)
     try {
       await started
     } catch (error) {
