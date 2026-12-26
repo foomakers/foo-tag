@@ -1,11 +1,22 @@
 import { openSession } from '@learnn/collaboration'
 import { FakeMcpServer } from '@learnn/connectors/test-utils'
-import { createLogger, type SecretStore, type StoragePorts } from '@learnn/shared'
+import { anthropicTurn, openGoRun } from '@learnn/execution/test-utils'
+import { createBudget, sandboxPlanner } from '@learnn/session'
+import {
+  createLogger,
+  dayKey,
+  loadConfig,
+  monthKey,
+  type SecretStore,
+  type StoragePorts,
+} from '@learnn/shared'
 import { InMemorySecrets } from '@learnn/shared/test-utils'
 import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
 import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { openCodeGoRoute } from '../../provider-access.js'
+import { modelSettingsFor } from '../../sandbox-wiring.js'
 import { createConsoleHandler } from '../console.js'
 
 const URL_ = 'https://console.example'
@@ -94,6 +105,7 @@ async function setup(
       : new Response(KEY, { status: network.provider })
   })
   onTestFinished(() => void vi.unstubAllGlobals())
+  const logger = createLogger('trace', { write: line => void lines.push(line) })
   const handler = createConsoleHandler(
     {
       env: { ENV_PARAMETER: '/p/env' },
@@ -103,7 +115,7 @@ async function setup(
     {
       ...(keys !== null && { keys: keys ?? secrets }),
       ...(openCodeGoTransport && { openCodeGoTransport }),
-      logger: createLogger('trace', { write: line => void lines.push(line) }),
+      logger,
     },
   )
   const { consoleIdentity, orgRoles } = ports.collaboration
@@ -127,7 +139,7 @@ async function setup(
       return [res.statusCode, JSON.parse(res.body ?? 'null')]
     }
   }
-  return { as, ports, dump, secrets, lines, answers, network, mcp }
+  return { as, ports, dump, secrets, logger, lines, answers, network, mcp }
 }
 
 describe('authorization (AC4)', () => {
@@ -208,6 +220,137 @@ describe('providers', () => {
 })
 
 describe('OpenCode Go subscription (#170)', () => {
+  async function boundGo(transport: typeof fetch) {
+    const model = go.models[0]!
+    const ctx = await setup(sqlite, undefined, transport)
+    const { as, ports, secrets, logger } = ctx
+    expect((await (await as(bob))('POST', SUBSCRIPTIONS, withKey))[0]).toBe(403)
+    const api = await as(ada)
+    expect((await api('POST', SUBSCRIPTIONS, withKey))[0]).toBe(200)
+    expect((await api('GET', PROVIDERS))[1].subscription.key.hint).toBe('7f2a')
+    const binding = { agent: 'pi', provider: go.id, model }
+    const [code, { id }] = await api('PUT', '/api/environments', { name: 'Go', ...binding })
+    expect(code).toBe(200)
+    expect((await api('PUT', '/api/environments/default', { id }))[0]).toBe(200)
+    const planner = sandboxPlanner({
+      ...modelSettingsFor(ports, loadConfig({ ...environment, DB_PATH: ':memory:' }), transport),
+      environments: ports.config,
+      agents: () => ['pi'],
+      legacy: () => 'managed-agents',
+    })
+    const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.0' }
+    const plan = await planner.plan(thread)
+    expect(plan).toMatchObject({
+      ok: true,
+      provider: 'docker-pi',
+      snapshot: { environmentId: id, ...binding },
+    })
+    if (!plan.ok || !plan.snapshot) throw new Error('missing pi plan')
+
+    const store = ports.session
+    await store.setLimit('day', 0)
+    await store.setTariff(model, { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+    const budget = createBudget({ store, logger })
+    const audit = ports.execution.modelAudit
+    const access = openCodeGoRoute(ports.config, secrets, transport)
+    const { snapshot } = plan
+    const open = () => openGoRun(snapshot, access, budget, audit)
+    return { ...ctx, api, plan, open, replan: () => planner.plan(thread) }
+  }
+
+  // Offline fixture only. Live provider verification remains deferred.
+  it.each([401, 429, 502])(
+    'keeps the sentinel on the host from save through a pi run and HTTP %i',
+    async status => {
+      const requests: Request[] = []
+      const model = go.models[0]!
+      const transport: typeof fetch = async (url, init) => {
+        const request = new Request(url, init)
+        requests.push(request)
+        if (request.method === 'GET') return Response.json({ usage: {} })
+        if (requests.length === 2) return anthropicTurn(model, { text: `fixture-reply ${KEY}` })
+        if (status === 502) throw new Error(KEY)
+        return new Response(KEY, { status, statusText: KEY, headers: { detail: KEY } })
+      }
+      const { api, plan, open, replan, ports, network, dump, lines, answers } =
+        await boundGo(transport)
+      const { lease, command, send, revoke } = await open()
+      const [socket, token, selected, config] = command.slice(command.indexOf('--') + 1)
+      expect([socket, token, selected]).toEqual(['/run/model-proxy.sock', lease.token, model])
+      expect(JSON.parse(config!)).toMatchObject({
+        provider: go.id,
+        config: { api: 'anthropic-messages', models: [{ id: model }] },
+      })
+      const messages = [{ role: 'user', content: 'private-prompt' }]
+      const body = { model, messages, max_tokens: 64, stream: true }
+      const denied = await send(body, 'invalid')
+      const success = await send(body, token)
+      const failure = await send(body, token)
+      revoke()
+      const revoked = await send(body, token)
+      const empty = { status: 403, statusText: '', headers: [], text: '' }
+      expect(denied).toEqual(empty)
+      expect(success).toMatchObject({
+        status: 200,
+        text: expect.stringContaining('fixture-reply [redacted]'),
+      })
+      expect(failure).toEqual({ ...empty, status })
+      expect(revoked).toEqual(empty)
+      expect((await api('POST', SUBSCRIPTIONS, { ...go, on: false }))[0]).toBe(200)
+      expect(await replan()).toMatchObject({
+        ok: false,
+        refusal: { field: 'provider' },
+      })
+      await expect(open()).rejects.toThrow(/^model route unavailable$/)
+
+      const base = 'https://opencode.ai/inference/go/v1'
+      expect(requests.map(r => r.url)).toEqual([
+        `${base}/usage`,
+        `${base}/messages`,
+        `${base}/messages`,
+      ])
+      expect(requests[0]!.headers.get('authorization')).toBe(`Bearer ${KEY}`)
+      const session = requests[1]!.headers.get('x-opencode-session')
+      expect(session).toBeTruthy()
+      for (const request of requests.slice(1)) {
+        expect(request.headers.get('x-api-key')).toBe(KEY)
+        expect(request.headers.get('x-opencode-session')).toBe(session)
+        expect(await request.json()).toEqual(body)
+      }
+      expect(network.calls).toBe(0)
+      const rows = await ports.execution.modelAudit.rows()
+      expect(rows.map(row => row.outcome)).toEqual([
+        'rejected-capability',
+        'forward',
+        'forward',
+        'rejected-capability',
+      ])
+      const store = ports.session
+      const now = new Date()
+      expect(await store.providerMonths(monthKey(now))).toEqual([
+        { provider: go.id, used: 0, inputTokens: 10, outputTokens: 5 },
+      ])
+      expect(await store.ledger(dayKey(now))).toMatchObject({
+        available: true,
+        value: {
+          limits: { day: 0 },
+          blocks: [],
+          usage: [
+            { scope: 'run', used: 0 },
+            { scope: 'job', used: 0 },
+            { scope: 'day', used: 0 },
+          ],
+        },
+      })
+      const stored = await dump()
+      expect(stored).toContain('7f2a')
+      expect(lines.join('')).toContain('console setting saved')
+      expect(stored).not.toMatch(/private-prompt|fixture-reply/)
+      for (const visible of [answers, lines, stored, rows, plan, lease, command, success, session])
+        expect(JSON.stringify(visible)).not.toMatch(/sentinel/)
+    },
+  )
+
   async function enabled(open = sqlite) {
     const probe = { calls: [] as string[], status: 200 }
     const ctx = await setup(open, undefined, async (url, init) => {
