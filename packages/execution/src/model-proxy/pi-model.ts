@@ -1,9 +1,9 @@
-import type { Effort, ProviderId } from '@learnn/shared'
+import { subscriptionProviderId, type Effort, type SandboxSnapshot } from '@learnn/shared'
 import type { ModelRoute } from './api.js'
 
 /** How pi 1.4.0 is told about the one model of a run (its `models.json`). */
 export interface PiModel {
-  readonly provider: ProviderId
+  readonly provider: SandboxSnapshot['provider']
   /** Appended to the address of the container's relay. */
   readonly basePath: string
   /** The provider's entry, without address and key: the launcher adds them. */
@@ -21,10 +21,12 @@ const anthropic = {
 }
 
 /** Without a route: the configured Anthropic model. */
-export function piModel(route?: ModelRoute, inputLimit?: number): PiModel {
+export function piModel(route?: ModelRoute | SandboxSnapshot, inputLimit?: number): PiModel {
   if (!route || route.provider === 'anthropic')
     return { provider: 'anthropic', basePath: '', config: anthropic, effort: route?.effort }
   const { provider, model: id, effort } = route
+  if (provider === subscriptionProviderId)
+    return { provider, basePath: '', config: { api: 'anthropic-messages', models: [{ id }] } }
   const model = {
     id,
     contextWindow: inputLimit,

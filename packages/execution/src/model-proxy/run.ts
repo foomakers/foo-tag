@@ -5,7 +5,7 @@ import { anthropicForwarder } from './anthropic-forwarder.js'
 import type { ModelApi, ModelRoute, Upstream } from './api.js'
 import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
-import { openRoute, type Routes } from './routes.js'
+import { openGoRoute, openRoute, type OpenCodeGoAccess, type Routes } from './routes.js'
 import { modelGate, type BudgetContract } from './gate.js'
 import { socketChannels, type ProxySocket } from './server.js'
 import { createUsageSettlements } from './settlements.js'
@@ -27,6 +27,7 @@ interface ModelProxyOptions {
   provider: string | undefined
   apiKey: string
   routes?: Routes
+  openCodeGo?: OpenCodeGoAccess | undefined
   ttlMs: number
   transport?: typeof fetch
 }
@@ -39,18 +40,9 @@ type GateRoute = { model: string; provider: string | undefined; api?: ModelApi }
 const isApiRoute = (route: ModelRoute | SandboxSnapshot): route is ModelRoute =>
   providerIds.some(id => id === route.provider)
 
-export function createModelProxy({
-  audit,
-  budget,
-  socketRoot,
-  settlementDir,
-  model,
-  provider,
-  apiKey,
-  routes,
-  ttlMs,
-  transport,
-}: ModelProxyOptions) {
+export function createModelProxy(options: ModelProxyOptions) {
+  const { audit, budget, socketRoot, settlementDir, ttlMs } = options
+  const { model, provider, apiKey, routes, transport, openCodeGo } = options
   if (!budget) throw new Error('model proxy requires a budget')
   if (!model.trim() || !Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw new Error('invalid model proxy configuration')
@@ -79,7 +71,11 @@ export function createModelProxy({
      */
     async open(requested?: ModelRoute | SandboxSnapshot, socket?: ModelSocket) {
       if (!requested) return leaseOn(await channelFor(socket), { model, pi: piModel() }, byDefault)
-      if (!isApiRoute(requested)) throw new Error('model route unavailable')
+      if (!isApiRoute(requested)) {
+        const grant = await openGoRoute(requested, openCodeGo)
+        const target = { model: grant.model, pi: piModel(requested) }
+        return leaseOn(await channelFor(socket), target, gateFor(grant))
+      }
       const { route, inputLimit, api, upstream } = await openRoute(requested, routes, transport)
       return leaseOn(
         await channelFor(socket),

@@ -5,10 +5,12 @@ import {
   legacyProviderSettings,
   providerIsOn,
   savedInConsole,
+  subscriptionProviderId,
   type AppConfig,
   type ConfigStore,
   type ProviderId,
   type ProviderSettings,
+  type SandboxSnapshot,
   type SecretStore,
 } from '@learnn/shared'
 
@@ -63,6 +65,36 @@ export function modelRoutes(
     if (!entry || !isOn(provider)) return undefined
     const { inputLimit, effort } = entry
     return { apiKey: await providerKey(config, secrets, settings, provider), inputLimit, effort }
+  }
+}
+
+/** Disabled until a transport is supplied. A saved subscription alone grants no access. */
+export function openCodeGoRoute(
+  store: Pick<ConfigStore, 'getEnvironment' | 'getSubscription'>,
+  secrets: KeyReader | undefined,
+  transport?: typeof fetch,
+) {
+  if (!transport || !secrets) return undefined
+  const keyForModel = async (model: string) => {
+    const subscription = await store.getSubscription(subscriptionProviderId)
+    if (!subscription?.on || !subscription.models.includes(model)) return undefined
+    return secrets.get(subscription.keyRef)
+  }
+  return {
+    transport,
+    async keyFor({ agent, provider, model, environmentId }: SandboxSnapshot) {
+      if (agent !== 'pi' || provider !== subscriptionProviderId || !environmentId?.trim())
+        return undefined
+      const saved = await store.getEnvironment(environmentId)
+      if (
+        saved?.id !== environmentId ||
+        saved.agent !== agent ||
+        saved.provider !== provider ||
+        saved.model !== model
+      )
+        return undefined
+      return keyForModel(model)
+    },
   }
 }
 
