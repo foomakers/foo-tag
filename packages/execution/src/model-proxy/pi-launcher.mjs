@@ -22,7 +22,7 @@ const env = { ...process.env, ...Object.fromEntries(variables.map(v => [v.name, 
 /** Setup receives the environment variables. Its output stays off the agent stream. */
 async function setUp() {
   if (!setupScript?.trim()) return
-  const script = spawn('/bin/sh', ['-c', setupScript], { env, stdio: 'ignore' })
+  const script = spawn('/bin/sh', [egress ? '-ec' : '-c', setupScript], { env, stdio: 'ignore' })
   const [code] = await once(script, 'exit')
   if (code !== 0) throw new Error('setup script failed')
 }
