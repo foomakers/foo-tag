@@ -239,3 +239,31 @@ it('never emits an incomplete tool argument even when the stream ends early', as
   const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
   await expect(result.text()).rejects.toThrow('invalid model response')
 })
+
+it('fails closed for oversized non-streaming responses', async () => {
+  const oversized = 'x'.repeat(4 * 1024 * 1024)
+  const { transport } = fixture(() => Response.json({ text: oversized + key }))
+  const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+  expect(result.status).toBe(502)
+  expect(await result.text()).toBe('')
+})
+
+it('bounds incomplete tool arguments before their held deltas reach the caller', async () => {
+  const event = (name: string, data: object) =>
+    `event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`
+  const delta = (partial_json: string) =>
+    event('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json } })
+  const chunk = 'x'.repeat(1024 * 1024)
+  const wire = [
+    delta('{"text":"' + chunk),
+    delta(chunk),
+    delta(chunk),
+    delta(chunk + key + '"}'),
+    event('content_block_stop', { index: 0 }),
+  ].join('')
+  const { transport } = fixture(
+    () => new Response(wire, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+  await expect(result.text()).rejects.toThrow('invalid model response')
+})
