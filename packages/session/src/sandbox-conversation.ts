@@ -121,6 +121,8 @@ function knownStartupNotice(error: unknown): string | undefined {
       return CAPTURE_PENDING_NOTICE
     case 'Repository revision unavailable':
       return presentSessionOpenFailed('Repository revision unavailable')
+    default:
+      return undefined
   }
 }
 
