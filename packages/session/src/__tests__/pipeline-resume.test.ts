@@ -336,7 +336,9 @@ it('refreshes a queued prompt after the earlier run finishes, excluding later in
   const [first, second] = handOff.mock.calls.map(([run]) => run)
   const runner = { ...deps, sandbox: deps.sandbox! }
   await runConversation(runner, first!)
-  const context = second!.before ? await threadContext(deps, second!) : second!.context
+  const context = await threadContext(deps, second!)
+  const before = { ...second!.before!, teamId: 'T2' }
+  expect(await threadContext(deps, { ...second!, before })).toBe(context)
   await runConversation(runner, { ...second!, context })
   const prompt = provider.requests[1]!.prompt
   expect(prompt).toContain('fix the login')
