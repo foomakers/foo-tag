@@ -1,8 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
 import { plainText, type RunCheckpoint, type RunCheckpointRepository } from '@learnn/shared'
-import type { ResumeOutcome, ResumeRequest } from '@learnn/execution'
-import type { ThreadSandbox } from '@learnn/shared'
+import {
+  ManagedAgentsSandboxProvider,
+  type ResumeOutcome,
+  type ResumeRequest,
+} from '@learnn/execution'
+import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
+import { InMemoryObjectStore } from '@learnn/integrity'
+import type { ThreadKey, ThreadSandbox } from '@learnn/shared'
 import { jobKey } from '@learnn/session'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { RunControl } from '../continuation.js'
@@ -78,6 +84,62 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
 
 describe('continueRun', () => {
+  it.each(['final reply', 'checkpoint', 'patch notice', 'run cap'])(
+    'saves one patch across workers after a failed %s',
+    async fault => {
+      const { ports, close } = openSqliteStorage()
+      onTestFinished(close)
+      const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
+      const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
+      await checkpoints.put(checkpoint({ oneShot }))
+      const capped = fault === 'run cap'
+      const t = setup(done, capped ? 20_000 : 1000)
+      const objects = new InMemoryObjectStore()
+      const capturePatch = vi.fn(async () => 'changed files')
+      const report = vi.fn(async () => {})
+      const create = vi.spyOn(patches, 'create')
+      if (fault === 'checkpoint')
+        vi.spyOn(checkpoints, 'put').mockRejectedValueOnce(new Error(fault))
+      else if (fault === 'patch notice') report.mockRejectedValueOnce(new Error(fault))
+      else vi.spyOn(t.publisher, 'publishInThread').mockRejectedValueOnce(new Error(fault))
+      const deliver = () => {
+        const provider = new ManagedAgentsSandboxProvider({
+          sdk: Object.assign(new FakeManagedAgentsSdk(), { capturePatch }),
+          resolveMount: async () => ({ commit: oneShot.commit, skills: [] }),
+          patches: {
+            store: objects,
+            patches,
+            integrity: ports.integrity,
+            retentionDays: 7,
+            maxBytes: 512,
+            report,
+          },
+        })
+        const sandboxes = {
+          store,
+          capture: (thread: ThreadKey) => provider.captureChanges('s', { thread, ...oneShot }),
+        }
+        const control = new RunControl({ checkpoints })
+        return continueRun({ ...t.deps, control, sandboxes }, q(1), 5000)
+      }
+      await expect(deliver()).rejects.toThrow(fault)
+      await deliver()
+      expect(objects.objects.size).toBe(1)
+      expect(create).toHaveBeenCalledOnce()
+      expect(capturePatch).toHaveBeenCalledOnce()
+      expect(report).toHaveBeenCalledTimes(fault === 'patch notice' ? 2 : 1)
+      expect(report).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          status: 'saved',
+          name: create.mock.calls[0]![0].name,
+        }),
+      )
+      expect(t.publisher.replies.at(-1)?.text).toContain(capped ? RUN_CAP_TEXT : 'answer')
+      expect(await checkpoints.get(group, 'run-s')).toBeUndefined()
+    },
+  )
+
   it('captures a one-shot skill on completion after multiple handovers', async () => {
     const t = setup({ ...done, status: 'yielded' }, 1000, null)
     const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
@@ -353,6 +415,19 @@ describe('the thread sandbox of a continued run (#165)', () => {
   it('has ended after a stop between invocations', async () => {
     const t = await kept(done)
     await stopCheckpointed(t.deps, message)
+    expect((await t.sandbox())?.state).toBe('stopped')
+  })
+
+  it('retries the cap reply without interrupting or capturing the stopped session again', async () => {
+    const t = await kept(done, 20_000)
+    const capture = vi.fn()
+    const deps = { ...t.deps, sandboxes: { ...t.deps.sandboxes, capture } }
+    vi.spyOn(t.publisher, 'publishInThread').mockRejectedValueOnce(new Error('offline'))
+    await expect(continueRun(deps, q(1), 5000)).rejects.toThrow('offline')
+    await continueRun(deps, q(1), 5000)
+    expect(capture).toHaveBeenCalledOnce()
+    expect(t.interrupted).toEqual(['s'])
+    expect(t.publisher.replies.map(r => r.text)).toEqual([RUN_CAP_TEXT])
     expect((await t.sandbox())?.state).toBe('stopped')
   })
 
