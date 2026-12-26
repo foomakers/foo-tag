@@ -257,6 +257,23 @@ it('saves a changed active session exactly once even when stopped again', async 
   expect(await provider.result(jobId)).toMatchObject({ status: 'stopped', output: '' })
 })
 
+it('warns on a failed live interrupt and captures only after a successful retry', async () => {
+  const { provider, write, reports, store } = setup('running')
+  const { jobId } = await provider.startJob(request)
+  write('edit', 'active\n')
+  const interrupt = provider.interruptSession.bind(provider)
+  provider.interruptSession = async () => {
+    throw new Error('interrupt failed')
+  }
+  await expect(provider.stop(jobId)).rejects.toThrow()
+  expect(reports).toEqual([{ target: thread, outcome: { status: 'failed' } }])
+  expect(store.objects.size).toBe(0)
+  provider.interruptSession = interrupt
+  await provider.stop(jobId)
+  expect(reports.at(-1)).toMatchObject({ target: thread, outcome: { status: 'saved' } })
+  expect(store.objects.size).toBe(1)
+})
+
 it('checks a clean workspace and leaves it silent', async () => {
   const { provider, sent, reports, store } = setup()
   const { jobId } = await provider.startJob(request)

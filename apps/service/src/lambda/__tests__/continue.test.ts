@@ -225,15 +225,6 @@ describe('stopCheckpointed', () => {
     expect(t.interrupted).toEqual(['s'])
     expect(t.checkpoints.items.size).toBe(0)
   })
-
-  it('deletes the checkpoint even when the interrupt fails', async () => {
-    const t = setup(done)
-    t.deps.resume.interrupt = async () => {
-      throw new Error('boom')
-    }
-    await stopCheckpointed(t.deps, message)
-    expect(t.checkpoints.items.size).toBe(0)
-  })
 })
 
 describe('a run that continued an earlier session (#165)', () => {
@@ -364,6 +355,28 @@ describe('the thread sandbox of a continued run (#165)', () => {
     await stopCheckpointed(t.deps, message)
     expect((await t.sandbox())?.state).toBe('stopped')
   })
+
+  it.each(['stop', 'run cap'])(
+    'warns and preserves a failed interrupt for retry on %s',
+    async reason => {
+      const t = await kept(done, 20_000)
+      const capture = vi.fn()
+      const deps = { ...t.deps, sandboxes: { ...t.deps.sandboxes, capture } }
+      const stop = () =>
+        reason === 'stop' ? stopCheckpointed(deps, message) : continueRun(deps, q(1), 5000)
+      vi.spyOn(deps.resume, 'interrupt').mockRejectedValueOnce(new Error('private provider error'))
+      await expect(stop()).rejects.toThrow()
+      expect(t.publisher.replies.map(r => r.text)).toEqual([expect.stringMatching(/not saved/i)])
+      expect(t.publisher.replies[0]?.text).not.toMatch(/was stopped|private provider error/)
+      expect(await t.sandbox()).toEqual(running)
+      expect(await t.checkpoints.get(group, 'run-s')).toEqual(checkpoint())
+      expect(capture).not.toHaveBeenCalled()
+      await stop()
+      expect(capture).toHaveBeenCalledOnce()
+      expect((await t.sandbox())?.state).toBe('stopped')
+      expect(t.checkpoints.items.size).toBe(0)
+    },
+  )
 
   it('is left alone when the thread has another one', async () => {
     const other = { ...running, sandboxId: 'other' }
