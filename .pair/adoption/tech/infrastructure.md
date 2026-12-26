@@ -46,6 +46,8 @@ This document defines the **validated infrastructure and deployment decisions** 
 
 ## Secrets
 
+- **OpenCode Go** ([ADR-027](./adr/adr-027-environment-subscriptions.md)) stays disabled. No new environment key, infrastructure grant or deployment switch. Offline tests exercise the existing secrets port with a synthetic versioned key under `provider/opencode-go`. Only the reference and four-character hint go into subscription settings. The proxy host resolves the selected version once per eligible pi lease. The console never reads the key back, and the sandbox never receives it.
+
 - On the EC2 host, the env file and the git clone token are SSM SecureStrings (`/foo-tag/<provider>/env`, `/foo-tag/<provider>/clone-token`), read at boot with a least-privilege instance role.
 - Service keys (Slack, Linear, GitHub App, Anthropic, OpenAI, OpenRouter, storage) live in a local environment file, git-ignored (`.env*`), read only by the service. They are never mounted into a container and never committed.
 - The Google OAuth client secret (`CONSOLE_GOOGLE_CLIENT_SECRET`) lives in the SSM SecureString `/foo-tag/serverless/env` with `CONSOLE_GOOGLE_CLIENT_ID`, `CONSOLE_COMPANY_DOMAIN` and `CONSOLE_URL`; only the console Lambda parses them. `LINK_SIGNING_KEY` signs the account links and is read, from the same parameter, by the service and the console ([ADL](../decision-log/2026-12-24-account-link-confirmation.md)). `FOO_TAG_ORG_ADMINS`, in the same parameter, lists the emails of the first org admins: only the console parses it, and stores the first nonempty list once ([ADL](../decision-log/2026-12-24-org-admin-and-roles.md)). Session tokens are stored only as SHA-256 hashes; codes, tokens and secrets are never logged.

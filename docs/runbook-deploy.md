@@ -544,7 +544,31 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 - **After a replacement**, revoke the old key at its vendor: SSM keeps earlier versions of a parameter.
 - **Service host outside the stack** on the same table (for example the one that polls Telegram): it follows the saved settings but cannot read the saved keys. It needs its own provider keys in the environment; Connectors with a saved key answer that no key is configured.
 - **Changes** are logged as `console setting saved` with actor, target and field names.
-- **Rollback**: remove the four routes (`/api/providers`, `/api/connectors`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-cap <provider> <micro-dollars>`.
+- **Rollback**: remove the settings routes (`/api/providers`, `/api/connectors`, `/api/subscriptions`) or deploy the previous version. The worker still seeds from `FOO_TAG_PROVIDERS` and `FOO_TAG_CONNECTORS` what the console never saved. To give a saved item back to the environment, delete it from the table (`pk = CONFIG`, `sk = PROVIDERS` or `sk = CONNECTOR#<id>`) and replace the warm workers. Provider caps stay: change them with `STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-cap <provider> <micro-dollars>`.
+
+#### OpenCode Go subscriptions
+
+**Disabled in this release.** No credential or deployment change is needed. The console lists Go read-only. Production has no Go transport, so a stored row or a direct request cannot turn it on. The [pi contract](./docker-pi-contract.md#opencode-go-for-pi-170) uses local fixtures. The live provider test is deferred. The probe, headers, provider limits, billing and terms remain unverified.
+
+[ADR-027](../.pair/adoption/tech/adr/adr-027-environment-subscriptions.md) limits the design to a Go or Go Plus workspace service account for the organization's own work. Exclude Go Teams service accounts. The operator must verify the plan, terms and **Use balance** off separately. The key check cannot establish them. FooTag refuses Claude Free, Pro and Max, Claude subscription tokens, Codex via ChatGPT and unlisted providers.
+
+`GET /api/providers` includes the subscription ID. The editable `subscription` view is absent by default. The console checks the org-admin role and the request origin before accepting `POST /api/subscriptions`. A valid Go save without a transport returns `503` without probing or writing anything.
+
+The following walkthrough uses synthetic data in an offline fixture.
+
+1. As an org admin, open **Provider AI → OpenCode Go → Modifica**. Supply a fixture key on first save or replacement, one or more distinct model IDs, and the on/off setting. A replacement goes through one check before the secrets port writes a new version. The console shows only the last four characters. Leave the key blank to keep it.
+2. Try the unsupported Claude subscription fixture. Expect a named refusal and no change. A rejected key, unavailable provider, failed settings write or missing admin role also leaves the previous settings effective.
+3. In **Ambienti**, select **pi**, **OpenCode Go** and a listed model. Save the environment. Only a bound pi sandbox can use this path. Chat, thread model overrides, Claude Code and Managed Agents cannot. The host injects the key after authorizing the run. The container receives only a local model route and a temporary capability.
+
+![OpenCode Go settings showing the saved hint and allowed model](../apps/website/public/images/console/subscription.png)
+
+![The form explains why a Claude subscription token is refused](../apps/website/public/images/console/subscription-refused.png)
+
+![OpenCode Go and a default model selected for a pi environment](../apps/website/public/images/console/environment-subscription.png)
+
+Activation saves zero prices with the settings. FooTag meters reported tokens at zero spend with no monthly cap. Spending limits do not block this route. A missing tariff still blocks generation. A provider limit or revoked key fails the run without retrying on a paid route.
+
+**Rollback.** Switch off the subscription. A running job can finish, and **Ambienti** flags the binding as invalid. Explicitly rebind each affected environment to an enabled API-key provider and model before starting a new run or downgrading.
 
 ### 7.6 Tune a thread from the chat ([ADL](../.pair/adoption/decision-log/2026-12-24-tune-link-and-save.md))
 

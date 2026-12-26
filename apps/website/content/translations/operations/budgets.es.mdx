@@ -1,7 +1,7 @@
 ---
 title: 'Presupuestos del modelo'
 description: 'Limita el gasto del modelo por ejecución, job, día y mes del proveedor.'
-sourceRevision: 5d35754578ea
+sourceRevision: aec92fecb7cf
 ---
 
 El servicio mide las peticiones del coordinador y las de Docker pi que pasan por su proxy de modelos. Un evento de Slack es una ejecución del coordinador; su hilo es el job. Managed Agents ejecuta su propio bucle de modelo fuera del proxy, por lo que el servicio se niega a iniciarlo siempre que haya un límite configurado.
@@ -57,6 +57,24 @@ agent budget unset-cap anthropic
 - **Managed Agents**: un tope de `anthropic` lo bloquea antes de arrancar, como cualquier límite.
 - **Reinicio**: a medianoche del día 1 (Europe/Rome) el gasto vuelve a 0 y se borran los bloqueos del mes anterior. El reinicio diario no los toca.
 - **Cambios**: un tope nuevo o eliminado se aplica a la siguiente solicitud. Un rechazo que ya aparece en `agent status` sigue ahí hasta fin de mes.
+
+## Suscripciones de OpenCode Go para pi
+
+OpenCode Go está **desactivado en esta versión**. La prueba en vivo queda pendiente. Las capturas muestran la prueba sin conexión con datos ficticios. No hay ninguna cuenta conectada. [Contrato sin conexión](https://github.com/foomakers/foo-tag/blob/main/docs/docker-pi-contract.md#opencode-go-for-pi-170)
+
+Solo un administrador de la organización puede gestionar una suscripción. Se admite una cuenta de servicio del espacio de trabajo Go o Go Plus para uso interno. Quedan excluidos las cuentas de servicio de Go Teams, Claude Free, Pro o Max, ChatGPT para Codex y los proveedores fuera de la lista. El operador debe comprobar el plan y confirmar que **Use balance** está desactivado. La validación de la clave no comprueba ninguno de estos requisitos.
+
+En la simulación, abre **Provider AI → OpenCode Go → Modifica**. El formulario permite sustituir la clave, indicar los ID de los modelos permitidos y activar o desactivar el proveedor. Solo se muestran los últimos cuatro caracteres de la clave. Si se rechaza, sigue vigente la configuración anterior.
+
+![Formulario de OpenCode Go con clave oculta y modelo permitido, sin tope mensual](/images/console/subscription.png)
+
+![El formulario de OpenCode Go rechaza un token de suscripción de Claude](/images/console/subscription-refused.png)
+
+Elige **Ambienti → pi → OpenCode Go** y un modelo de la lista. La selección solo se aplica al sandbox vinculado. La suscripción queda fuera del chat y del selector de modelos del hilo. El proxy del host mantiene la clave fuera de pi.
+
+![OpenCode Go seleccionado para un entorno pi con su modelo predeterminado](/images/console/environment-subscription.png)
+
+FooTag registra los tokens declarados con gasto cero. No se aplican límites de gasto. La falta de una tarifa bloquea la solicitud. Si se alcanza un límite del proveedor o se revoca la clave, la ejecución termina sin alternativa automática. Al desactivarlo, la ejecución en curso puede terminar y el entorno queda invalidado. Para continuar, elige explícitamente un proveedor API y un modelo en **Ambienti**.
 
 ## Dashboard
 

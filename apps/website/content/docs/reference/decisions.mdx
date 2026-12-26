@@ -30,5 +30,6 @@ description: Summary of the accepted ADRs behind FooTag.
 | ADR-023 | **Plugins, a second skill source**: skills from marketplaces an org admin adds, pinned by commit and switched on per channel; a repository skill wins; versions at Anthropic for Managed Agents, a read-only copy for pi (amends ADR-003 and ADR-021).                                     |
 | ADR-024 | **Docker agents** — pi stays active by default. Org admins install a pinned Claude Code image. The owner accepts that the org pays for users’ Anthropic API calls through the service proxy. Amends ADR-004 and ADR-005. |
 | ADR-025 | **A sandbox outlives its run**: a pi container waits for the thread's next request for its environment's auto-stop time, a Managed Agents session as long as it accepts requests; otherwise a new sandbox gets the thread context. No valid capability between runs (amends ADR-004, ADR-012 and ADR-021). |
+| ADR-027 | **Environment subscriptions (proposed)** — OpenCode Go for pi only, disabled. The host holds the key and records usage at zero spend. Offline evidence only. Amends ADR-005. |
 
 The website itself is a static export on Cloudflare Pages, recorded as a decision-log entry.

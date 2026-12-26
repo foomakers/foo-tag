@@ -79,5 +79,11 @@ See the [Go](https://opencode.ai/docs/console/go/) and
 [harness](https://opencode.ai/docs/console/harnesses) references recorded
 for #170.
 
+The injected probe expects a JSON object with a `usage` object. Only a scripted transport supplies it. The [forwarder tests](../packages/execution/src/model-proxy/opencode-go-forwarder.test.ts) check headers, SSE redaction across chunks, refusal and rate limits. A separate in-memory run with the pinned pi client and the proxy gate exercised `minimax-m3`, `glm-5.3` and an unknown fixture ID. The fixture forces Messages for the selected ID. This does not establish actual model availability.
+
+The [console tests](../apps/service/src/lambda/__tests__/console-settings.test.ts) exercise admin save, a pi binding, launcher arguments and the Messages gate in memory. The synthetic marker stayed out of responses, logs, SQLite, audit and the launch configuration. The meter recorded 10 input and 5 output tokens at zero spend even with a zero day limit. A simulated 401, 429 or transport exception failed without a second route. The next start after switch-off was refused.
+
+The initial local pi socket probe above passed. Three additional Go socket integrations could not run here because the sandbox denied `listen` (EPERM). No container was inspected for Go.
+
 No OpenCode Go request, Docker run, account check or billing check is part
 of this evidence. The earlier Docker results above cover other routes.

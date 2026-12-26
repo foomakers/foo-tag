@@ -65,6 +65,8 @@ Skills have two sources ([ADR-023](./adr/adr-023-plugins-second-skill-source.md)
 
 Both Docker agents reach the model proxy through a loopback HTTP listener and a per-container Unix socket with a per-run capability. The service authenticates to Anthropic, OpenAI or OpenRouter for pi. Claude Code can use only an allowed Anthropic model with the org API key. It checks route and budget before each generation and never falls back. [ADR-005](./adr/adr-005-pi-model-transport.md), [ADR-021](./adr/adr-021-sandbox-start-from-environment.md)
 
+The [ADR-027](./adr/adr-027-environment-subscriptions.md) OpenCode Go route is disabled. Offline tests bind a subscription to a pi environment, give the host a transport and meter reported tokens at zero spend. Neither chat nor thread overrides can select it.
+
 Chat answers do not cross that boundary: the service calls Anthropic, OpenAI or OpenRouter with the thread's model and effort. [ADR-017](./adr/adr-017-multi-provider-model-access.md)
 
 The execution proxy and coordinator check each model request against the [session budget](../decision-log/2026-11-02-budget-control.md) and report actual usage. Session owns the budget ledger (`SessionStore`) and block lifecycle. Execution receives the budget contract through dependency injection.

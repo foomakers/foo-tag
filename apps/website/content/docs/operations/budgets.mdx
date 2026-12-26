@@ -57,6 +57,24 @@ agent budget unset-cap anthropic
 - **Reset**: at midnight on the 1st in Europe/Rome the spend starts from 0 and the old month's blocks clear. The daily reset leaves them in place.
 - **Changes**: a new or removed cap applies to the next request. A refusal already listed in `agent status` stays there until the month ends.
 
+## OpenCode Go subscriptions for pi
+
+OpenCode Go is **disabled in this release**. The live test is deferred. These screens use synthetic data to show the offline contract. No account is connected. [Offline contract](https://github.com/foomakers/foo-tag/blob/main/docs/docker-pi-contract.md#opencode-go-for-pi-170)
+
+Only an org admin can manage a subscription. The shared-use list covers internal work with a Go or Go Plus workspace service account. Go Teams service accounts are excluded. FooTag rejects Claude Free, Pro and Max, Codex through ChatGPT, and unlisted providers. An operator must check the plan and confirm **Use balance** is off. The key check cannot verify either.
+
+In the fixture, open **Provider AI → OpenCode Go → Modifica**. The form takes a key on first save or replacement, allowed model IDs and an on/off switch. Only the last four characters come back. A refused key leaves the previous settings in effect.
+
+![OpenCode Go form with the last four characters of the saved key and an allowed model](/images/console/subscription.png)
+
+![A Claude subscription token is refused in the OpenCode Go form](/images/console/subscription-refused.png)
+
+Choose **Ambienti → pi → OpenCode Go** and a listed model. This choice applies only to the bound sandbox. It cannot answer chats or override a thread model. The host proxy keeps the key outside pi.
+
+![OpenCode Go selected as the provider for a pi environment with its default model](/images/console/environment-subscription.png)
+
+FooTag records reported tokens at zero spend. No spending limit applies. A missing tariff blocks the request. A provider limit or a revoked key ends the run without fallback. Switching off lets the current run finish and marks the environment invalid. To resume, explicitly choose an API provider and model in **Ambienti**.
+
 ## Dashboard
 
 The **Dashboard** page of the [web console](/docs/getting-started/setup), its home once setup is complete, shows what the assistant is doing and spending. It only reads, once per page load: reload to refresh.
