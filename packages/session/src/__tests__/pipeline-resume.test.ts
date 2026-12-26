@@ -20,7 +20,8 @@ import {
 } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { jobKey } from '../job-key.js'
-import { handleMention, type MentionPipelineDeps } from '../pipeline.js'
+import { runConversation, type ConversationRun } from '../sandbox-start.js'
+import { handleMention, threadContext, type MentionPipelineDeps } from '../pipeline.js'
 import type { JobState } from '../stop-resume.js'
 import { FakeToolClient } from '../test-utils/index.js'
 
@@ -146,6 +147,7 @@ function setup(
   return {
     ...{ say, said, provider, issued, clock, record, progress, jobs, snapshot, chat },
     ports,
+    deps,
   }
 }
 
@@ -323,6 +325,24 @@ describe('commands on an idle sandbox', () => {
     expect(run.provider.requests).toHaveLength(2)
     expect(run.provider.requests[1]!.keep).not.toHaveProperty('resume')
   })
+})
+
+it('refreshes a queued prompt after the earlier run finishes, excluding later inputs', async () => {
+  const handOff = vi.fn(async (_run: ConversationRun) => true)
+  const { say, deps, provider } = setup('pi', { over: { handOff } })
+  await say('fix the login')
+  await say('add a test')
+  await say('a later request')
+  const [first, second] = handOff.mock.calls.map(([run]) => run)
+  const runner = { ...deps, sandbox: deps.sandbox! }
+  await runConversation(runner, first!)
+  const context = second!.before ? await threadContext(deps, second!) : second!.context
+  await runConversation(runner, { ...second!, context })
+  const prompt = provider.requests[1]!.prompt
+  expect(prompt).toContain('fix the login')
+  expect(prompt).toContain('> Bot result: did: work 1')
+  expect(prompt).not.toContain('a later request')
+  expect(prompt.match(/add a test/g)).toHaveLength(1)
 })
 
 it('a pi run handed to the runner carries the context; the runner keeps the record', async () => {

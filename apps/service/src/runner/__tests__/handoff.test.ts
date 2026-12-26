@@ -110,10 +110,11 @@ describe('the environment of a handed run', () => {
 
   it('carries the thread context a new sandbox is told (#165)', async () => {
     const { deps, queue } = setup()
-    await handoffConversation(deps)({ ...conversation, context: 'earlier' })
+    const before = { eventId: 'E2', eventTs: '2.0' }
+    await handoffConversation(deps)({ ...conversation, context: 'earlier', before })
     const [got] = await queue.receive(10, 0)
     expect(decodeRequest(encodeRequest(got!.request)).conversation).toMatchObject({
-      ...{ prompt: 'fix it', context: 'earlier' },
+      ...{ prompt: 'fix it', context: 'earlier', before },
     })
     const odd = { ...got!.request, conversation: { ...got!.request.conversation, context: 7 } }
     expect(() => decodeRequest(JSON.stringify(odd))).toThrow('Invalid run request')
