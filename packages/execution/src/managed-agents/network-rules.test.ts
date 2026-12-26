@@ -20,8 +20,9 @@ describe.each([
   function setup(withCloud = true) {
     const sdk = new FakeManagedAgentsSdk()
     const logs: unknown[][] = []
+    const { db, ports } = openSqliteStorage()
     const cloud = {
-      store: openSqliteStorage().ports.config,
+      store: ports.config,
       logger: { info: (...args: unknown[]) => void logs.push(args) },
     }
     const provider = new ManagedAgentsSandboxProvider({
@@ -30,7 +31,7 @@ describe.each([
       ...(withCloud && { cloud }),
       ...over,
     })
-    return { sdk, logs, provider }
+    return { sdk, logs, provider, db, store: cloud.store }
   }
 
   it('opens it in the cloud environment that has them, and logs what was applied', async () => {
@@ -46,6 +47,35 @@ describe.each([
       network,
     }
     expect(logs).toEqual([[applied, 'network rules applied']])
+  })
+
+  it('restores none after a remote change to open and a failed SQLite write', async () => {
+    const { sdk, provider, logs, db, store } = setup()
+    const start = (rules: NetworkRules) =>
+      provider.startJob({ ...request, snapshot: { ...base, network: rules } })
+    const none = { level: 'none' } as const
+    await start(none)
+    db.pragma('query_only = ON')
+    await expect(start({ level: 'open' })).rejects.toThrow(/readonly/)
+    db.pragma('query_only = OFF')
+    expect(sdk.provisioned.at(-1)).toMatchObject({ cloudId: 'env_1', network: { level: 'open' } })
+    expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_1', network: none })
+
+    const { jobId } = await start(none)
+    expect(sdk.provisioned.at(-1)).toMatchObject({ cloudId: 'env_1', network: none })
+    expect(sdk.opened).toHaveLength(2)
+    expect(logs).toHaveLength(2)
+    expect(logs.at(-1)?.[0]).toMatchObject({ sessionId: jobId, cloudId: 'env_1', network: none })
+  })
+
+  it('opens and logs no second session if cached rules cannot be confirmed', async () => {
+    const { sdk, logs, provider } = setup()
+    const job = { ...request, snapshot: { ...base, network } }
+    await provider.startJob(job)
+    sdk.provisionError = new Error('down')
+    await expect(provider.startJob(job)).rejects.toThrow('down')
+    expect(sdk.opened).toHaveLength(1)
+    expect(logs).toHaveLength(1)
   })
 
   it.each([

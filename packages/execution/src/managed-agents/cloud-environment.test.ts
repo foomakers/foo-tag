@@ -27,11 +27,11 @@ describe('cloudEnvironmentFor', () => {
     ])
   })
 
-  it('reuses it while the rules are the same', async () => {
+  it('reuses the same id and confirms even unchanged rules', async () => {
     const { sdk, start } = setup()
     await start('e1', listed)
     expect(await start('e1', { level: 'allowlist', domains: ['github.com'] })).toBe('env_1')
-    expect(sdk.provisioned).toHaveLength(1)
+    expect(sdk.provisioned[1]).toEqual({ cloudId: 'env_1', name: 'foo-tag e1', network: listed })
   })
 
   it('updates it when the rules changed', async () => {

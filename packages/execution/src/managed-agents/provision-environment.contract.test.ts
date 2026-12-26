@@ -49,6 +49,13 @@ describe('provisionEnvironment', () => {
     expect(calls[0]?.body).toMatchObject({ config: { type: 'cloud', networking } })
   })
 
+  it('refuses confirmation for a different cloud environment', async () => {
+    const { sdk } = setup(environment(networking, 'env_other'))
+    await expect(
+      sdk.provisionEnvironment({ cloudId: 'env_1', name: 'foo-tag e1', network }),
+    ).rejects.toBeInstanceOf(ManagedAgentsSessionError)
+  })
+
   it('accepts the hosts in any order', async () => {
     const reordered = { ...networking, allowed_hosts: ['*.npmjs.org', 'github.com'] }
     const { sdk } = setup(environment(reordered))
