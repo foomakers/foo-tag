@@ -103,6 +103,8 @@ export interface RunCheckpoint {
   readonly answeredToolIds: readonly string[]
   /** Writes left uncertain so far, not stated in the thread yet. */
   readonly uncertain?: readonly UncertainWrite[]
+  /** Teardown finished. Redelivery only owes the reply and local bookkeeping. */
+  readonly captured?: 'completed' | 'failed' | 'stopped' | 'capped'
   /** The final result was posted; a redelivery must not post it again. */
   readonly posted: boolean
 }

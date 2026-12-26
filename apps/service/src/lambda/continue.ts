@@ -111,10 +111,12 @@ async function capture(
 }
 
 async function interrupt(
-  d: Pick<ContinueDeps, 'resume' | 'sandboxes' | 'chat'>,
+  d: Pick<ContinueDeps, 'resume' | 'sandboxes' | 'chat' | 'control'>,
   message: ChannelMessage,
   cp: RunCheckpoint,
+  captured: 'stopped' | 'capped',
 ) {
+  if (cp.captured) return
   try {
     await d.resume.interrupt(message.channelId, cp.sessionId)
   } catch {
@@ -127,6 +129,7 @@ async function interrupt(
     throw new Error('Managed Agents interrupt unconfirmed')
   }
   await capture(d, message, cp)
+  await d.control.checkpoints.put({ ...cp, captured })
 }
 
 /** A thread `stop` ends the run: its session is interrupted and the checkpoint goes. */
@@ -139,7 +142,7 @@ export async function stopCheckpointed(
   for (const cp of await d.control.checkpoints.forConversation(conversation)) {
     if (!interrupted.has(cp.sessionId) && (await needsInterrupt(d.sandboxes, message, cp))) {
       interrupted.add(cp.sessionId)
-      await interrupt(d, message, cp)
+      await interrupt(d, message, cp, 'stopped')
       await recordEnd(d, message, cp)
     }
     // A run that never handed over states its own when it ends.
@@ -154,7 +157,6 @@ async function settle(
   cp: RunCheckpoint,
   { outcome, progressText }: { outcome: ResumeOutcome; progressText: string },
 ): Promise<void> {
-  const { checkpoints } = d.control
   if (outcome.status === 'yielded') {
     await d.control.save({
       sessionId: cp.sessionId,
@@ -165,19 +167,37 @@ async function settle(
     if (d.control.yielded) await scheduleContinuation(d.queue, m, d.control.yielded)
     return
   }
-  if (cp.oneShot || outcome.status !== 'completed') await capture(d, m, cp)
-  if (outcome.status === 'completed') {
-    await reply(d, m, cp, presentAnswer(outcome.output))
-    await checkpoints.put({
-      ...cp,
-      ...withCursor(outcome),
-      progressText: outcome.output,
-      uncertain: outcome.uncertain ?? [],
-      posted: true,
-    })
-  } else if (outcome.status === 'failed') await reply(d, m, cp, RUN_FAILED_TEXT)
-  await recordEnd(d, m, cp, outcome)
-  await stateUncertain(d, m, outcome)
+  const ended = {
+    ...cp,
+    ...withCursor(outcome),
+    progressText: outcome.output,
+    uncertain: outcome.uncertain ?? [],
+  }
+  if (cp.oneShot || outcome.status !== 'completed') {
+    await capture(d, m, cp)
+    await d.control.checkpoints.put({ ...ended, captured: outcome.status })
+  }
+  return finishRun(d, m, ended, outcome.status)
+}
+
+async function finishRun(
+  d: ContinueDeps,
+  m: ChannelMessage,
+  cp: RunCheckpoint,
+  status: NonNullable<RunCheckpoint['captured']>,
+) {
+  const { checkpoints } = d.control
+  if (status === 'completed') {
+    const output = cp.progressText ?? ''
+    await reply(d, m, cp, presentAnswer(output))
+    await checkpoints.put({ ...cp, posted: true })
+    await recordEnd(d, m, cp, { ...cp, status, output })
+  } else {
+    if (status === 'failed') await reply(d, m, cp, RUN_FAILED_TEXT)
+    if (status === 'capped') await reply(d, m, cp, RUN_CAP_TEXT)
+    await recordEnd(d, m, cp)
+  }
+  await stateUncertain(d, m, cp)
   await checkpoints.delete(cp.conversation, cp.runId)
 }
 
@@ -253,13 +273,11 @@ export async function continueRun(
   const cp = await d.control.checkpoints.get(conversationGroup(message), q.runId)
   if (!cp || cp.continuation !== q.n) return
   if (cp.posted) return finishPosted(d, message, cp)
+  if (cp.captured) return finishRun(d, message, cp, cp.captured)
   const now = (d.now ?? Date.now)()
   if (now - cp.startedAt > d.maxRunMs) {
-    await interrupt(d, message, cp)
-    await reply(d, message, cp, RUN_CAP_TEXT)
-    await recordEnd(d, message, cp)
-    await stateUncertain(d, message, cp)
-    return d.control.checkpoints.delete(cp.conversation, cp.runId)
+    await interrupt(d, message, cp, 'capped')
+    return finishRun(d, message, cp, 'capped')
   }
   d.control.begin({
     message,

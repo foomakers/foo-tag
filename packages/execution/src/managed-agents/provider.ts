@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { resolveOperation } from '@learnn/integrity'
 import type {
   KeepSandbox,
   RunRequester,
@@ -13,9 +14,11 @@ import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import {
+  findPatch,
   patchThread,
   readPatch,
   savePatch,
+  type PatchNotice,
   type PatchService,
 } from '../repository-workspace/save-patch.js'
 import type { PluginSkill } from '../repository-workspace/skill-validator.js'
@@ -623,19 +626,37 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     await this.deps.sdk.closeSession(sessionId)
   }
 
-  /** Called only once the work turn has ended or been interrupted. */
-  async captureChanges(
-    sessionId: string,
-    { thread, repo, commit }: NonNullable<JobState['workspace']>,
-  ) {
+  /** One teardown per remote session, including delivery on a different worker. */
+  async captureChanges(sessionId: string, workspace: NonNullable<JobState['workspace']>) {
     const { sdk, patches } = this.deps
     if (!patches) return
+    const { thread, repo, commit } = workspace
+    const { integrity } = patches
+    const callKey = JSON.stringify([
+      'capture_patch',
+      thread.teamId,
+      thread.channelId,
+      thread.threadTs,
+      sessionId,
+    ])
+    const plan = await integrity
+      .planCall({ runId: sessionId, type: 'capture_patch', callKey })
+      .catch(() => undefined)
+    if (!plan) return patches.report(thread, { status: 'failed' })
+    if (!plan.planned) {
+      if (plan.state === 'verified' || plan.state === 'failed') return
+      return retryNotice(patches, plan.id, workspace)
+    }
     const outcome = await (async () => {
       if (!commit || !repo || !sdk.capturePatch) throw new Error('Patch unavailable')
       const patch = await sdk.capturePatch(sessionId, commit, patches.maxBytes)
       return savePatch(patches, { ...thread, repo, baseCommit: commit, patch, runId: sessionId })
     })().catch(() => ({ status: 'failed' as const }))
-    if (outcome.status !== 'unchanged') await patches.report(thread, outcome)
+    if (outcome.status === 'unchanged') return resolveOperation(integrity, plan.id, 'verified')
+    // A failed notification must retry the same name, without another capture turn or PUT.
+    const name = outcome.status === 'saved' ? outcome.name : undefined
+    await resolveOperation(integrity, plan.id, 'started', name)
+    await reportCapture(patches, plan.id, thread, outcome)
   }
 
   async stop(jobId: string): Promise<void> {
@@ -882,6 +903,34 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     if (state === undefined) throw new UnknownJobError(jobId)
     return state
   }
+}
+
+async function retryNotice(
+  patches: PatchService,
+  id: number,
+  { thread, repo, commit }: NonNullable<JobState['workspace']>,
+) {
+  const operation = await patches.integrity.getOperation(id)
+  if (operation?.state !== 'started') throw new Error('Patch capture unconfirmed')
+  const name = operation.detail
+  const saved = name && (await findPatch(patches.patches, thread, name))
+  const notice: PatchNotice =
+    saved && saved.repo === repo && saved.baseCommit === commit
+      ? { status: 'saved', name: saved.name, expiresAt: saved.expiresAt }
+      : { status: 'failed' }
+  return reportCapture(patches, id, thread, notice)
+}
+
+async function reportCapture(
+  patches: PatchService,
+  id: number,
+  thread: ThreadKey,
+  outcome: PatchNotice,
+) {
+  await patches.report(thread, outcome)
+  if (outcome.status === 'saved')
+    await resolveOperation(patches.integrity, id, 'verified', outcome.name)
+  else await resolveOperation(patches.integrity, id, 'failed')
 }
 
 const keptAt = (cursor: string | undefined) => (cursor === undefined ? {} : { cursor })
