@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: d3b9fb1b239e
+sourceRevision: 67124a1b4392
 ---
 
 | ADR     | Decisione                                                                                                                                                                                                                                                                                                       |
@@ -29,6 +29,7 @@ sourceRevision: d3b9fb1b239e
 | ADR-021 | **Una sandbox parte dall’ambiente del suo thread**: l’agent sceglie la sandbox, un’istantanea viaggia con il job e ciò che l’agent fissa resta bloccato sul thread; pi raggiunge Anthropic, OpenAI o OpenRouter dal proxy del servizio (modifica ADR-004, ADR-005, ADR-012 e ADR-018).                          |
 | ADR-022 | **Connector nelle sandbox**: entrambi gli agent chiamano i Connector del canale tramite il gateway della chat, come custom tool su Managed Agents e su un socket per job con pi; il permesso è la configurazione del canale, controllata a ogni chiamata (modifica ADR-012 e ADR-018).                          |
 | ADR-023 | **Plugin, una seconda fonte di skill**: skill da marketplace aggiunti da un admin org, fissati a un commit e attivati per canale; prevale la skill del repository; versioni presso Anthropic per Managed Agents, una copia in sola lettura per pi (modifica ADR-003 e ADR-021).                                 |
-| ADR-024 | **Regole di rete delle sandbox**: ogni ambiente non consente alcuna destinazione, consente i domini elencati o qualsiasi destinazione pubblica; pi esce solo da un egress proxy su un terzo socket per job che registra i rifiuti, Managed Agents da un ambiente cloud creato dal servizio (modifica ADR-003). |
+| ADR-024 | **Agent Docker** — pi resta attivo di default. Gli admin org installano una versione fissa di Claude Code. Il titolare accetta il costo delle chiamate API Anthropic degli utenti tramite il proxy del servizio. Modifica ADR-004 e ADR-005. |
+| ADR-025 | **Regole di rete delle sandbox**: ogni ambiente non consente alcuna destinazione, consente i domini elencati o qualsiasi destinazione pubblica; pi esce solo da un egress proxy su un terzo socket per job che registra i rifiuti, Managed Agents da un ambiente cloud creato dal servizio (modifica ADR-003). |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

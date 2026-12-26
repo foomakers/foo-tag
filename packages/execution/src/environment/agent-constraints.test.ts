@@ -1,4 +1,9 @@
-import type { ProviderId, ProviderSettings } from '@learnn/shared'
+import {
+  environmentItemSchema,
+  sandboxProviderOf,
+  type ProviderId,
+  type ProviderSettings,
+} from '@learnn/shared'
 import { describe, expect, it } from 'vitest'
 import { agentChoices, checkAgentConstraints } from './agent-constraints.js'
 
@@ -19,6 +24,20 @@ const openai = { provider: 'openai', models: ['gpt-x'] }
 const openrouter = { provider: 'openrouter', models: ['router-x'] }
 
 describe('agentChoices', () => {
+  it('routes Claude Code through Docker with only an enabled Anthropic provider', () => {
+    const input = {
+      id: 'cc',
+      name: 'Claude Code',
+      agent: 'claude-code',
+      provider: 'anthropic',
+      model: 'claude-x',
+    }
+    expect(environmentItemSchema.safeParse(input).success).toBe(true)
+    expect(sandboxProviderOf['claude-code']).toBe('docker-pi')
+    expect(agentChoices('claude-code', all)).toEqual([anthropic])
+    expect(agentChoices('claude-code', access('openai', 'openrouter'))).toEqual([])
+  })
+
   it('offers Managed Agents only Anthropic', () => {
     expect(agentChoices('managed-agents', all)).toEqual([anthropic])
   })
@@ -31,6 +50,7 @@ describe('agentChoices', () => {
 
 describe('checkAgentConstraints', () => {
   it.each([
+    ['claude-code', 'anthropic', 'claude-x'],
     ['managed-agents', 'anthropic', 'claude-x'],
     ['pi', 'anthropic', 'claude-y'],
     ['pi', 'openai', 'gpt-x'],
@@ -40,6 +60,8 @@ describe('checkAgentConstraints', () => {
   })
 
   it.each([
+    ['claude-code', 'openai', 'gpt-x'],
+    ['claude-code', 'openrouter', 'router-x'],
     ['managed-agents', 'openai', 'gpt-x'],
     ['managed-agents', 'openrouter', 'router-x'],
   ] as const)('refuses %s on %s', (agent, provider, model) => {
@@ -58,6 +80,7 @@ describe('checkAgentConstraints', () => {
   })
 
   it.each([
+    ['claude-code', 'anthropic', 'nope', anthropic.models],
     ['managed-agents', 'anthropic', 'nope', anthropic.models],
     ['managed-agents', 'anthropic', 'gpt-x', anthropic.models],
     ['pi', 'openai', 'claude-x', openai.models],

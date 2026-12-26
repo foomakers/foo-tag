@@ -2,6 +2,7 @@ import type { Context, SQSEvent } from 'aws-lambda'
 import {
   cachedSecrets,
   createLogger,
+  type AgentStore,
   type AppConfig,
   type StoragePorts,
   replyThreadTs,
@@ -11,7 +12,7 @@ import {
   type MessageRoute,
   type RawEventStore,
 } from '@learnn/shared'
-import { loadSkillSnapshotFromGitHub } from '@learnn/execution'
+import { dispatchAgentBuild, loadSkillSnapshotFromGitHub } from '@learnn/execution'
 import { createSlackWebClients, receiveBlockAction } from '@learnn/slack'
 import {
   linkQuestion,
@@ -39,7 +40,8 @@ import {
   type ContinueDeps,
 } from './continue.js'
 import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
-import { handoffConversation, handoffExecutor } from '../runner/handoff.js'
+import { handoffBuild, handoffConversation, handoffExecutor } from '../runner/handoff.js'
+import type { BuildRequest } from '../runner/request.js'
 import { ec2Starter, sqsRunQueue } from './runner-aws.js'
 import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
 
@@ -68,6 +70,7 @@ export interface WorkerCore {
   resume?: Omit<ContinueDeps, 'control' | 'queue' | 'chat'>
   /** docker-pi runs live on the runner: a thread `stop` is recorded for it to poll. */
   runner?: { stops: StopStore; isDockerPi: (thread: ThreadKey) => boolean | Promise<boolean> }
+  agentBuild?: { store: AgentStore; dispatch: ReturnType<typeof handoffBuild> }
 }
 
 type WorkerContext = Pick<Context, 'getRemainingTimeInMillis'>
@@ -188,23 +191,27 @@ async function scheduleIfYielded(c: WorkerCore['continuation'], message: Channel
   if (c && handedOver) await scheduleContinuation(c.queue, message, handedOver)
 }
 
+function queueBuild(target: WorkerCore['agentBuild'], request: BuildRequest) {
+  if (!target || request.build !== 'claude-code') throw new Error('Invalid agent build')
+  return dispatchAgentBuild(target.store, request.id, target.dispatch)
+}
+
 async function applyTuneSave(core: WorkerCore, save: TuneSave) {
   const outcome = await core.tune(save)
   core.logger?.info({ event: `tune.${outcome}` }, 'Tune save handled')
 }
 
+function continuationDeps({ continuation, resume, chat }: WorkerCore): ContinueDeps {
+  if (!continuation || !resume) throw new Error('Continuation is not configured')
+  return { ...continuation, ...resume, chat }
+}
+
 async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerContext) {
+  if (q.kind === 'agent-build') return queueBuild(core.agentBuild, q)
   if (q.kind === 'message') return runMessage(core, q, context)
   if (q.kind === 'change') return core.hooks.processChange(q.change)
-  if (q.kind === 'continue') {
-    const { continuation, resume } = core
-    if (!continuation || !resume) throw new Error('Continuation is not configured')
-    return continueRun(
-      { ...continuation, ...resume, chat: core.chat },
-      q,
-      context.getRemainingTimeInMillis(),
-    )
-  }
+  if (q.kind === 'continue')
+    return continueRun(continuationDeps(core), q, context.getRemainingTimeInMillis())
   if (q.kind === 'link-confirmation') {
     await core.hooks.questionActions.raise(linkQuestion(q.confirmation))
     return
@@ -227,11 +234,16 @@ export function createWorker(core: WorkerCore) {
 
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
-/** pi runs go to the on-demand runner, when the stack provides one (#141). */
+/** Docker runs and agent builds go to the on-demand runner, when the stack provides one. */
 function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
-  if (!queueUrl || !instanceId) return {}
+  if (!queueUrl || !instanceId)
+    return {
+      dispatchBuild: async () => {
+        throw new Error('Runner is not configured')
+      },
+    }
   const deps = {
     queue: sqsRunQueue(queueUrl),
     starter: ec2Starter(instanceId, undefined, undefined, dynamoDrainMarkerFromEnv(process.env)),
@@ -239,6 +251,7 @@ function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
     logger,
   }
   return {
+    dispatchBuild: handoffBuild(deps),
     handoff: { skill: handoffExecutor(deps), conversation: handoffConversation(deps) },
     stops: dynamoStopStoreFromEnv(process.env),
   }
@@ -279,7 +292,7 @@ const snapshotWith = (source: ReturnType<typeof consoleGitHub>) => async (repo: 
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function buildWorker({ config, ports, env, logger, queueUrl, keys }: WorkerHost) {
   const { routed, chat } = chatClients(config, ports, logger)
-  const { handoff, stops } = runnerWiring(ports.session, logger)
+  const { handoff, stops, dispatchBuild } = runnerWiring(ports.session, logger)
   const queue = sqsQueue(queueUrl)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const secrets = keys && cachedSecrets(keys)
@@ -308,6 +321,7 @@ async function buildWorker({ config, ports, env, logger, queueUrl, keys }: Worke
     chat,
     logger,
     continuation: { control, queue },
+    agentBuild: { store: ports.config, dispatch: dispatchBuild },
     syncPlugins: pluginSyncer(config, ports.config, { source: githubTokens, env }),
     resume: { resume: core.resume, maxRunMs: maxRunMinutes * 60_000 },
     ...(stops && {

@@ -12,12 +12,13 @@ import type { Table } from './client.js'
 import { P } from './keys.js'
 
 const FIELDS = ['model', 'effort', 'connectors', 'repo', 'environmentId'] as const
+const CAN_TUNE = '(attribute_not_exists(lockedAgent) OR lockedAgent IN (:pi, :claude))'
 /** The condition under which each field may still change. */
 const UNLOCKED: Partial<Record<(typeof FIELDS)[number], string>> = {
   repo: 'attribute_not_exists(repoLocked)',
   environmentId: 'attribute_not_exists(lockedAgent)',
-  model: '(attribute_not_exists(lockedAgent) OR lockedAgent = :pi)',
-  effort: '(attribute_not_exists(lockedAgent) OR lockedAgent = :pi)',
+  model: CAN_TUNE,
+  effort: CAN_TUNE,
 }
 const sk = (t: ThreadKey): string => `${t.teamId}#${t.channelId}#${t.threadTs}`
 
@@ -58,7 +59,7 @@ export class DynamoThreadSettings implements ThreadSettingsStore {
     const cond = [...new Set(fields.flatMap(f => UNLOCKED[f] ?? []))].join(' AND ')
     const values = {
       ...Object.fromEntries(kept.map(f => [`:${f}`, patch[f]])),
-      ...(cond.includes(':pi') && { ':pi': 'pi' }),
+      ...(cond.includes(CAN_TUNE) && { ':pi': 'pi', ':claude': 'claude-code' }),
     }
     const item = await this.t.update(P.threadSettings, sk(thread), {
       expr,

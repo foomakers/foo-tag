@@ -1,7 +1,7 @@
 ---
 title: 'Référence de configuration'
 description: 'Chaque clé d’environnement lue par le service, la CLI agent et l’outillage de déploiement, par groupe.'
-sourceRevision: 058556d015df
+sourceRevision: 846ce49d62e1
 ---
 
 Toute la configuration passe par des variables d’environnement, lues au démarrage (redémarrez après un changement). Elles vivent dans un `.env` local à l’hôte et ignoré par git ; chargez-le avec `node --env-file=.env …`. Partez de [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Pas à pas : [Installation de zéro](/docs/getting-started/setup).
@@ -325,7 +325,7 @@ Un admin de l’organisation ouvre **Ambienti**, choisit **Nuovo ambiente**, rem
 
 ![Page « Ambienti » de la console : trois environnements, pi est celui de l’organisation, et le formulaire de « Web app » avec agent, fournisseur, modèle, effort, réseau Limitata avec deux domaines, script de préparation et deux variables](/images/console/environments.png)
 
-- **Managed Agents n’utilise que des modèles Anthropic.** pi accepte tout fournisseur actif. Le formulaire ne propose que ce qui convient, et le serveur refuse le reste en indiquant les valeurs autorisées.
+- **Managed Agents n’utilise que des modèles Anthropic.** pi accepte tout fournisseur actif. Le formulaire ne propose que ce qui convient, et le serveur refuse le reste en indiquant les valeurs autorisées. [Claude Code](/docs/operations/sandbox-docker) apparaît après activation et exige la clé API Anthropic de l’organisation.
 - **Aucun secret.** Une variable est refusée pour son nom quand une de ses parties est `SECRET`, `TOKEN`, `PASSWORD`, `KEY` ou `CREDENTIAL` : donc `API_TOKEN=x` et aussi `PUBLIC_KEY=x`. Elle est refusée pour sa valeur quand celle-ci ressemble à une clé. Le script de préparation est vérifié aussi. Le message nomme la variable et rien n’est enregistré.
 - Limites : nom unique, script de 10 000 caractères au plus, 50 variables.
 
@@ -333,7 +333,7 @@ Un admin de l’organisation ouvre **Ambienti**, choisit **Nuovo ambiente**, rem
 
 #### Règles réseau
 
-**Rete** décide de ce que le sandbox peut atteindre. Un nouvel environnement commence à `Nessuna`.
+**Rete** décide de ce que le sandbox peut atteindre. Un nouvel environnement commence à `Nessuna`. Les paramètres réseau s’appliquent à pi et à Managed Agents. Claude Code n’a pas accès au réseau externe.
 
 | Rete | Atteint |
 | --- | --- |

@@ -1,10 +1,12 @@
 import {
+  agentItemSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
   connectorDefinitionSchema,
   githubAppSchema,
   workspaceIdentitySchema,
+  type AgentStore,
   type ConfigStore,
   type EnvironmentStore,
   type CloudEnvironmentStore,
@@ -24,6 +26,7 @@ const CH = 'CHANNEL#'
 const PROVIDERS = 'PROVIDERS'
 const CN = 'CONNECTOR#'
 const GITHUB_APP = 'GITHUB_APP'
+const AGENT = 'AGENT#'
 
 /** Put that leaves an item whose document holds `field`: the console saved it. */
 const seed = (t: Table, sk: string, doc: object, field: string) =>
@@ -87,9 +90,32 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
     (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
 })
 
+const agentStore = (t: Table): AgentStore => ({
+  getAgent: async id => {
+    const item = await t.get(P.config, AGENT + id)
+    return item && agentItemSchema.parse(item['doc'])
+  },
+  putAgent: async (next, expected) => {
+    const doc = agentItemSchema.parse(next)
+    const item = { pk: P.config, sk: AGENT + doc.id, doc }
+    return expected === undefined
+      ? t.put(item, 'attribute_not_exists(pk)')
+      : t.put(
+          item,
+          '#doc = :expected',
+          { '#doc': 'doc' },
+          { ':expected': agentItemSchema.parse(expected) },
+        )
+  },
+})
+
 type AssistantConfig = Omit<
   ConfigStore,
-  ChatConfig | keyof EnvironmentStore | keyof CloudEnvironmentStore | keyof MarketplaceStore
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof CloudEnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
 >
 
 const assistantConfig = (t: Table): AssistantConfig => ({
@@ -148,5 +174,6 @@ export const configStore = (t: Table): ConfigStore => ({
   ...assistantConfig(t),
   ...environmentStore(t),
   ...cloudEnvironmentStore(t),
+  ...agentStore(t),
   ...marketplaceStore(t),
 })

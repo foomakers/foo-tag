@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (amended 2026-10-27 — scope narrowed to the `docker-pi` sandbox provider by ADR-004; amended 2026-12-25 — a third proxy socket for egress under network rules, [ADR-024](./adr-024-sandbox-network-rules.md); to be verified at gate B)
+Accepted (amended 2026-10-27 — scope narrowed to the `docker-pi` sandbox provider by ADR-004; amended 2026-12-25 — a third proxy socket for egress under network rules, [ADR-025](./adr-025-sandbox-network-rules.md); to be verified at gate B)
 
 ## Date
 

@@ -24,6 +24,7 @@ This document defines the **validated technology stack decisions** for the proje
 ## Application Libraries
 
 - `@earendil-works/pi-coding-agent` v1.4.0 is adopted as the executor, **pinned exactly** (gate A); it runs as `pi --mode rpc` inside the sandbox.
+- `@anthropic-ai/claude-code` 2.1.358 is pinned in its own Docker image. It runs headless with stream JSON through the existing Anthropic model proxy ([ADR-024](./adr/adr-024-agents-plugin-model.md)).
 - `@slack/bolt` v5.1 is adopted for Slack (Socket Mode, ack, Block Kit).
 - `@linear/sdk` v99.0 is adopted for Linear; `@octokit/app` v16.1 and `@octokit/rest` v22.0 are adopted for GitHub (GitHub App). A sandbox reaches connector clients **only through the service**: a job's Unix socket for pi, custom tools for Managed Agents ([ADR-022](adr/adr-022-connectors-in-sandboxes.md)). The coordinator and the sandboxes call Connectors (MCP servers) through the connector gateway, with a minimal JSON-RPC client over `fetch` and no MCP SDK ([ADR-016](adr/adr-016-connector-gateway.md)).
 - `@anthropic-ai/sdk` v1.3 is adopted for coordinator calls and for the Claude Managed Agents API (pinned beta header `managed-agents-2026-04-01`, ADR-004). The pi model proxy routes each run to its selected provider, Anthropic, OpenAI or OpenRouter ([ADR-021](./adr/adr-021-sandbox-start-from-environment.md)).

@@ -1,10 +1,13 @@
 import { Badge, Card, Select } from '@learnn/brand'
 import type { Repository, SandboxLock } from './tune-values'
 
+const DOCKER_NOTE =
+  'restano fissi repository e ambiente. Per cambiarli apri un nuovo thread. Le modifiche a modello ed effort valgono dalla prossima esecuzione.'
 const NOTES: Record<SandboxLock['agent'], string> = {
   'managed-agents':
     'Su Managed Agents repository, ambiente, modello ed effort restano fissi: per cambiarli apri un nuovo thread.',
-  pi: 'Su pi restano fissi repository e ambiente: per cambiarli apri un nuovo thread. Modello ed effort si possono cambiare e valgono dalla prossima esecuzione.',
+  pi: `Su pi ${DOCKER_NOTE}`,
+  'claude-code': `Su Claude Code ${DOCKER_NOTE}`,
 }
 const PROVIDER_DEFAULT = 'default del provider'
 

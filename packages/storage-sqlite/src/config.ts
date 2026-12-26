@@ -1,5 +1,6 @@
 import {
   cloudEnvironmentSchema,
+  agentItemSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
@@ -13,6 +14,7 @@ import {
   pluginKey,
   sortEnvironments,
   workspaceIdentitySchema,
+  type AgentStore,
   type ChannelDefaults,
   type ConfigStore,
   type EnvironmentSeed,
@@ -215,9 +217,37 @@ const chatConfig = (db: Db): Pick<ConfigStore, ChatConfig> => ({
     list(db, 'channel-defaults').map(d => channelDefaultsSchema.parse(d)),
 })
 
+const agentStore = (db: Db): AgentStore => ({
+  getAgent: async id => {
+    const doc = read(db, 'agent', id)
+    return doc === undefined ? undefined : agentItemSchema.parse(doc)
+  },
+  putAgent: async (next, expected) => {
+    const doc = agentItemSchema.parse(next)
+    const json = JSON.stringify(doc)
+    const result =
+      expected === undefined
+        ? db
+            .prepare(
+              `INSERT INTO config_items (kind, id, json) VALUES ('agent', ?, ?) ON CONFLICT DO NOTHING`,
+            )
+            .run(doc.id, json)
+        : db
+            .prepare(
+              `UPDATE config_items SET json = ? WHERE kind = 'agent' AND id = ? AND json = ?`,
+            )
+            .run(json, doc.id, JSON.stringify(agentItemSchema.parse(expected)))
+    return result.changes === 1
+  },
+})
+
 type AssistantConfig = Omit<
   ConfigStore,
-  ChatConfig | keyof EnvironmentStore | keyof CloudEnvironmentStore | keyof MarketplaceStore
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof CloudEnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
 >
 
 const assistantConfig = (db: Db): AssistantConfig => ({
@@ -275,5 +305,6 @@ export const configStore = (db: Db): ConfigStore => ({
   ...assistantConfig(db),
   ...environmentStore(db),
   ...cloudEnvironmentStore(db),
+  ...agentStore(db),
   ...marketplaceStore(db),
 })

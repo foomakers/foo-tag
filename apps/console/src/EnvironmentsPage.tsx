@@ -3,11 +3,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { providerName } from './dashboard/format'
 import { Alert, Outcome, requestOf, type Notice, type PageProps } from './page'
 
-type AgentId = 'pi' | 'managed-agents'
+type AgentId = 'pi' | 'managed-agents' | 'claude-code'
 
 /** The field that does not fit, and what it may be. */
 interface Constraint {
-  field: 'provider' | 'model'
+  field: 'agent' | 'provider' | 'model'
   allowed: string[]
 }
 
@@ -28,7 +28,7 @@ interface Environment {
   invalid?: Constraint
 }
 
-type Agents = Record<AgentId, { provider: string; models: string[] }[]>
+type Agents = Partial<Record<AgentId, { provider: string; models: string[] }[]>>
 
 interface List {
   environments: Environment[]
@@ -69,7 +69,12 @@ interface Reply {
 
 type Send = (url: string, body: object) => Promise<Reply | undefined>
 
-const AGENTS: Record<AgentId, string> = { pi: 'pi', 'managed-agents': 'Managed Agents' }
+const AGENTS: Record<AgentId, string> = {
+  pi: 'pi',
+  'managed-agents': 'Managed Agents',
+  'claude-code': 'Claude Code',
+}
+const agentName = (id: string) => AGENTS[id as AgentId] ?? id
 const LABELS: Record<string, string> = {
   name: 'Nome',
   agent: 'Agent',
@@ -101,6 +106,8 @@ const variablesOf = (text: string) =>
 const domainsOf = (text: string) => text.split(/[\s,]+/).filter(Boolean)
 
 function notAllowed({ field, allowed }: Constraint) {
+  if (field === 'agent')
+    return `Agent non disponibile. Ammessi: ${allowed.map(agentName).join(', ') || 'nessuno'}.`
   const [label, values] =
     field === 'provider' ? ['Provider', allowed.map(providerName)] : ['Modello', allowed]
   return `${label} non ammesso. Ammessi: ${values.join(', ') || 'nessuno'}.`
@@ -184,7 +191,7 @@ const networkDraft = ({ network }: Environment) => ({
 
 function draftOf(environment: Environment | undefined, agents: Agents): Draft {
   if (!environment) {
-    const first = agents.pi[0]
+    const first = agents.pi?.[0]
     const model = first?.models[0] ?? ''
     const provider = first?.provider ?? ''
     const empty = { name: '', effort: '', setupScript: '', variables: '', domains: '' }
@@ -200,7 +207,7 @@ function draftOf(environment: Environment | undefined, agents: Agents): Draft {
 
 /** Provider and model move to the first allowed one when the current is not. */
 function fit(draft: Draft, agents: Agents): Draft {
-  const choices = agents[draft.agent]
+  const choices = agents[draft.agent] ?? []
   const choice = choices.find(c => c.provider === draft.provider) ?? choices[0]
   if (!choice) return draft
   const model = choice.models.includes(draft.model) ? draft.model : (choice.models[0] ?? '')
@@ -245,7 +252,7 @@ interface FieldsProps {
 }
 
 function Choices({ draft, change, disabled, marked, list }: FieldsProps & { list: List }) {
-  const choices = list.agents[draft.agent]
+  const choices = list.agents[draft.agent] ?? []
   const providers = choices.map(c => c.provider)
   const models = choices.find(c => c.provider === draft.provider)?.models ?? []
   const select = (name: keyof Draft, values: { value: string; label: string }[], bad = false) => (
@@ -260,11 +267,11 @@ function Choices({ draft, change, disabled, marked, list }: FieldsProps & { list
       />
     </Field>
   )
-  const agents = Object.entries(AGENTS).map(([value, label]) => ({ value, label }))
+  const agents = Object.keys(list.agents)
   const efforts = list.efforts.map(value => ({ value, label: value }))
   return (
     <>
-      {select('agent', agents)}
+      {select('agent', options(agents, draft.agent, agentName), !agents.includes(draft.agent))}
       {select(
         'provider',
         options(providers, draft.provider, providerName),
@@ -305,6 +312,7 @@ function Network({
   ...fields
 }: FieldsProps & { environment: Environment | undefined }) {
   const { draft, change, disabled, marked } = fields
+  if (draft.agent === 'claude-code') return null
   const levels = Object.entries(LEVELS).map(([value, label]) => ({ value, label }))
   const unset = environment ? [{ value: '', label: 'Senza regole (come prima)' }] : []
   return (
@@ -344,6 +352,7 @@ function useForm({ environment, list, send, saved }: FormProps) {
 
   const change = (part: Partial<Draft>) => {
     const next = { ...draft, ...part }
+    if (part.agent === 'claude-code') next.network = 'none'
     setDraft('agent' in part || 'provider' in part ? fit(next, list.agents) : next)
   }
   const save = async () => {
@@ -419,9 +428,11 @@ function Item({ environment, editable, sending, open, makeDefault }: ItemProps) 
           {AGENTS[agent]} · {providerName(provider)} · {model}
           {effort && ` · effort ${effort}`}
         </p>
-        <p className='text-sm'>
-          Rete: {network ? LEVELS[network.level].toLowerCase() : 'senza regole'}
-        </p>
+        {agent !== 'claude-code' && (
+          <p className='text-sm'>
+            Rete: {network ? LEVELS[network.level].toLowerCase() : 'senza regole'}
+          </p>
+        )}
         <div className='mt-auto flex flex-wrap gap-2'>
           <Button variant='ghost' aria-label={`${verb} ${name}`} onClick={open}>
             {verb}

@@ -16,11 +16,13 @@ export interface RouteAccess {
 export type Routes = (route: ModelRoute) => Promise<RouteAccess | undefined>
 
 function upstreamOf(
-  { provider }: ModelRoute,
+  { provider, agent }: ModelRoute,
   { apiKey, inputLimit }: RouteAccess,
   transport?: typeof fetch,
 ): Upstream | undefined {
   if (!apiKey.trim()) return undefined
+  if (agent === 'claude-code' && (provider !== 'anthropic' || /^sk-ant-oat/i.test(apiKey.trim())))
+    return undefined
   if (provider === 'anthropic') {
     const forward = anthropicForwarder(apiKey, transport)
     const { countTokens, inputBound } = forward
@@ -32,7 +34,11 @@ function upstreamOf(
 }
 
 /** A model that takes an effort is always sent one, so what it spends is the service's choice. */
-const withEffort = ({ provider, model, effort }: ModelRoute, access: RouteAccess): ModelRoute => ({
+const withEffort = (
+  { provider, model, effort, agent }: ModelRoute,
+  access: RouteAccess,
+): ModelRoute => ({
+  agent,
   provider,
   model,
   effort: effort ?? (provider !== 'anthropic' && access.effort ? 'medium' : undefined),

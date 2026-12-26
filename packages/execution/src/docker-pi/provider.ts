@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { chmod, readdir, rm } from 'node:fs/promises'
 import { constants } from 'node:os'
 import { join } from 'node:path'
-import { createLogger, type Logger } from '@learnn/shared'
+import { createLogger, type AgentStore, type Logger } from '@learnn/shared'
+import { dockerAgents } from '../agents/catalogue.js'
+import { isClaudeCodeActive } from '../agents/install.js'
 import { AsyncQueue } from '../managed-agents/async-queue.js'
 import type { EgressLease, RunEgressProxy } from '../egress-proxy/socket.js'
 import type { MountResolver, SessionMount } from '../managed-agents/provider.js'
@@ -27,6 +29,7 @@ import {
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
+import { ClaudeCodeAdapter } from './claude-code.js'
 import { PiRpcAdapter } from './pi-rpc-adapter.js'
 import { pluginSkillPath, type CopyPlugins } from './plugin-copy.js'
 
@@ -44,6 +47,7 @@ export interface DockerPiProviderDeps {
   readonly copyPlugins?: CopyPlugins
   readonly onLeftOut?: ReportLeftOut | undefined
   readonly image: string
+  readonly agents?: Pick<AgentStore, 'getAgent'>
   readonly modelProxy: RunModelProxy
   readonly logger?: LeaseLogger
   /** Fills the credential role with the job's Connector socket. */
@@ -61,8 +65,8 @@ interface JobState {
   readonly closeLease: () => Promise<void>
   readonly containerId: string
   readonly dispose: () => Promise<void>
+  readonly adapter: PiRpcAdapter | ClaudeCodeAdapter
   readonly disposePlugins: () => Promise<void>
-  readonly adapter: PiRpcAdapter
   readonly events: AsyncQueue<SandboxEvent>
   readonly outputs: string[]
   result?: Promise<SandboxResult>
@@ -70,12 +74,21 @@ interface JobState {
   done: Promise<void>
 }
 
-/**
- * The `docker-pi` sandbox provider (ADR-003/004): one container per job under
- * the isolation profile, running `pi --mode rpc` over a clone at the recorded
- * commit. Status and output derive from pi's RPC stream only; job state, budget
- * and triage stay in our service.
- */
+async function launchFor(
+  { agents, image }: DockerPiProviderDeps,
+  { snapshot, requester }: StartJobRequest,
+) {
+  if (!snapshot || snapshot.agent === 'pi') return { image, Adapter: PiRpcAdapter, requester }
+  if (snapshot.agent !== 'claude-code' || !agents || !(await isClaudeCodeActive(agents)))
+    throw new Error('Docker agent unavailable')
+  return {
+    image: dockerAgents[snapshot.agent].image,
+    Adapter: ClaudeCodeAdapter,
+    requester: undefined,
+  }
+}
+
+/** One container per job, with the same isolation and accounting for both agents (ADR-024). */
 export class DockerPiSandboxProvider implements SandboxProvider {
   private readonly jobs = new Map<string, JobState>()
   private readonly logger: LeaseLogger
@@ -85,13 +98,15 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
-    const mount = await this.deps.resolveMount(request.repo, request)
-    const plugins = await this.mountPlugins(request, mount)
+    const agent = await launchFor(this.deps, request)
+    const pi = request.snapshot?.agent !== 'claude-code'
+    const mount = await this.deps.resolveMount(request.repo, pi ? request : undefined)
+    const plugins = await this.mountPlugins(request, pi ? mount.plugins : undefined)
     const workspaceDir = await this.prepare(request, mount, plugins.dispose)
     const dispose = () => disposeWorkspace(workspaceDir)
     const own = mount.skills.map(skill => `${ISOLATION_PROFILE.workspaceMount}/${skill}`)
     const spec = { workspaceDir, pluginsDir: plugins.dir, skills: [...own, ...plugins.skills] }
-    const { container, ...leases } = await this.launch(request, spec).catch(async e => {
+    const { container, ...leases } = await this.launch(request, agent, spec).catch(async e => {
       await Promise.all([dispose(), plugins.dispose()])
       throw e
     })
@@ -101,7 +116,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       containerId: container.id,
       dispose,
       disposePlugins: plugins.dispose,
-      adapter: new PiRpcAdapter(container.stdio),
+      adapter: new agent.Adapter(container.stdio),
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       stopping: false,
@@ -123,13 +138,15 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   /** The container with its leases; a failed start leaves none open. */
   private async launch(
     request: StartJobRequest,
+    { image, requester }: Awaited<ReturnType<typeof launchFor>>,
     { skills, ...dirs }: Pick<ContainerSpec, 'workspaceDir' | 'pluginsDir'> & { skills: string[] },
   ) {
-    const leases = await openLeases(this.deps, this.logger, request)
+    const leases = await openLeases(this.deps, this.logger, request, requester)
     try {
       const container = await this.deps.lifecycle.start(
         {
-          ...{ image: this.deps.image, ...dirs },
+          image,
+          ...dirs,
           sockets: leases.sockets,
           command: modelCommand(leases.model, skills, request.snapshot, leases),
           startup: 'ipc',
@@ -157,7 +174,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   }
 
   /** The channel's plugin skills on this host, and where the container finds them. */
-  private async mountPlugins(request: StartJobRequest, { plugins = [] }: SessionMount) {
+  private async mountPlugins(request: StartJobRequest, plugins: SessionMount['plugins'] = []) {
     const copy = plugins.length ? await this.deps.copyPlugins?.(plugins) : undefined
     const { dir, ready = [], leftOut = plugins } = copy ?? {}
     const dispose = async () => {
@@ -362,12 +379,13 @@ async function openLeases(
   { modelProxy, connectorProxy, egressProxy }: DockerPiProviderDeps,
   logger: LeaseLogger,
   request: StartJobRequest,
+  requester: StartJobRequest['requester'],
 ) {
-  const network = request.snapshot?.network
+  const network = request.snapshot?.agent === 'pi' ? request.snapshot.network : undefined
   const model = await modelProxy.open(request.snapshot)
   let bound = bindLease(model, logger, request)
   try {
-    const connectors = await connectorProxy.open(request.requester)
+    const connectors = await connectorProxy.open(requester)
     bound = withLease(bound, connectors, 'connector', logger)
     const egress = network && (await openEgress(egressProxy, network))
     if (egress) bound = withLease(bound, egress, 'egress', logger)

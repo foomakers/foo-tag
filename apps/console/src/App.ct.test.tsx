@@ -680,6 +680,10 @@ test('an expired session leads to sign-in', async ({ mount, page }) => {
 const pin = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 const nextPin = 'b2c3d4e5f60718293a4b5c6d7e8f901234567890'
 const skillsOf = (...names: string[]) => names.map(name => ({ name }))
+const agents = [
+  { id: 'pi', version: '1.4.0', default: true, state: 'active' },
+  { id: 'claude-code', version: '2.1.358', default: false, state: 'installing' },
+]
 const marketplaces = {
   marketplaces: [
     {
@@ -720,6 +724,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(passes.map(p => p.id)).toContain('color-contrast')
     }
     await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/agents', route => route.fulfill({ json: { agents } }))
     await page.route('**/api/marketplaces', route =>
       route.request().method() === 'POST'
         ? route.fulfill({
@@ -733,7 +738,9 @@ for (const theme of ['light', 'dark'] as const) {
       route.fulfill({ status: 422, json: { error: 'unknown_channel' } }),
     )
     const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
-    await expect(app.getByRole('table', { name: 'Marketplace' })).toContainText('a1b2c3d')
+    const marketplace = app.getByRole('table', { name: 'Marketplace' })
+    await expect(marketplace).toContainText('a1b2c3d')
+    await expect(app.getByRole('table', { name: 'Agents installati' })).toContainText('Claude Code')
     await expect(page.locator('html')).toHaveClass(theme)
     await accessible()
 
@@ -755,7 +762,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Escape')
     await expect(edit).toBeFocused()
 
-    await app.getByRole('button', { name: /^Aggiorna/ }).press('Enter')
+    await marketplace.getByRole('button', { name: /^Aggiorna/ }).press('Enter')
     const compare = page.getByRole('dialog', { name: /^Aggiorna/ })
     await expect(compare.getByRole('button', { name: 'Fissa b2c3d4e' })).toBeVisible()
     await accessible()
@@ -763,6 +770,7 @@ for (const theme of ['light', 'dark'] as const) {
 
   test(`Plugins refused to another role passes axe in ${theme}`, async ({ mount, page }) => {
     await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/agents', route => route.fulfill({ status: 403, json: {} }))
     await page.route('**/api/marketplaces', route => route.fulfill({ status: 403, json: {} }))
     const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
     await expect(app.getByRole('alert')).toContainText('Solo un admin org')

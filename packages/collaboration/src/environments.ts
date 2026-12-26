@@ -15,8 +15,8 @@ import { can } from './roles.js'
 
 export interface EnvironmentRules {
   check: EnvironmentCheck
-  /** What each agent can use now. */
-  agents: Record<AgentId, { provider: ProviderId; models: string[] }[]>
+  /** What each available agent can use now. */
+  agents: Partial<Record<AgentId, { provider: ProviderId; models: string[] }[]>>
 }
 
 export interface EnvironmentsDeps {

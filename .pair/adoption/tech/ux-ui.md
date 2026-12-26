@@ -48,7 +48,7 @@ The page **Connectors → GitHub App** (`/connectors/github-app`), org admins on
 
 ## Plugins
 
-The page **Plugins e Agents** (`/plugins`), org admins only, follows the [approved frame](../../../docs/mockups/plugins.png); its Agents section belongs to #169. Rules: [ADR-023](./adr/adr-023-plugins-second-skill-source.md).
+The page **Plugins e Agents** (`/plugins`), org admins only, follows the [approved frame](../../../docs/mockups/plugins.png). Marketplace rules follow [ADR-023](./adr/adr-023-plugins-second-skill-source.md).
 
 - The table shows source and pinned commit. One card per plugin: state, number of skills, channels. Skills left out and unsupported plugins are said on their card.
 - Three dialogs, states of the page: add, activation (off, all, chosen channels), update.
@@ -56,6 +56,12 @@ The page **Plugins e Agents** (`/plugins`), org admins only, follows the [approv
 - Any other role reads who can use the page.
 
 ![Plugins e Agents with synthetic data: one marketplace and four plugins, one of them not supported](../../../apps/website/public/images/console/plugins.png)
+
+### Installed agents
+
+The **Agents installati** table follows [ADR-024](./adr/adr-024-agents-plugin-model.md). Org admins see pi as the active default and can install, retry or turn off Claude Code. A failed build shows the failed step. During installation **Aggiorna** refreshes the build state.
+
+**Ambienti** offers only active Docker agents, plus Managed Agents. When a Docker agent becomes unavailable, its saved environments remain visible with an error. The admin can repair an environment or reinstall the agent. See the [screens and steps](../../../docs/runbook-deploy.md#coding-agents).
 
 ## Dashboard
 
@@ -93,7 +99,7 @@ Rules: [ADL](../decision-log/2026-12-24-channel-repositories.md).
 Rules: [ADR-021](./adr/adr-021-sandbox-start-from-environment.md). Primitives: Card, Badge, Select (disabled: muted text and border).
 
 - The panel **Sandbox creata**, labelled **Bloccato**, lists the fixed values as disabled selects and says to open a new thread for others.
-- Managed Agents: repository, environment, model and effort. pi: repository and environment; model and effort stay in the form and apply from the next run.
+- Managed Agents: repository, environment, model and effort. pi and Claude Code lock the repository and environment. Model and effort stay in the form and apply from the next run.
 - A page opened before the sandbox started gets the fixed values in the refusal. Nothing is saved.
 
 ![Tune on Managed Agents: repository, environment, model and effort are locked](../../../apps/website/public/images/console/tune-managed.png)

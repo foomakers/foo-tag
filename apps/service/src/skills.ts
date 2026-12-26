@@ -8,6 +8,7 @@ import {
   type ConnectorsFor,
   createProviderResolver,
   DockerLifecycle,
+  type DockerPiProviderDeps,
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
@@ -60,6 +61,10 @@ const connectorProxy = (connectors: ConnectorsFor | undefined) =>
 const egressProxy = ({ execution }: StoragePorts, logger: Logger) =>
   createEgressProxy({ socketRoot: tmpdir(), denials: execution.egressDenials, logger })
 
+type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | 'onLeftOut'> & {
+  workspace: ReturnType<typeof gitWorkspace>
+}
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
@@ -79,15 +84,13 @@ export function dockerFactory(
     connectors?: ConnectorsFor | undefined
   },
   docker: ReturnType<typeof loadDockerPiConfig>,
-  mount: {
-    resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
-    workspace: ReturnType<typeof gitWorkspace>
-  } & Pick<Parameters<typeof createDockerPiFactory>[0], 'copyPlugins' | 'onLeftOut'>,
+  mount: DockerMount,
 ) {
   const { workspace, ...mounts } = mount
   const { model, apiKey } = sandboxAnthropic(config)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
+    agents: ports.config,
     image: docker.image,
     modelProxy: createModelProxy({
       audit: ports.execution.modelAudit,
