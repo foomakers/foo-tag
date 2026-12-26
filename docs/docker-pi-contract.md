@@ -55,3 +55,29 @@ What pi sends and the service accepts:
 | No usage reported | not charged | request bytes, at most `inputLimit`, plus the requested output |
 
 `real-pi-routes.integration.test.ts` runs the same pinned pi without Docker on every CI run: a tool call, the setup script and one usage record per generation. `budget-proxy.integration.test.ts` covers exact fit, over-limit, missing tariff, monthly cap and a provider switched off.
+
+## OpenCode Go for pi (#170)
+
+**Offline contract, 2026-12-25. Live test deferred. OpenCode Go remains disabled.**
+Run `pnpm --filter @learnn/execution test opencode-go.contract.test.ts`.
+The pinned pi 1.4.0 runs with an empty home and offline mode. Its temporary
+provider entry selects `anthropic-messages` and the fixture model `minimax-m3`.
+A local relay carries the POST and a synthetic capability to the Unix socket.
+The existing Messages validator accepted the request. Pi read the scripted
+reply and the meter recorded 10 input and 5 output tokens.
+
+The local `@earendil-works/pi-ai` 1.4.0 catalogue
+(`dist/providers/data/opencode-go.json`) specifies the Messages base
+`https://opencode.ai/inference/go`. Its `opencode-go.js` and
+`opencode-headers.js` use a per-conversation `x-opencode-session`.
+The service contract uses that base with `/v1/messages`, the Messages
+`x-api-key` and version headers and a FooTag user agent. The separate
+credential probe targets `GET /inference/go/v1/usage` with bearer auth.
+A public model listing cannot prove authorization. Treat these upstream
+details and errors as **fixture assumptions** until separately verified.
+See the [Go](https://opencode.ai/docs/console/go/) and
+[harness](https://opencode.ai/docs/console/harnesses) references recorded
+for #170.
+
+No OpenCode Go request, Docker run, account check or billing check is part
+of this evidence. The earlier Docker results above cover other routes.
