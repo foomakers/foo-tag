@@ -17,7 +17,7 @@ import { afterEach, assert, beforeEach, expect, it, onTestFinished } from 'vites
 import { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
 import { DockerPiSandboxProvider } from '../docker-pi/provider.js'
 import { gitWorkspace } from '../docker-pi/workspace.js'
-import { captureCommand } from '../managed-agents/patch.js'
+import { captureCommand, restoreCommand } from '../managed-agents/patch.js'
 import { FakeDockerRuntime, fakeProviderProxies } from '../test-utils/index.js'
 import { savePatch } from './save-patch.js'
 
@@ -90,6 +90,34 @@ it.each(['docker', 'managed'])('refuses linked local excludes (%s)', async provi
   writeFileSync(join(workspace, 'local.txt'), 'private')
   await expect(captureWith(provider)).rejects.toThrow()
 })
+
+it.each(['docker', 'managed'])(
+  'round-trips CRLF edits without saving a clean checkout (%s)',
+  async provider => {
+    writeFileSync(join(base, '.gitattributes'), '*.txt text eol=crlf\n')
+    git(base, 'add', '.gitattributes')
+    git(base, 'commit', '-qm', 'CRLF')
+    baseCommit = git(base, 'rev-parse', 'HEAD')
+    workspace = join(root, 'crlf')
+    git(root, 'clone', '-q', base, workspace)
+    expect(readFileSync(join(workspace, 'a.txt'), 'utf8')).toBe('base\r\n')
+    expect.soft(await captureWith(provider)).toBeNull()
+
+    writeFileSync(join(workspace, 'a.txt'), 'edited\r\n')
+    const patch = await captureWith(provider)
+    assert.isString(patch)
+    const restored = join(root, 'restored')
+    git(root, 'clone', '-q', base, restored)
+    if (provider === 'docker') {
+      const { applyPatch } = await import('./patch.js')
+      await applyPatch(restored, patch)
+    } else {
+      const command = restoreCommand(baseCommit, patch).replace('/mnt/session/uploads', root)
+      execFileSync('/bin/bash', ['-c', command], { cwd: restored })
+    }
+    expect(readFileSync(join(restored, 'a.txt'), 'utf8')).toBe('edited\r\n')
+  },
+)
 
 async function restore(fault?: string) {
   writeFileSync(join(workspace, 'a.txt'), 'unsaved')
