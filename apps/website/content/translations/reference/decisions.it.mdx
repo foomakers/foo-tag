@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: 487a9c1df2c0
+sourceRevision: cfa2c04627ce
 ---
 
 | ADR     | Decisione                                                                                                                                                                                                                                                                                                       |
@@ -31,6 +31,6 @@ sourceRevision: 487a9c1df2c0
 | ADR-023 | **Plugin, una seconda fonte di skill**: skill da marketplace aggiunti da un admin org, fissati a un commit e attivati per canale; prevale la skill del repository; versioni presso Anthropic per Managed Agents, una copia in sola lettura per pi (modifica ADR-003 e ADR-021).                                 |
 | ADR-024 | **Agent Docker** — pi resta attivo di default. Gli admin org installano una versione fissa di Claude Code. Il titolare accetta il costo delle chiamate API Anthropic degli utenti tramite il proxy del servizio. Modifica ADR-004 e ADR-005. |
 | ADR-025 | **Una sandbox sopravvive alla sua esecuzione**: un container pi aspetta la prossima richiesta del thread per l’auto-stop del suo ambiente, una sessione Managed Agents finché accetta richieste; altrimenti una sandbox nuova riceve il contesto del thread. Nessuna capability valida tra le esecuzioni (modifica ADR-004, ADR-012 e ADR-021). |
-| ADR-027 | **Abbonamenti per ambiente (proposta)** — OpenCode Go solo per pi, disabilitato. L’host custodisce la chiave e registra i consumi a spesa zero. Verificato solo offline. Modifica ADR-005. |
+| ADR-028 | **Abbonamenti per ambiente (proposta)** — OpenCode Go solo per pi, disabilitato. L’host custodisce la chiave e registra i consumi a spesa zero. Verificato solo offline. Modifica ADR-005. |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

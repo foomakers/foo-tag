@@ -16,7 +16,7 @@ The [agent catalogue](../adr/adr-024-agents-plugin-model.md) fixes each Docker i
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
-Execution owns the shared-use list ([ADR-027](../adr/adr-027-environment-subscriptions.md)). Only OpenCode Go on pi qualifies. The route stays disabled outside offline fixtures. A lease requires a matching environment and active subscription with a listed model. Thread model overrides are refused. The host adds the key and session ID, meters tokens at zero spend and fails on provider refusal without fallback. Turning the subscription off blocks new leases.
+Execution owns the shared-use list ([ADR-028](../adr/adr-028-environment-subscriptions.md)). Only OpenCode Go on pi qualifies. The route stays disabled outside offline fixtures. A lease requires a matching environment and active subscription with a listed model. Thread model overrides are refused. The host adds the key and session ID, meters tokens at zero spend and fails on provider refusal without fallback. Turning the subscription off blocks new leases.
 
 Also reads marketplaces and gives a channel its skills ([ADR-023](../adr/adr-023-plugins-second-skill-source.md)): the repository's, then those of its plugins. Who may pin or switch on a plugin is `collaboration`'s role check, applied by the console API.
 

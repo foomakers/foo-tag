@@ -550,7 +550,7 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 
 **Disabled in this release.** No credential or deployment change is needed. The console lists Go read-only. Production has no Go transport, so a stored row or a direct request cannot turn it on. The [pi contract](./docker-pi-contract.md#opencode-go-for-pi-170) uses local fixtures. The live provider test is deferred. The probe, headers, provider limits, billing and terms remain unverified.
 
-[ADR-027](../.pair/adoption/tech/adr/adr-027-environment-subscriptions.md) limits the design to a Go or Go Plus workspace service account for the organization's own work. Exclude Go Teams service accounts. The operator must verify the plan, terms and **Use balance** off separately. The key check cannot establish them. FooTag refuses Claude Free, Pro and Max, Claude subscription tokens, Codex via ChatGPT and unlisted providers.
+[ADR-028](../.pair/adoption/tech/adr/adr-028-environment-subscriptions.md) limits the design to a Go or Go Plus workspace service account for the organization's own work. Exclude Go Teams service accounts. The operator must verify the plan, terms and **Use balance** off separately. The key check cannot establish them. FooTag refuses Claude Free, Pro and Max, Claude subscription tokens, Codex via ChatGPT and unlisted providers.
 
 `GET /api/providers` includes the subscription ID. The editable `subscription` view is absent by default. The console checks the org-admin role and the request origin before accepting `POST /api/subscriptions`. A valid Go save without a transport returns `503` without probing or writing anything.
 

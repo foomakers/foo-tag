@@ -1,7 +1,7 @@
 ---
 title: 'Decisiones de arquitectura'
 description: 'Resumen de los ADR aceptados detrás de FooTag.'
-sourceRevision: 487a9c1df2c0
+sourceRevision: cfa2c04627ce
 ---
 
 | ADR     | Decisión                                                                                                                                                                                                                                                                                                                          |
@@ -31,6 +31,6 @@ sourceRevision: 487a9c1df2c0
 | ADR-023 | **Plugins, una segunda fuente de skills**: skills de marketplaces que añade un admin de la organización, fijados a un commit y activados por canal; prevalece la skill del repositorio; versiones en Anthropic para Managed Agents, una copia de solo lectura para pi (modifica ADR-003 y ADR-021).                               |
 | ADR-024 | **Agentes de Docker** — pi sigue activo por defecto. Los administradores de la organización instalan una versión fija de Claude Code. El propietario acepta el coste de las llamadas de los usuarios a la API de Anthropic a través del proxy del servicio. Modifica ADR-004 y ADR-005. |
 | ADR-025 | **Un sandbox sobrevive a su ejecución**: un contenedor pi espera la siguiente petición del hilo durante el auto-stop de su entorno, una sesión de Managed Agents mientras acepte peticiones; si no, un sandbox nuevo recibe el contexto del hilo. Ninguna capability válida entre ejecuciones (modifica ADR-004, ADR-012 y ADR-021). |
-| ADR-027 | **Suscripciones por entorno (propuesta)** — OpenCode Go solo para pi, desactivado. El host guarda la clave y registra el uso con gasto cero. Solo se ha probado sin conexión. Modifica ADR-005. |
+| ADR-028 | **Suscripciones por entorno (propuesta)** — OpenCode Go solo para pi, desactivado. El host guarda la clave y registra el uso con gasto cero. Solo se ha probado sin conexión. Modifica ADR-005. |
 
 El propio sitio web es una exportación estática en Cloudflare Pages, registrada como una entrada del decision log.

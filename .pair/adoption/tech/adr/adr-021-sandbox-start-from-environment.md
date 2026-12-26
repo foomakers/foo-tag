@@ -4,7 +4,7 @@
 
 Accepted in story [#163](https://github.com/foomakers/foo-tag/issues/163). Amends [ADR-004](./adr-004-sandbox-provider-abstraction.md) (who selects the sandbox provider), [ADR-005](./adr-005-pi-model-transport.md) (pi reaches three AI providers), [ADR-012](./adr-012-ec2-runner-docker-pi.md) (what the worker hands over), [ADR-018](./adr-018-console-managed-secrets.md) (who reads the keys) and applies [ADR-019](./adr-019-environments.md). Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md): the setup script runs once per sandbox, not per run.
 
-Proposed amendment in [ADR-027](./adr-027-environment-subscriptions.md) for pi subscription bindings.
+Proposed amendment in [ADR-028](./adr-028-environment-subscriptions.md) for pi subscription bindings.
 
 ## Date
 
@@ -24,7 +24,7 @@ Proposed amendment in [ADR-027](./adr-027-environment-subscriptions.md) for pi s
 
 - **Selection**: the effective environment (thread, channel, org) names the agent; the agent names the ADR-004 provider. Without any environment, `SANDBOX_PROVIDER` and `SANDBOX_CHANNEL_PROVIDERS` still decide.
 - **Snapshot**: agent, AI provider, model, effort, setup script and variables are read once per start. Thread model and effort win over the environment's; channel and org defaults apply to chat only. An effort is sent only to a model that takes one.
-- **Subscription** under [ADR-027](./adr-027-environment-subscriptions.md) (disabled). Only pi may use the environment's listed subscription model. Refuse a thread model override. Switching off blocks new starts and preserves the current lease.
+- **Subscription** under [ADR-028](./adr-028-environment-subscriptions.md) (disabled). Only pi may use the environment's listed subscription model. Refuse a thread model override. Switching off blocks new starts and preserves the current lease.
 - **Refusal**: missing environment, agent not installed, provider off or model not allowed ⇒ nothing starts and the valid values are listed. No fallback.
 - **Lock**: written once, after the provider confirmed the start. Managed Agents fixes environment, model and effort; pi only the environment. A failed start locks nothing. There is no unlock: another thread is another sandbox. An edited environment gives later runs its new script, variables and provider, never another agent.
 - **Serverless**: the worker plans. Managed Agents runs at Anthropic; every pi run, skill or conversation, goes to the EC2 runner with its snapshot. The worker has no code path that builds docker-pi.

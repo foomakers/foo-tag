@@ -1,4 +1,4 @@
-# ADR-027 — Environment-bound subscriptions for pi
+# ADR-028 — Environment-bound subscriptions for pi
 
 ## Status
 
