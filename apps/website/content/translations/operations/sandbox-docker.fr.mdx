@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: Exécutez pi ou Claude Code dans un conteneur Docker isolé.
-sourceRevision: 8b952d5575ec
+sourceRevision: ac192c168523
 ---
 
 L’[environnement](/docs/operations/configuration#environnements) du fil détermine le choix entre **pi** et **Claude Code**. Chaque sandbox démarre avec un clone du dépôt à un commit fixe. Le service tourne sur l’hôte dans un processus Node. Les étapes ci-dessous préparent l’agent par défaut, `pi --mode rpc`.
@@ -86,7 +86,7 @@ Le premier test provoque un échec de construction, puis réessaie avec la versi
 3. Le bot lit l’environnement du fil. Le `model` et l’`effort` du fil l’emportent sur ceux de l’environnement.
 4. Le conteneur démarre sur cet hôte. Dans la stack serverless, il démarre sur le runner EC2, jamais dans Lambda.
 
-Le script de configuration de l’environnement s’exécute d’abord, avec ses variables. Sans [règles réseau](#réseau) qui autorisent l’hôte, un script qui télécharge des paquets échoue, et le run avec lui.
+Le script de configuration de l’environnement s’exécute d’abord, avec ses variables. Avec des règles réseau explicites, la configuration utilise Bash avec `-e` et `pipefail`. Une erreur non gérée bloque le démarrage même si la dernière commande du pipeline réussit. Utilisez `curl --fail` pour traiter un refus HTTP comme une erreur. Pour les téléchargements facultatifs, utilisez `||` et une copie locale de secours. Voir [règles réseau](#réseau).
 
 Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effort peuvent encore changer, pour le run suivant :
 

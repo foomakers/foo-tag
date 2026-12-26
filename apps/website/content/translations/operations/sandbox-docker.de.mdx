@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: Führe pi oder Claude Code in einem isolierten Docker-Container aus.
-sourceRevision: 8b952d5575ec
+sourceRevision: ac192c168523
 ---
 
 Die [Umgebung](/docs/operations/configuration#umgebungen) des Threads bestimmt, ob **pi** oder **Claude Code** läuft. Jede Sandbox startet mit einem Klon des Repositorys an einem festen Commit. Der Dienst läuft als Node-Prozess auf dem Host. Die folgenden Schritte richten den Standardagenten `pi --mode rpc` ein.
@@ -86,7 +86,7 @@ Der erste Test löst absichtlich einen Build-Fehler aus und wiederholt den Build
 3. Der Bot liest die Umgebung des Threads. `model` und `effort` des Threads haben Vorrang vor denen der Umgebung.
 4. Der Container startet auf diesem Host. Im Serverless-Stack startet er auf dem EC2-Runner, nie in Lambda.
 
-Zuerst läuft das Setup-Skript der Umgebung mit ihren Variablen. Ohne [Netzwerkregeln](#netzwerk), die den Host erlauben, scheitert ein Skript, das Pakete herunterlädt, und der Lauf mit ihm.
+Zuerst läuft das Setup-Skript der Umgebung mit ihren Variablen. Bei expliziten Netzwerkregeln verwendet das Setup Bash mit `-e` und `pipefail`. Ein unbehandelter Fehler stoppt den Start, selbst wenn der letzte Befehl einer Pipeline erfolgreich ist. Mit `curl --fail` zählt eine HTTP-Ablehnung als Fehler. Bei optionalen Downloads kannst du mit `||` auf eine lokale Kopie zurückgreifen. Siehe [Netzwerkregeln](#netzwerk).
 
 Von da an behält der Thread sein Repository und seine Umgebung. Modell und Effort lassen sich weiter ändern, für den nächsten Lauf:
 

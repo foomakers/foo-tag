@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
-sourceRevision: c3215a400fba
+sourceRevision: 0114d49a3f03
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **Managed Agents** hat. Jede Sandbox nutzt eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
@@ -64,6 +64,7 @@ Hat die Umgebung des Threads [Netzwerkregeln](/docs/operations/configuration#net
 | `Senza regole (come prima)` | Die Umgebung aus `ANTHROPIC_ENVIRONMENT_ID`, wie du sie eingerichtet hast |
 
 - Mit `limited` gibt es keine Ausnahme für Paketmanager: Führe ihre Registries auf. Die Firmen-Tools funktionieren immer.
+- Bei expliziten Netzwerkregeln verwendet das Setup Bash mit `-e` und `pipefail`. Ein unbehandelter Fehler stoppt den Start, selbst wenn der letzte Befehl einer Pipeline erfolgreich ist. Mit `curl --fail` zählt eine HTTP-Ablehnung als Fehler. Bei optionalen Downloads kannst du mit `||` auf eine lokale Kopie zurückgreifen.
 - Anthropic setzt die Regeln durch und meldet keine blockierten Aufrufe. Der Dienst schreibt die Regeln jeder Sitzung als `sandbox.network.applied` ins Log.
 - Bestätigt Anthropic nicht genau diese Regeln, öffnet sich keine Sitzung.
 - Lösche ungenutzte Cloud-Umgebungen in deinem Anthropic-Konto. Wenn Anthropic für die gespeicherte ID den Fehler 404 zurückgibt, versucht der Dienst einmal, eine neue Umgebung mit denselben Regeln zu erstellen.

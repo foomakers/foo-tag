@@ -352,9 +352,10 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private async setup(sessionId: string, { snapshot }: StartJobRequest, proxy?: ProxyAccess) {
     if (!snapshot?.network || !snapshot.setupScript.trim()) return
     const { sdk, continuation } = this.deps
-    const command = [...exportsFor(snapshot), `bash -e -c ${quoted(snapshot.setupScript)}`].join(
-      '\n',
-    )
+    const command = [
+      ...exportsFor(snapshot),
+      `bash -e -o pipefail -c ${quoted(snapshot.setupScript)}`,
+    ].join('\n')
     try {
       const cursor = await sdk.runSetup?.(sessionId, command)
       if (cursor && !continuation?.shouldYield()) return cursor

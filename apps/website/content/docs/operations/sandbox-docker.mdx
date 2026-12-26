@@ -85,7 +85,7 @@ The first test fails a build on purpose, then retries with the pinned recipe. Th
 3. The bot reads the thread's environment. The thread's own `model` and `effort` win over the environment's.
 4. The container starts on this host. On the serverless stack it starts on the EC2 runner, never in Lambda.
 
-The environment's setup script runs first, with its variables. Without [network rules](#network) that allow the host, a script that downloads packages fails, and the run with it.
+The environment's setup script runs first, with its variables. With explicit network rules, setup runs in Bash with `-e` and `pipefail`. An unhandled error stops startup even if the last command in a pipeline succeeds. Use `curl --fail` so an HTTP refusal counts as an error. Handle optional downloads explicitly, for example with `||` and a local fallback. See [network rules](#network).
 
 From then on the thread keeps its repository and environment. Model and effort can still change, for the next run:
 

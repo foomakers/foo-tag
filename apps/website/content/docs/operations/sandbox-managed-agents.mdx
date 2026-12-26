@@ -66,6 +66,7 @@ When the thread's environment has [network rules](/docs/operations/configuration
 | `Senza regole (come prima)` | The environment of `ANTHROPIC_ENVIRONMENT_ID`, as you configured it |
 
 - With `limited`, package managers get no exception: list their registries. The company tools always work.
+- With explicit network rules, setup runs in Bash with `-e` and `pipefail`. An unhandled error stops startup even if the last command in a pipeline succeeds. Use `curl --fail` so an HTTP refusal counts as an error. Handle optional downloads explicitly, for example with `||` and a local fallback.
 - Anthropic enforces the rules and reports no blocked call. The service logs the rules of each session as `sandbox.network.applied`.
 - If Anthropic does not confirm exactly those rules, no session opens.
 - Delete unused cloud environments in your Anthropic account. If Anthropic returns 404 for the saved ID, the service tries once to create a replacement with the same rules.
