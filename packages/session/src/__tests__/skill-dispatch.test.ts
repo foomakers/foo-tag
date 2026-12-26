@@ -5,7 +5,10 @@ import type { SkillSet } from '@learnn/execution'
 import { handleSkillCommand, SandboxSkillExecutor } from '../skills/dispatch.js'
 import { FakeSkillExecutor, RecordingPublisher } from '../test-utils/fake-skill-executor.js'
 import { recordingLogger } from '../test-utils/recording-logger.js'
-import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
+import {
+  InMemoryFakeSandboxProvider,
+  InMemoryRunCapabilityStore,
+} from '@learnn/execution/test-utils'
 
 const skill = (name: string, connectors: string[] = [], levels: string[] = []) => ({
   name,
@@ -134,6 +137,40 @@ describe('handleSkillCommand status / skills connectors (AC-1..4)', () => {
 })
 
 describe('SandboxSkillExecutor (drives a provider run, no model)', () => {
+  it.each(['pi', 'claude-code'] as const)(
+    'applies only permitted Connector grants during a %s skill',
+    async agent => {
+      const provider = new InMemoryFakeSandboxProvider()
+      const execution = new InMemoryRunCapabilityStore()
+      const run = new SandboxSkillExecutor(provider).run(
+        {
+          ...ctx,
+          skill: 'refine',
+          input: 'story 13',
+          grants: { connectors: ['github'], levels: ['write'] },
+          start: {
+            ok: true,
+            provider: 'docker-pi',
+            snapshot: {
+              environmentId: 'e1',
+              agent,
+              model: 'claude-sonnet-4-6',
+              provider: 'anthropic',
+              setupScript: '',
+              variables: [],
+            },
+          },
+        },
+        { ...ctx, execution },
+      )
+      await new Promise(resolve => setImmediate(resolve))
+      const grants = execution.grantsFor('run-fake-job-1')
+      await provider.complete('fake-job-1')
+      expect(await run).toMatchObject({ status: 'completed', output: 'echo: story 13' })
+      expect(grants).toEqual(agent === 'pi' ? ['github:write'] : [])
+    },
+  )
+
   it('starts a job, feeds the input and returns the terminal result', async () => {
     const provider = new InMemoryFakeSandboxProvider()
     const executor = new SandboxSkillExecutor(provider)

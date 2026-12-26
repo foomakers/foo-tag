@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { efforts, providerIds } from './provider-settings.js'
 import type { SandboxConfig, SandboxProviderName } from './sandbox-config.js'
 
-export const agentIds = ['pi', 'managed-agents'] as const
+export const agentIds = ['pi', 'managed-agents', 'claude-code'] as const
 export type AgentId = (typeof agentIds)[number]
 
 const variableSchema = z.strictObject({
@@ -63,8 +63,13 @@ const agentOf: Record<SandboxProviderName, AgentId> = {
 export const sandboxProviderOf: Record<AgentId, SandboxProviderName> = {
   pi: 'docker-pi',
   'managed-agents': 'managed-agents',
+  'claude-code': 'docker-pi',
 }
-const agentNames: Record<AgentId, string> = { pi: 'pi', 'managed-agents': 'Managed Agents' }
+const agentNames: Record<AgentId, string> = {
+  pi: 'pi',
+  'managed-agents': 'Managed Agents',
+  'claude-code': 'Claude Code',
+}
 
 /** One environment per agent the sandbox configuration uses; the agent is its id. */
 export function environmentSeed(
@@ -96,7 +101,7 @@ export type SecretRefusal =
 
 /** The field that does not fit the agent or the providers, and what it may be. */
 export interface ConstraintRefusal {
-  field: 'provider' | 'model'
+  field: 'agent' | 'provider' | 'model'
   allowed: string[]
 }
 

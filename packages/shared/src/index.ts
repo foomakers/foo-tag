@@ -291,6 +291,8 @@ export {
 export {
   seedBindings,
   seedFromConfig,
+  seedPi,
+  agentItemSchema,
   workspaceIdentitySchema,
   slackTokensSchema,
   channelBindingItemSchema,
@@ -298,6 +300,8 @@ export {
   githubAppSchema,
   githubAppChangeSchema,
   type ConfigStore,
+  type AgentItem,
+  type AgentStore,
   type EnvironmentStore,
   type ProviderCapChange,
   type WorkspaceIdentity,

@@ -1,8 +1,9 @@
-import type { Effort, ProviderId } from '@learnn/shared'
+import type { AgentId, Effort, ProviderId } from '@learnn/shared'
 import type { ModelRequest } from './server.js'
 
 /** The one model a sandbox may call, and the effort it must use. */
 export interface ModelRoute {
+  readonly agent?: AgentId | undefined
   readonly provider: ProviderId
   readonly model: string
   readonly effort?: Effort | undefined

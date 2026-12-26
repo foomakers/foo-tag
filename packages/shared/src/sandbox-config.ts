@@ -23,12 +23,12 @@ export const sandboxConfigSchema = z.object({
 
 export type SandboxConfig = z.infer<typeof sandboxConfigSchema>
 
-const dockerPiEnv = z.object({
-  PI_IMAGE: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z0-9][^\s]*$/, 'expected a Docker image reference'),
-})
+export const dockerImageSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9][^\s]*$/, 'expected a Docker image reference')
+
+const dockerPiEnv = z.object({ PI_IMAGE: dockerImageSchema })
 
 /** Only the channel's effective Docker provider needs these host settings. */
 export function loadDockerPiConfig(env: NodeJS.ProcessEnv = process.env) {

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { finishAgentBuild, NodeDockerRuntime } from '@learnn/execution'
 import { cachedSecrets, createLogger, type Logger } from '@learnn/shared'
 import { createSlackWebClients } from '@learnn/slack'
 import { routeChat, telegramChat } from '../chat.js'
@@ -86,6 +87,8 @@ export async function main(env: Record<string, string | undefined> = process.env
   })
   const { jobControl } = core
   const deps: ExecuteDeps = {
+    agents: ports.config,
+    buildAgent: attemptId => finishAgentBuild(ports.config, attemptId, new NodeDockerRuntime()),
     repositories: repositoriesReader(config, ports.config),
     threads: ports.collaboration.threadSettings,
     runtimeFor: core.runtimeFor,

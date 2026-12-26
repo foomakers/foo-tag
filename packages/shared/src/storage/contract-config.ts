@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { loadConfig } from '../config.js'
 import type { ConnectorDefinition } from '../connector-config.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 import type { Marketplace, MarketplacePlugin } from '../marketplace.js'
@@ -55,8 +56,13 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConsoleSaves(factory)
   describeConsoleSavesFailing(factory)
   describeEnvironments(factory)
+  describeAgents(factory)
   describeConsoleLinks(factory)
   describeGitHubApp(factory)
+  describeBindings(factory)
+}
+
+function describeBindings(factory: StorageFactory): void {
   describe('config port', () => {
     it('reads a workspace identity back equal; unknown client is absent', async () => {
       const config = await fresh(factory)
@@ -91,6 +97,84 @@ export function describeConfigContract(factory: StorageFactory): void {
       await config.putBinding({ ...binding, repo: 'org/other' })
       expect((await config.getBinding('C1'))?.repo).toBe('org/other')
     })
+  })
+}
+
+const agent = { id: 'claude-code', image: 'foo-claude-code:2.1.358', default: false } as const
+const installing = { ...agent, state: 'installing', attemptId: 'first' } as const
+
+function describeAgents(factory: StorageFactory): void {
+  const active = { ...agent, state: 'active' } as const
+
+  describe('config port agents (#169)', () => {
+    it('seeds pi active and default from the first PI_IMAGE, preserving other agents', async () => {
+      const config = await fresh(factory)
+      const seed = (image: string) =>
+        seedFromConfig(config, loadConfig({ DB_PATH: ':memory:', PI_IMAGE: image }))
+      await seed('org/pi:1.4.0')
+      const pi = { id: 'pi', state: 'active', image: 'org/pi:1.4.0', default: true }
+      expect(await config.getAgent('pi')).toStrictEqual(pi)
+      expect(await config.getAgent(agent.id)).toBeUndefined()
+      await config.putAgent(installing, undefined)
+      await seed('other/pi:1.4.0')
+      expect(await config.getAgent('pi')).toStrictEqual(pi)
+      expect(await config.getAgent(agent.id)).toStrictEqual(installing)
+    })
+
+    it('grants one of two concurrent first install claims', async () => {
+      const config = await fresh(factory)
+      const claims = [installing, { ...installing, attemptId: 'second' }]
+      const wins = await Promise.all(claims.map(item => config.putAgent(item, undefined)))
+      expect(wins.filter(Boolean)).toHaveLength(1)
+      expect(await config.getAgent(agent.id)).toStrictEqual(claims[wins.indexOf(true)])
+    })
+
+    it('rejects stale build results during a retry and keeps the image when off', async () => {
+      const config = await fresh(factory)
+      const failed = { ...agent, state: 'failed', reason: 'version mismatch' } as const
+      const retry = { ...installing, attemptId: 'retry' }
+      const off = { ...agent, state: 'off' } as const
+      expect(await config.putAgent(installing, undefined)).toBe(true)
+      expect(await config.putAgent(failed, installing)).toBe(true)
+      expect(await config.getAgent(agent.id)).toStrictEqual(failed)
+      expect(await config.putAgent(retry, failed)).toBe(true)
+      expect(await config.putAgent(active, installing)).toBe(false)
+      expect(await config.getAgent(agent.id)).toStrictEqual(retry)
+      expect(await config.putAgent(active, retry)).toBe(true)
+      expect(await config.putAgent(failed, retry)).toBe(false)
+      expect(await config.getAgent(agent.id)).toStrictEqual(active)
+      expect(await config.putAgent(off, active)).toBe(true)
+      expect(await config.getAgent(agent.id)).toStrictEqual(off)
+    })
+  })
+  describeAgentGuards(factory)
+}
+
+function describeAgentGuards(factory: StorageFactory): void {
+  it('config port agents (#169) rejects expiry of a lease the runner renewed', async () => {
+    const config = await fresh(factory)
+    const queued = { ...installing, lease: { phase: 'queued', expiresAt: 1000 } } as const
+    const building = { ...installing, lease: { phase: 'building', expiresAt: 2000 } } as const
+    const failed = { ...agent, state: 'failed', reason: 'Installation timed out' } as const
+    expect(await config.putAgent(queued, undefined)).toBe(true)
+    expect(await config.putAgent(building, queued)).toBe(true)
+    expect(await config.putAgent(failed, queued)).toBe(false)
+    expect(await config.getAgent(agent.id)).toStrictEqual(building)
+  })
+
+  it.each([
+    { ...installing, id: 'managed-agents' },
+    { ...installing, id: 'unknown' },
+    { ...agent, state: 'unknown' },
+    { ...agent, state: 'failed' },
+    { ...installing, attemptId: '' },
+    { ...installing, image: '--bad' },
+    { ...installing, default: true },
+    { ...installing, token: 'sentinel' },
+  ])('config port agents (#169) rejects %j without writing', async bad => {
+    const config = await fresh(factory)
+    await expect(config.putAgent(bad as never, undefined)).rejects.toThrow()
+    expect(await config.getAgent(agent.id)).toBeUndefined()
   })
 }
 

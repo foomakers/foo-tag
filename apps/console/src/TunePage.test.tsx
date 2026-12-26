@@ -368,19 +368,32 @@ describe('Tune once a sandbox exists (#163)', () => {
     })
   })
 
-  it('on pi fixes repository and environment: model and effort can change', async () => {
-    const locked = { agent: 'pi', environment: 'Web' }
-    const settings = { ...view.settings, environment }
-    const body = { ...view, settings, repository, locked }
-    const { bodies } = open({ [VIEW]: { status: 200, body }, [SAVE]: sent })
-    expect(await fixed('Ambiente')).toEqual([true, 'Web'])
-    expect((await panel()).queryByRole('combobox', { name: 'Modello' })).toBeNull()
-    expect((await panel()).getByText(/prossima esecuzione/)).toBeTruthy()
-    await change('Effort', 'high')
-    save()
-    await screen.findByRole('status')
-    expect(bodies.at(-1)?.[1]).toMatchObject({ values: { effort: 'high', environmentId: 'e-1' } })
-  })
+  it.each<[string, RegExp]>([
+    ['pi', /pi/],
+    ['claude-code', /Claude Code/],
+  ])(
+    'on %s fixes repository and environment: model and effort can change',
+    async (agent, label) => {
+      const locked = { agent, environment: 'Web' }
+      const settings = { ...view.settings, environment }
+      const body = { ...view, settings, repository, locked }
+      const { bodies } = open({ [VIEW]: { status: 200, body }, [SAVE]: sent })
+      expect(await fixed('Repo')).toEqual([true, 'org/web'])
+      expect(await fixed('Ambiente')).toEqual([true, 'Web'])
+      expect((await panel()).queryByRole('combobox', { name: 'Modello' })).toBeNull()
+      expect((await select('Modello')).disabled).toBe(false)
+      expect((await select('Effort')).disabled).toBe(false)
+      await change('Modello', 'claude-a')
+      await change('Effort', 'high')
+      save()
+      await screen.findByRole('status')
+      expect(bodies.at(-1)?.[1]).toMatchObject({
+        values: { model: 'claude-a', effort: 'high', environmentId: 'e-1' },
+      })
+      expect((await panel()).getByText(label)).toBeTruthy()
+      expect((await panel()).getByText(/prossima esecuzione/)).toBeTruthy()
+    },
+  )
 
   it('says what is fixed when the sandbox started after the page was opened', async () => {
     const locked = {

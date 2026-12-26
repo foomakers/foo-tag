@@ -1,11 +1,11 @@
-import {
-  providerIds,
-  type AgentId,
-  type ConstraintRefusal,
-  type EnvironmentItem,
-  type ProviderId,
-  type ProviderSettings,
+import type {
+  AgentId,
+  ConstraintRefusal,
+  EnvironmentItem,
+  ProviderId,
+  ProviderSettings,
 } from '@learnn/shared'
+import { dockerAgents } from '../agents/catalogue.js'
 
 /** The settings in force and which providers are on. */
 interface ProviderAccess {
@@ -14,13 +14,14 @@ interface ProviderAccess {
 }
 
 /** The providers an agent can use now, with their models. Managed Agents runs Claude only (ADR-004). */
-export const agentChoices = (agent: AgentId, { settings, isOn }: ProviderAccess) =>
-  providerIds
-    .filter(p => isOn(p) && (agent === 'pi' || p === 'anthropic'))
-    .map(provider => ({
-      provider,
-      models: settings.models.filter(m => m.provider === provider).map(m => m.id),
-    }))
+export const agentChoices = (agent: AgentId, { settings, isOn }: ProviderAccess) => {
+  const providers: readonly ProviderId[] =
+    agent === 'managed-agents' ? ['anthropic'] : dockerAgents[agent].providers
+  return providers.filter(isOn).map(provider => ({
+    provider,
+    models: settings.models.filter(m => m.provider === provider).map(m => m.id),
+  }))
+}
 
 export function checkAgentConstraints(
   { agent, provider, model }: Pick<EnvironmentItem, 'agent' | 'provider' | 'model'>,

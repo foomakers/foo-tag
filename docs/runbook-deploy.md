@@ -35,12 +35,12 @@ Prepare the macOS host once (per infrastructure.md § Prerequisites, Storage, Se
    A channel entry in `SANDBOX_CHANNEL_PROVIDERS` overrides the global choice.
    - For `managed-agents`, `pnpm deploy` still checks that the file at `CREDENTIAL_PROXY_SOCKET`
      exists. Connectors do not use that tunnel: the service answers their tool calls itself.
-   - Set up both agents if environments use both. An agent without its settings starts nothing: the
+   - Set up each agent used by an environment. An agent without its settings starts nothing: the
      thread gets the agents that are available.
    - For `managed-agents`, set `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID`.
    - For `docker-pi`, set `PI_IMAGE` to an image available to Docker with `pi@1.4.0`
      on its PATH. The service runs `pi --mode rpc` inside that image.
-     The setting is checked at startup.
+     The setting is checked at startup. See [Coding agents](#coding-agents) to add Claude Code.
    - The service opens two sockets per job and mounts them read-only: `/run/model-proxy.sock` for
      the model, `/run/credential-proxy.sock` for the channel's Connectors. Remove
      `PI_CREDENTIAL_PROXY_SOCKET` from older settings: it is ignored.
@@ -95,6 +95,91 @@ pnpm deploy
    the dogfooding bot on `foomakers/foo-tag` answers from the deployed version.
 
 Verify: confirm the bot answers from the new build.
+
+### Coding agents
+
+An **org admin** manages the Docker catalogue. pi 1.4.0 is the default agent.
+The first Docker start records `PI_IMAGE` once. Keep that image on the host.
+The org default *environment* is a separate choice. Managed Agents runs as
+a hosted service and needs no install.
+
+- **Serverless** — Deploy the console, worker and [EC2 runner](#71-docker-pi-runner-adr-012)
+  together. The console sends a build attempt to the worker FIFO. The
+  worker starts EC2 and hands the attempt to the runner queue. Only the
+  runner builds and checks `foo-claude-code:2.1.358`. Check
+  `journalctl -u runner.service` and the queues if the state stays
+  `installing`. An old runner cannot handle the build request.
+- **Local host** — The chat daemon has no HTTP listener. For an embedded
+  console, pass the host’s storage and Docker runtime to the same console
+  handler. Forward the [console](#72-web-console-and-google-sign-in-adr-015) request with its
+  session cookie and origin. The handler checks the org role and performs
+  the build in process. The deployed Lambda never receives this runtime.
+
+```ts
+import { NodeDockerRuntime } from '@learnn/execution'
+import { createConsoleHandler } from './lambda/console.js'
+
+// In the service host, use its loaded environment and already-open storage ports.
+const handle = createConsoleHandler(
+  {
+    env: { ...env, ENV_PARAMETER: 'local' },
+    secrets: { read: async () => '{}' },
+    openPorts: async () => ports,
+  },
+  { agentRuntime: new NodeDockerRuntime() },
+)
+```
+
+1. Enable Anthropic with the org API key and allow a model. Use **Plugins e
+   Agents → Agents installati → Installa**. Installing twice cannot start
+   a second build. If Docker is unavailable before a local build, restore
+   it and try again. A failed build leaves Claude Code out of **Ambienti**.
+2. For a build failure, restore access to the Node image and npm. For a
+   version mismatch, check the deployed release and runner. For dispatch
+   failure, check both queues and EC2 startup. Choose **Riprova** and wait
+   for **Attivo**. Use **Aggiorna** to check an EC2 build in progress.
+   If a storage outage prevents saving the result, restore writes. The
+   queue and build each have a 15-minute timeout. After expiry, choose
+   **Aggiorna** to see **Errore**, then **Riprova**.
+
+![The org admin sees the Claude Code build failure and Riprova alongside the active pi default](../apps/website/public/images/console/agents-failed.png)
+
+*This test installation rejected an invalid Dockerfile. The account is fictional.*
+
+3. Choose **Ambienti → Nuovo ambiente**. Enter **Web**, choose **Claude Code**,
+   **Anthropic** and an allowed model. Choose **Salva**. Select **Web** in
+   a new thread with `tune` and request a code change.
+
+![The org admin selects Claude Code with Anthropic and claude-sonnet-4-6 in Web](../apps/website/public/images/console/agent-environment.png)
+
+*Only active Docker agents are available.*
+
+4. To roll back, choose **Disattiva** under **Agents installati**. Existing
+   runs finish and the image stays on disk. The next start is refused,
+   including for a locked thread. Reinstall Claude Code or edit the
+   environment explicitly. After a version change, switch off the old
+   version before installing the new one. pi cannot be turned off.
+
+![Web is invalid after Claude Code is switched off and pi remains the org default](../apps/website/public/images/console/agent-disabled.png)
+
+*FooTag preserves the selection without silently switching to pi.*
+
+**Verify on a disposable Linux Docker host** with workspace dependencies built.
+
+```sh
+AGENT_BUILD_CONTRACT=1 pnpm --filter @learnn/execution test src/agents/install.test.ts
+CLAUDE_CODE_REAL_CONTRACT=1 pnpm --filter @learnn/execution test real-claude-code.contract.test.ts
+```
+
+The first test reproduces the failed build and retry. The second runs
+Claude Code through the per-job model socket with a scripted Anthropic
+upstream. The old pi gate refused it. The integrated run returned
+`socket reply` with one audit entry, and found no service key in the
+container, request or logs. See the [contract evidence](claude-code-contract.md).
+Claude Code receives the repository and model only. The service uses the
+org API key, refuses subscriptions and charges the org for other users’
+requests, a risk the owner accepted in [ADR-024](../.pair/adoption/tech/adr/adr-024-agents-plugin-model.md).
+AWS and live Anthropic calls remain unverified.
 
 ## 4. Rollback (restore the previous version)
 
@@ -270,8 +355,8 @@ Only CDK synth and the emulator were exercised; every AWS step below is **unveri
 3. First boot (unverified): `cdk deploy` starts the instance; user data installs Docker/Node, clones the repo, builds `@learnn/service`, enables `runner.service`. It stops itself after `idleStopMinutes` idle. Check `journalctl -u runner.service` via SSM Session Manager. On an existing stack, follow the [stop protocol cutover](#changing-the-runner-stop-protocol) when upgrading or rolling back across FOO149-05.
 4. Start latency (unverified): with the instance stopped, trigger a skill run; measure from the Slack message to the first thread reply (PRD target 60 s p95). Record the numbers here.
 5. On the instance, build the image named by `PI_IMAGE` ([steps](https://tag.foomakers.com/docs/operations/sandbox-docker#steps)). Without it every pi run answers that the sandbox is unavailable (unverified).
-6. A thread whose environment uses pi hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider and Connector keys saved in the console (`KEYS_PATH`); its role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, only the id of the member who asked. Deploy worker and runner together: an older runner refuses a conversation request, and a request from an older worker runs without Connector tools.
-7. Connectors in sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no run is active. Real servers and AWS are unverified.
+6. A thread whose environment uses pi or Claude Code hands its skills and code requests to the runner with a snapshot of that environment. The runner reads the provider key from `KEYS_PATH`. Only pi uses Connectors. The runner role may read `keys/provider/*`, `keys/connector/*` and `keys/github-app/*`. No key is in the request, only the id of the member who asked. Deploy worker and runner together. An older runner refuses a conversation request. A request from an older worker runs without Connector tools.
+7. Connectors in pi sandboxes ([ADR-022](../.pair/adoption/tech/adr/adr-022-connectors-in-sandboxes.md)): to check them, ask for a code change that needs a granted read, then look at the call audit. To stop them, take the channel off its Connectors: a running sandbox is refused at its next call. A crash can leave stale `conn-*` and `model-*` folders in the temporary directory: delete them when no run is active. Real servers and AWS are unverified.
 8. Rollback: move the environments to Managed Agents (**Ambienti**); `cdk destroy FooTag-serverless` removes runner resources (table retained).
 
 #### Changing the runner stop protocol

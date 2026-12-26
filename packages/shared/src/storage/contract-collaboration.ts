@@ -587,17 +587,24 @@ function threadSandboxTests(factory: StorageFactory): void {
     })
   })
 
-  it('thread settings: a pi sandbox fixes only the environment', async () => {
-    const s = await settingsOf(factory)
-    await s.setThreadSettings(conv, { model: 'm0' })
-    const pi = { agent: 'pi', environmentId: 'e1', model: 'm1', effort: 'low' } as const
-    const locked = { lockedAgent: 'pi', environmentId: 'e1' }
-    expect(await s.lockSandbox(conv, pi)).toEqual({ ...locked, model: 'm0' })
-    expect(await s.setThreadSettings(conv, { environmentId: undefined })).toBe(false)
-    expect(await s.setThreadSettings(conv, { model: 'm2', effort: 'high' })).toBe(true)
-    await s.setThreadSettings(conv, { model: undefined, effort: undefined })
-    expect(await s.getThreadSettings(conv)).toEqual(locked)
-  })
+  it.each(['pi', 'claude-code'] as const)(
+    'thread settings: a %s sandbox fixes only the environment',
+    async agent => {
+      const s = await settingsOf(factory)
+      await s.setThreadSettings(conv, { model: 'm0' })
+      const locked = { lockedAgent: agent, environmentId: 'e1' }
+      expect(await s.lockSandbox(conv, { ...managedLock, agent })).toEqual({
+        ...locked,
+        model: 'm0',
+      })
+      expect(await s.setThreadSettings(conv, { environmentId: undefined })).toBe(false)
+      const patch = { model: 'm2', effort: 'high' } as const
+      expect(await s.setThreadSettings(conv, patch)).toBe(true)
+      expect(await s.getThreadSettings(conv)).toEqual({ ...locked, ...patch })
+      expect(await s.setThreadSettings(conv, { model: undefined, effort: undefined })).toBe(true)
+      expect(await s.getThreadSettings(conv)).toEqual(locked)
+    },
+  )
 }
 
 function threadLockRaceTests(factory: StorageFactory): void {

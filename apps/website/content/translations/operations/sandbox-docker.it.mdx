@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Docker'
-description: 'Esegui ogni job in un container Docker blindato con pi, sul tuo host.'
-sourceRevision: 014efc2e1b06
+description: Esegui pi o Claude Code in un container Docker isolato per ogni job.
+sourceRevision: 7d5efa0a2da1
 ---
 
-Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#ambienti) del suo thread ha l’agent **pi**. Ogni job esegue `pi --mode rpc` nel suo container, su un clone del repository a un commit fisso. Il **servizio gira sull'host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio. Docker esegue solo le sandbox.
+L’[ambiente](/docs/operations/configuration#ambienti) del thread determina se usare **pi** o **Claude Code**. Ogni job ha un container e un clone del repository a un commit fisso. Il servizio gira sull’host come processo Node. I passi seguenti preparano l’agent di default, `pi --mode rpc`.
 
 ## Requisiti
 
@@ -42,6 +42,42 @@ pnpm --filter @learnn/service start
 ```
 
 Il model proxy è il servizio stesso: ogni job riceve un proprio socket privato del modello in `/run/model-proxy.sock` e una capability a scadenza legata a job, run e generazione. Il servizio autorizza ogni richiesta, accetta solo provider, modello ed effort dell’esecuzione, applica i [budget](/docs/operations/budgets), poi chiama quel provider. Non ne prova mai un altro. Apre anche un secondo socket privato per job, `/run/credential-proxy.sock`, per gli [strumenti aziendali](#strumenti-aziendali). Non c'è alcun socket da creare.
+
+## Agent di programmazione
+
+Solo un admin org può installare gli agent. Apri **Plugins e Agents → Agents installati**. Alla prima configurazione Docker, il servizio registra pi 1.4.0 da `PI_IMAGE` una sola volta. Resta attivo e non si può spegnere. Managed Agents usa il servizio remoto e non richiede installazione.
+
+1. Scegli **Installa** per Claude Code 2.1.358. Docker crea l’immagine e verifica la versione sull’host locale o sul runner EC2. Lambda si limita ad accodare il lavoro. Un secondo clic durante l’installazione non avvia un’altra build. Durante l’installazione, usa **Aggiorna** per controllare lo stato.
+2. Se la build fallisce, controlla che Docker possa accedere all’immagine Node e a npm. Apri **Ambienti → Nuovo ambiente** e verifica che Claude Code non compaia. Torna in **Agents installati**, scegli **Riprova** e attendi **Attivo**.
+
+![pi è attivo e di default. Per Claude Code si vedono l’errore di build e il pulsante Riprova.](/images/console/agents-failed.png)
+
+*La prima build ha usato un Dockerfile non valido in un’installazione di prova. L’admin org mostrato è fittizio.*
+
+3. In **Ambienti → Nuovo ambiente**, inserisci **Web**, scegli **Claude Code**, **Anthropic** e un modello consentito, poi **Salva**.
+
+![Il modulo Web con Claude Code e il modello Anthropic claude-sonnet-4-6 selezionati.](/images/console/agent-environment.png)
+
+*Il selettore mostra solo gli agent Docker attivi.*
+
+4. Per bloccare nuovi avvii, scegli **Disattiva** in **Agents installati**. Le esecuzioni in corso terminano e l’immagine resta su disco. Prima di un altro avvio, reinstalla l’agent o modifica **Web**.
+
+![Ambienti segnala Web come non valido. L’ambiente predefinito pi resta disponibile.](/images/console/agent-disabled.png)
+
+*Web mantiene il suo agent senza sostituzioni automatiche.*
+
+### Verifica l’isolamento
+
+Claude Code può lavorare sul repository e chiamare il modello. Non ha accesso ai Connector. Il proxy usa la chiave API Anthropic dell’organizzazione e rifiuta gli abbonamenti. Il titolare accetta il costo dell’uso di questa chiave per altri utenti (ADR-024).
+
+Su un host Linux Docker di prova con le dipendenze del workspace installate, esegui i due comandi in ordine.
+
+```sh
+AGENT_BUILD_CONTRACT=1 pnpm --filter @learnn/execution test src/agents/install.test.ts
+CLAUDE_CODE_REAL_CONTRACT=1 pnpm --filter @learnn/execution test real-claude-code.contract.test.ts
+```
+
+Il primo test provoca un errore di build, poi riprova con la versione fissata. Il secondo esegue la CLI reale con una risposta Anthropic simulata. Le regole originali di pi hanno rifiutato la richiesta (`refused-provider`). Con le regole di Claude Code la risposta è stata `socket reply` con una voce di audit. Il marcatore della chiave era assente da container, richiesta e log. [Leggi i risultati del test](https://github.com/foomakers/foo-tag/blob/main/docs/claude-code-contract.md).
 
 ## Quando parte una sandbox
 
@@ -100,7 +136,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 | Sintomo | Causa e rimedio |
 | --- | --- |
 | Il servizio non parte e cita `PI_IMAGE` | Vuota, con spazi o che inizia con `-`. Usa un riferimento a immagine semplice. |
-| L'agent non ha strumenti aziendali | Il canale non ha Connector, o la selezione del thread lo esclude: controlla i canali del Connector e `tune`. Gli strumenti si leggono all'avvio della sandbox. |
+| pi non ha strumenti aziendali | Il canale non ha Connector, o la selezione del thread lo esclude: controlla i canali del Connector e `tune`. Gli strumenti si leggono all'avvio della sandbox. |
 | Uno strumento risponde `connector request refused`, o nella directory temporanea resta una cartella `conn-*` | Il socket è di un'esecuzione terminata, o la sua capability di 24 ore è scaduta: avvia una nuova esecuzione. Un crash del servizio può lasciare la cartella: eliminala quando non ci sono esecuzioni attive. |
 | Job rifiutato con messaggio sulle risorse | Disco o memoria liberi sotto `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, oppure 4 esecuzioni attive (il job si accoda). |
 | `unsafe-spec` o rifiuto dell'isolamento | La specifica del container non ha superato il profilo di isolamento (immagine, socket). Ricontrolla `PI_IMAGE`. Se è valida, trattalo come bug e segnalalo. |
@@ -113,6 +149,6 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 
 - Modalità host: il demone Docker e il servizio condividono un solo host. Nello stack serverless i container girano su un runner EC2 on-demand, vedi [Infrastruttura](/docs/operations/infrastructure).
 - Il clone è letto a un commit fisso; le skill vengono dal repository.
-- Solo il contratto di isolamento e di pi è coperto dal test di contratto opzionale; rieseguilo quando cambi immagine o versione di pi.
+- Ripeti il test di contratto quando cambi l’immagine o la versione di un agent.
 
 Confronta con [Managed Agents](/docs/operations/sandbox-managed-agents).

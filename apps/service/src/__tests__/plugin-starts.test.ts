@@ -48,6 +48,10 @@ async function wire(agent: AgentId) {
   })
   const environment = { id: 'e1', name: 'E', agent, provider: 'anthropic' as const }
   const { model } = config.anthropic
+  if (agent === 'claude-code') {
+    const image = 'foo-claude-code:2.1.358'
+    await ports.config.putAgent({ id: agent, image, state: 'active', default: false }, undefined)
+  }
   await ports.config.putEnvironment({ ...environment, model, setupScript: '', variables: [] })
   await ports.config.setOrgDefaultEnvironment('e1')
   await ports.config.putChannelDefaults({ channelId, repos: ['org/web'], defaultRepo: 'org/web' })
@@ -149,5 +153,28 @@ describe('plugin skills handed to the runner (AC3)', () => {
     expect(runner.invocations).toMatchObject([{ skill: 'flagged', plugin: 'flow', plugins }])
     // Only Managed Agents needs a registered version.
     expect(said()).not.toContain(LEFT_OUT)
+  })
+
+  it('hands Claude Code conversations and repository skills over without channel plugins', async () => {
+    const { say, runner, conversation } = await wire('claude-code')
+    const snapshot = { agent: 'claude-code' }
+    await say('fix the login')
+    expect(conversation.mock.calls).toMatchObject([[{ snapshot }]])
+    expect(conversation).not.toHaveBeenCalledWith(
+      expect.objectContaining({ plugins: expect.anything() }),
+    )
+    await say('run refine: #7')
+    expect(runner.invocations).toMatchObject([{ skill: 'refine', start: { snapshot } }])
+    expect(runner.invocations[0]).not.toHaveProperty('plugin')
+    expect(runner.invocations[0]).not.toHaveProperty('plugins')
+  })
+
+  it('refuses an explicit plugin skill on Claude Code before dispatch', async () => {
+    const { say, said, runner, conversation, opened } = await wire('claude-code')
+    await say('run notes: go')
+    expect(said()).toContain("Skill `notes` isn't available")
+    expect(runner.invocations).toEqual([])
+    expect(conversation).not.toHaveBeenCalled()
+    expect(opened).toEqual([])
   })
 })
