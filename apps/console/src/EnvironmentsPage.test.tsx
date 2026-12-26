@@ -270,7 +270,20 @@ describe('environment network rules', () => {
     expect(screen.queryByLabelText('Domini consentiti')).toBeNull()
     click('Salva')
     await screen.findByRole('status')
-    expect(sentNetwork(sent)).toEqual({ level: 'none' })
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
+  })
+
+  it('clears hidden rules when resaving Claude Code and defaults to none on return to pi', async () => {
+    const claude = { ...managed, name: 'Docs', agent: 'claude-code', model: 'claude-b' }
+    const { sent } = open([listed([{ ...claude, network: { level: 'open' } }], true, active)])
+    await edit('Docs')
+    type('Agent', 'pi')
+    expect(chosen('Rete')).toBe('Nessuna')
+    type('Agent', 'claude-code')
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent[0]?.[1]).toMatchObject({ agent: 'claude-code' })
+    expect(sent[0]?.[1]).not.toHaveProperty('network')
   })
 
   it('one saved without rules stays so', async () => {

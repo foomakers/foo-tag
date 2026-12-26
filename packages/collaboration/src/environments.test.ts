@@ -76,6 +76,18 @@ describe('save environment (AC1)', () => {
     })
   })
 
+  it('keeps new and edited Claude Code rows readable without the network field', async () => {
+    const { config, save } = await setup()
+    const claude = { ...fields, name: 'Claude', agent: 'claude-code' } as const
+    const saved = await save(claude)
+    if (saved.status !== 'saved') throw new Error(saved.status)
+    const item = { ...claude, id: saved.id }
+    expect(await config.getEnvironment(saved.id)).toStrictEqual(item)
+    await config.putEnvironment({ ...item, network: { level: 'none' } })
+    expect(await save({ ...item, network: { level: 'open' } })).toEqual(saved)
+    expect(await config.getEnvironment(saved.id)).toStrictEqual(item)
+  })
+
   it('replacing one without network rules leaves it without them', async () => {
     const { config, save } = await setup()
     await config.putEnvironment({ ...web, network: { level: 'open' } })
