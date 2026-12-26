@@ -38,6 +38,7 @@ import {
   renderMemoryProposal,
   presentConnectorNotice,
   presentRepositorySetup,
+  presentSessionOpenFailed,
   presentTrackerSaved,
   type ApplyTuneDeps,
   type Question,
@@ -1073,7 +1074,14 @@ const converseWith =
     const { logger, sandboxes } = mentionDeps
     const threads = ports.collaboration.threadSettings
     // Earlier queued turns may have finished since the worker handed this request over.
-    const context = await threadContext(mentionDeps, run)
+    let context: string | undefined
+    try {
+      context = await threadContext(mentionDeps, run)
+    } catch {
+      const { channelId, threadTs } = run.thread
+      const text = presentSessionOpenFailed('the sandbox is unavailable')
+      return chat.publisher.publishInThread({ channelId, threadTs, text })
+    }
     const sandbox = wiring.sandbox({ progress: chat.progress })
     return runConversation({ sandbox, threads, sandboxes, logger }, { ...run, context })
   }
