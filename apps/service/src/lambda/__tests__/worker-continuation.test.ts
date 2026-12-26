@@ -51,7 +51,12 @@ function setup(over: Partial<WorkerCore> = {}, sendFails = false, finish = false
   const dispatched: string[] = []
   const worker = createWorker({
     dispatch: async () => {
-      const { jobId } = await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
+      const { jobId } = await provider.startJob({
+        channelId: 'C',
+        repo: 'o/r',
+        prompt: 'go',
+        thread: 'T/C/1.1',
+      })
       dispatched.push(jobId)
       if (finish) {
         sdk.emitConnectorCall(jobId, 'call', 'crm__get', {})
@@ -81,6 +86,7 @@ describe('worker deadline with a managed-agents run', () => {
       conversation: group,
       runId,
       sessionId: dispatched[0],
+      oneShot: { repo: 'o/r', commit: 'c' },
       continuation: 1,
       posted: false,
       cursor: expect.any(String),

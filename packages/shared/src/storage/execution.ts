@@ -1,5 +1,6 @@
 import type { AgentId, SandboxSnapshot } from '../environment.js'
 import type { Readable } from '../read.js'
+import type { WriteOutcome } from './index.js'
 import type { UncertainOperation } from './integrity.js'
 
 export type ProxyAuditOutcome =
@@ -85,6 +86,8 @@ export interface RunCheckpoint {
   readonly conversation: string
   readonly runId: string
   readonly sessionId: string
+  /** Skills and conversations without an environment stop at completion. */
+  readonly oneShot?: { readonly repo: string; readonly commit: string }
   /** The event before the run's first, when it continued a session that had earlier runs. */
   readonly from?: string
   /** History cursor of the last event consumed; absent before the first event. */
@@ -100,6 +103,8 @@ export interface RunCheckpoint {
   readonly answeredToolIds: readonly string[]
   /** Writes left uncertain so far, not stated in the thread yet. */
   readonly uncertain?: readonly UncertainWrite[]
+  /** Teardown finished. Redelivery only owes the reply and local bookkeeping. */
+  readonly captured?: 'completed' | 'failed' | 'stopped' | 'capped'
   /** The final result was posted; a redelivery must not post it again. */
   readonly posted: boolean
 }
@@ -136,6 +141,10 @@ export interface ThreadSandbox {
   readonly lastRunEndedAt?: number
   /** The commit it started from. */
   readonly commit?: string
+  /** A zero-idle explicit restore carries this reference through completion and one work request. */
+  readonly pendingPatch?: Pick<PatchRecord, 'name' | 'baseCommit'>
+  /** Stopped Managed Agents session still owes capture; retry from this time. */
+  readonly capturePendingUntil?: number
   /** What it started with; absent without an environment. */
   readonly snapshot?: SandboxSnapshot
   /** While active: what the run's progress message says of a restored sandbox. */
@@ -149,15 +158,39 @@ export interface ThreadSandboxRepository {
   get(conversation: string): Promise<ThreadSandbox | undefined>
   /** Single-row upsert replacing the whole record. */
   put(sandbox: ThreadSandbox): Promise<void>
+  /** Atomically stop this exact idle record. Only the winner may capture its session. */
+  stopIfIdle(observed: ThreadSandbox): Promise<boolean>
+  /** Replace only the exact observed state, never a newer sandbox. */
+  replaceIfCurrent(observed: ThreadSandbox, next: ThreadSandbox): Promise<boolean>
   /** Every thread's, in no order. */
   list(): Promise<ThreadSandbox[]>
 }
 
-/** Execution ports: the proxies' audit logs, egress refusals, run checkpoints and the thread sandboxes. */
+/** Metadata for a verified patch. Keep the record after the object expires. */
+export interface PatchRecord {
+  readonly teamId: string
+  readonly channelId: string
+  readonly name: string
+  readonly repo: string
+  readonly baseCommit: string
+  readonly objectKey: string
+  readonly hash: string
+  /** Epoch milliseconds. */
+  readonly expiresAt: number
+}
+
+export interface PatchRepository {
+  /** Conditional write: create only if the name is unused in this team's channel. */
+  create(patch: PatchRecord): Promise<WriteOutcome>
+  get(teamId: string, channelId: string, name: string): Promise<PatchRecord | undefined>
+}
+
+/** Execution ports: audit logs, egress refusals, run checkpoints, thread sandboxes and patches. */
 export interface ExecutionStore {
   readonly proxyAudit: ProxyAuditSink
   readonly modelAudit: ModelProxyAudit
   readonly egressDenials: EgressDenials
   readonly runCheckpoints: RunCheckpointRepository
   readonly threadSandboxes: ThreadSandboxRepository
+  readonly patches: PatchRepository
 }

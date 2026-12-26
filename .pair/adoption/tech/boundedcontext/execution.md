@@ -28,6 +28,8 @@ Applies the network rules of an environment ([ADR-026](../adr/adr-026-sandbox-ne
 
 Keeps a thread's sandbox between its runs ([ADR-025](../adr/adr-025-sandbox-outlives-its-run.md)): the docker-pi provider owns the waiting containers, their auto-stop timers and the cap of four; the Managed Agents provider continues a session from its cursor.
 
+Captures the base-relative binary diff at teardown. Docker uses a private Git directory with trusted base objects. Managed Agents uses a fixed turn and a session-scoped file with a verified digest. On restore, checks the stored binding, expiry and content hash before applying to a fresh sandbox on the recorded commit. A failed save retains the Docker workspace. See [ADR-027](../adr/adr-027-named-sandbox-patches.md).
+
 ## Relationships Between Bounded Context and Sub Domains
 
 - **Safe Agent Execution** — isolation profile, proxies, grants

@@ -46,6 +46,21 @@ A group can allow [several repositories](./runbook-onboarding.md#several-reposit
 
 The backlog follows the tracker that repository declares. If it declares none, the bot asks before it reads or writes, and remembers the answer for that repository only.
 
+### Restore sandbox changes
+
+1. Ask FooTag to edit a test file. When the sandbox is idle, an operator can send `@FooTagBot stop`. A confirmed `close`, an idle timeout or a run limit can also end a sandbox. Wait for a patch name and UTC expiry. A clean workspace produces no patch notice.
+2. Copy the command from that notice. In a new topic or reply chain in the **same group**, mention the bot with `restore <name>`. Use your bot's actual username. Any member whose user ID is on the group's allowlist can restore while the repository is allowed.
+3. Check the patch name and base commit in the reply. A fresh sandbox now has the edits, new files, deletions and local commits as one diff. Git-ignored files and all `.env*` paths stay out. Nothing is pushed. `resume` lifts a manual stop and never applies a patch.
+
+In this synthetic replay, Ada stops an idle sandbox. Bea restores the patch before expiry. A later attempt is refused.
+
+![Telegram topics showing the patch notice, Bea restoring it at commit d86e3a5 and Ada receiving an expiry refusal](../apps/website/public/images/patches/telegram.png)
+
+- **Patch not found in this channel.** Check the spelling and return to the group that received the notice.
+- **This patch has expired.** The default is 30 days. Check the UTC deadline in the original notice.
+- **Busy or different repository.** Start a new topic in the same group. If the base is unavailable or the patch conflicts, startup fails and the patch remains until expiry.
+- **Changes were not saved.** Ask the operator to [check the archive and the size cap](./runbook-deploy.md#named-sandbox-patches) (5 MB by default). pi retains the workspace for recovery. Managed Agents has no local copy.
+
 ### Choose the model and effort
 
 Mention the bot with one of these commands. The choice applies to the next chat answers in that reply chain or topic. Without one, the [channel default](https://tag.foomakers.com/docs/operations/configuration#channel-defaults) applies, then the org default.

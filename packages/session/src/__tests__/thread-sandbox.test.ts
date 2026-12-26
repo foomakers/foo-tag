@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SandboxSnapshot, ThreadSandbox } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { endCrashedSandboxes, planResume, sandboxState } from '../thread-sandbox.js'
+import { jobKey } from '../job-key.js'
+import {
+  endCrashedSandboxes,
+  planResume,
+  sandboxState,
+  stopIdleSandbox,
+} from '../thread-sandbox.js'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -84,4 +90,26 @@ it('at the start of the service no pi sandbox is left from before; sessions are'
     ...{ idle: 'stopped', crashed: 'stopped', ended: 'stopped' },
     ...{ session: 'idle', running: 'active' },
   })
+})
+
+it('can retry an idle Managed Agents capture after a failed notice without reopening its session', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(close)
+  const store = ports.execution.threadSandboxes
+  const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
+  const conversation = jobKey(thread)
+  const idle = managed({ conversation })
+  await store.put(idle)
+  const capture = vi.fn(async () => {})
+  capture.mockRejectedValueOnce(new Error('patch notice unsent'))
+  const stop = () =>
+    stopIdleSandbox({ sandboxes: { store, capture, now: () => ended }, stop: vi.fn() }, thread)
+  await expect(stop()).rejects.toThrow('patch notice unsent')
+  expect(await store.get(conversation)).toMatchObject({
+    state: 'stopped',
+    sandboxId: idle.sandboxId,
+  })
+  expect(await stop()).toBe(true)
+  expect(capture).toHaveBeenCalledTimes(2)
+  expect(await stop()).toBe(false)
 })

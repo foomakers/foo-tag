@@ -8,7 +8,9 @@ import { plainText } from '@learnn/shared'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
 import { jobKey, type JobStore, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
-import type { RunRequest } from '../request.js'
+import { handoffConversation } from '../handoff.js'
+import { InMemoryRunQueue } from '../queue.js'
+import { decodeRequest, encodeRequest, type RunRequest } from '../request.js'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { repositoriesReader } from '../../repositories.js'
 
@@ -46,6 +48,27 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
 }
 
 describe('executeRequest', () => {
+  it('carries only a patch reference through the queue', async () => {
+    const { deps, session } = setup({ run: async () => ({ status: 'stopped', output: '' }) })
+    const queue = new InMemoryRunQueue()
+    const send = handoffConversation({ runs: session, queue, starter: { start: async () => {} } })
+    const patch = { name: 'r-20261225-abcdef123456', baseCommit: 'b'.repeat(40) }
+    const run = { thread: target, repo: 'o/r', prompt: 'restore', userId: 'U1', patch }
+    expect(await send(run)).toBe(true)
+    const [message] = await queue.receive(1)
+    const queued = decodeRequest(encodeRequest(message!.request))
+    const received: unknown[] = []
+    await executeRequest({ ...deps, converse: async input => void received.push(input) }, queued)
+    expect(received).toMatchObject([run])
+  })
+
+  it('rejects a floating patch base in a queued conversation', () => {
+    const patch = { name: 'r-20261225-abcdef123456', baseCommit: 'HEAD' }
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'restore', patch }
+    const body = JSON.stringify({ id: 'r1', teamId: 'T1', threadTs: '1.1', conversation })
+    expect(() => decodeRequest(body)).toThrow('Invalid run request')
+  })
+
   it('runs an image build on the runner without creating a thread run or posting a reply', async () => {
     const run = vi.fn()
     const { deps, publisher, session } = setup({ run })

@@ -156,12 +156,15 @@ export function presentRestore(
   restored:
     | { readonly state: 'same-sandbox' | 'same-session' }
     | { readonly state: 'new-sandbox'; readonly commit: string },
+  patchName?: string,
 ): string | undefined {
   if (restored.state !== 'new-sandbox')
     return restored.state === 'same-session'
       ? 'Session resumed, with its files and history.'
       : undefined
   const commit = restored.commit.slice(0, 7)
+  if (patchName)
+    return `Restored patch \`${untrusted(patchName)}\` in a new sandbox at commit \`${commit}\`.`
   return `New sandbox at commit \`${commit}\`. Earlier changes that were not saved are not in it.`
 }
 
@@ -391,7 +394,15 @@ export function presentStopConfirmed(): string {
 
 /** `stop` between runs: only the idle sandbox ended, and nothing is blocked. */
 export function presentIdleSandboxStopped(): string {
-  return `Stopped the idle sandbox. Its unsaved changes are gone. The next request that needs code starts a new one.`
+  return `Stopped the idle sandbox. The next request that needs code starts a new one.`
+}
+
+export function presentPatch(
+  outcome: { status: 'saved'; name: string; expiresAt: number } | { status: 'failed' },
+): string {
+  if (outcome.status === 'failed') return 'Sandbox changes were not saved as a patch.'
+  const expiry = new Date(outcome.expiresAt).toISOString().slice(0, 16).replace('T', ' ')
+  return `Saved sandbox changes as a patch. Send \`restore ${untrusted(outcome.name)}\` in this channel before it expires on ${expiry} UTC.`
 }
 
 /** `stop` on an already-stopped job: idempotent confirmation (AC3). */

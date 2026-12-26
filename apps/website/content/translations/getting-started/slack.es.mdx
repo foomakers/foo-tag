@@ -1,7 +1,7 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 50bfd812bd01
+sourceRevision: b9de3fadfa34
 ---
 
 ## Mención y después hilo
@@ -67,6 +67,7 @@ Escríbelos en el hilo (o después de una mención):
 | `status`                  | Muestra el estado del job, el sandbox y el progreso |
 | `stop`                    | Detiene el job en ejecución, o el sandbox inactivo |
 | `resume`                  | Reanuda un job detenido                          |
+| `restore <name>`         | Inicia un sandbox nuevo desde un parche guardado |
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
 | `model` / `effort`        | Muestra o cambia qué responde en el hilo         |
@@ -142,7 +143,20 @@ FooTag  Session resumed, with its files and history.
         Added login.test.ts. Run complete.
 ```
 
-`stop` entre ejecuciones termina el sandbox inactivo y sus cambios sin guardar. No bloquea nada: la siguiente petición que necesite código inicia uno nuevo.
+### Recuperar los cambios del sandbox
+
+1. Pide a FooTag que edite un archivo de prueba. Entre ejecuciones, un operador puede enviar `stop` para cerrar el sandbox inactivo sin bloquear la siguiente solicitud. También puede cerrarse al confirmar `close`, al vencer el tiempo de espera o al alcanzar el límite de ejecución. Espera el nombre del parche y la fecha de caducidad en UTC. Si no hay cambios, no se envía ningún aviso de parche.
+2. Copia `restore <name>` del aviso. Menciona a FooTag con ese comando en un hilo nuevo del **mismo canal**. Mientras el repositorio esté permitido, cualquier miembro cuyo ID de usuario esté en la lista de autorizados del canal puede recuperar el parche.
+3. Comprueba el nombre del parche y el commit base en la respuesta. El nuevo sandbox incluye los cambios, archivos añadidos y eliminados y commits locales en un único diff. Quedan fuera los archivos ignorados por Git y todas las rutas `.env*`. No se hace push. `resume` levanta una parada manual y nunca aplica un parche.
+
+En esta simulación, Ada detiene el sandbox y Bea recupera el parche. Ada vuelve a intentarlo después de que caduque.
+
+![Hilos de Slack con un parche guardado hasta el 1 de diciembre, recuperado en el commit d86e3a5 y rechazado el 2 de diciembre](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Comprueba el nombre y vuelve al canal que recibió el aviso.
+- **This patch has expired.** Consulta la fecha límite UTC del aviso original. El plazo predeterminado es de 30 días.
+- Si hay un sandbox activo o en espera, o si el hilo usa otro repositorio, abre un hilo nuevo. Si falta el commit base o hay conflictos, el inicio falla y el parche se conserva hasta que caduque.
+- Si FooTag responde “not saved”, pide al operador que revise el almacenamiento y el límite de tamaño (5 MB de forma predeterminada). pi conserva el directorio de trabajo para recuperarlo. Managed Agents no tiene copia local.
 
 ## Vincula tu cuenta de Google
 

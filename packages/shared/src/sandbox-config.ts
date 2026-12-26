@@ -35,6 +35,16 @@ export function loadDockerPiConfig(env: NodeJS.ProcessEnv = process.env) {
   return { image: dockerPiEnv.parse(env).PI_IMAGE }
 }
 
+const patchEnv = z.object({
+  PATCH_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+  PATCH_MAX_BYTES: z.coerce.number().int().positive().default(5_000_000),
+})
+
+export function loadPatchConfig(env: NodeJS.ProcessEnv = process.env) {
+  const { PATCH_RETENTION_DAYS, PATCH_MAX_BYTES } = patchEnv.parse(env)
+  return { retentionDays: PATCH_RETENTION_DAYS, maxBytes: PATCH_MAX_BYTES }
+}
+
 const ENV_KEYS = {
   provider: 'SANDBOX_PROVIDER',
   channelOverrides: 'SANDBOX_CHANNEL_PROVIDERS',

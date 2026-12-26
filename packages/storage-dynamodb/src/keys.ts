@@ -69,6 +69,7 @@ export const P = {
   egressDenials: 'EGRESS_DENIALS',
   runCheckpoints: 'RUN_CHECKPOINTS',
   threadSandboxes: 'THREAD_SANDBOXES',
+  patches: 'PATCHES',
   connState: 'CONN_STATE',
   connQueue: 'CONN_QUEUE',
   connRunning: 'CONN_RUNNING',

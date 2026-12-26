@@ -98,6 +98,9 @@ beforeAll(async () => {
     }),
     AnthropicManagedAgentsSdk: class {
       openSession = open
+      async capturePatch() {
+        return null
+      }
       async closeSession(id: string) {
         stops.push(id)
       }

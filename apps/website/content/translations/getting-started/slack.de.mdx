@@ -1,7 +1,7 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 50bfd812bd01
+sourceRevision: b9de3fadfa34
 ---
 
 ## Erst erwähnen, dann Thread
@@ -67,6 +67,7 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 | `status`                 | Zeigt den Status des Jobs, die Sandbox und den Fortschritt |
 | `stop`                   | Stoppt den laufenden Job oder die untätige Sandbox |
 | `resume`                 | Setzt einen gestoppten Job fort                     |
+| `restore <name>`         | Startet eine neue Sandbox mit einem gespeicherten Patch |
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
 | `model` / `effort`       | Zeigt oder ändert, was im Thread antwortet          |
@@ -142,7 +143,20 @@ FooTag  Session resumed, with its files and history.
         Added login.test.ts. Run complete.
 ```
 
-`stop` zwischen zwei Läufen beendet die untätige Sandbox und ihre nicht gespeicherten Änderungen. Es blockiert nichts: Die nächste Anfrage, die Code braucht, startet eine neue.
+### Änderungen in der Sandbox wiederherstellen
+
+1. Bitte FooTag, eine Testdatei zu ändern. Zwischen zwei Läufen kann ein Operator mit `stop` die wartende Sandbox beenden, ohne die nächste Anfrage zu blockieren. Auch ein bestätigtes `close`, der Ablauf der Wartezeit oder das Laufzeitlimit können die Sandbox beenden. Warte auf den Patchnamen und die Ablaufzeit in UTC. Ohne Änderungen erscheint keine Patchmeldung.
+2. Kopiere `restore <name>` aus der Meldung. Erwähne FooTag mit diesem Befehl in einem neuen Thread im **selben Kanal**. Solange das Repository zugelassen ist, kann jedes Mitglied mit einer freigegebenen Benutzer-ID im Kanal den Patch wiederherstellen.
+3. Prüfe in der Antwort den Patchnamen und den Basis-Commit. Die neue Sandbox enthält Änderungen, neue und gelöschte Dateien sowie lokale Commits als einen Diff. Von Git ignorierte Dateien und alle `.env*`-Pfade bleiben ausgeschlossen. Es gibt keinen Push. `resume` hebt einen manuellen Stopp auf und wendet nie einen Patch an.
+
+In dieser Simulation stoppt Ada die Sandbox und Bea stellt den Patch wieder her. Ada versucht es nach Ablauf erneut.
+
+![Slack-Threads mit einem bis 1. Dezember gespeicherten Patch, der Wiederherstellung auf Commit d86e3a5 und der Ablehnung am 2. Dezember](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Prüfe den Namen und kehre in den Kanal zurück, in dem die Meldung erschien.
+- **This patch has expired.** Prüfe die UTC-Frist in der ursprünglichen Meldung. Die Standardfrist beträgt 30 Tage.
+- Wenn eine Sandbox läuft oder wartet oder der Thread ein anderes Repository verwendet, öffne einen neuen Thread. Fehlt der Basis-Commit oder gibt es Konflikte, scheitert der Start. Der Patch bleibt bis zum Ablauf erhalten.
+- Bei „not saved“ bitte den Operator, den Speicher und die Größenbegrenzung (standardmäßig 5 MB) zu prüfen. pi behält das Arbeitsverzeichnis zur Wiederherstellung. Bei Managed Agents gibt es keine lokale Kopie.
 
 ## Dein Google-Konto verknüpfen
 

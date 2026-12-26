@@ -1,4 +1,4 @@
-import { boundRepo, type AllowlistStore } from '@learnn/collaboration'
+import { boundRepo, presentPatch, type AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
   createConnectorProxy,
@@ -12,6 +12,7 @@ import {
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
+  type PatchService,
   NodeDockerRuntime,
   resolveProviderName,
   RunTracker,
@@ -29,6 +30,7 @@ import {
 } from '@learnn/session'
 import {
   loadDockerPiConfig,
+  loadPatchConfig,
   loadSandboxConfig,
   type AppConfig,
   type Logger,
@@ -81,25 +83,36 @@ interface DockerFactoryDeps {
   settlementDir?: string | undefined
   env?: NodeJS.ProcessEnv | undefined
   connectors?: ConnectorsFor | undefined
+  publisher?: Pick<ConversationPublisher, 'publishInThread'> | undefined
+}
+
+export function patchService(
+  { ports, publisher, env = process.env }: Pick<DockerFactoryDeps, 'ports' | 'publisher' | 'env'>,
+  store = objectStoreFromEnv(env),
+): PatchService {
+  return {
+    ...loadPatchConfig(env),
+    patches: ports.execution.patches,
+    integrity: ports.integrity,
+    store,
+    async report({ channelId, threadTs }, outcome) {
+      if (!publisher) throw new Error('Patch publisher unavailable')
+      await publisher.publishInThread({ channelId, threadTs, text: presentPatch(outcome) })
+    },
+  }
 }
 
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
-  {
-    ports,
-    logger,
-    secrets,
-    openCodeGoTransport,
-    settlementDir,
-    env = process.env,
-    connectors,
-  }: DockerFactoryDeps,
+  deps: DockerFactoryDeps,
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: DockerMount,
 ) {
+  const { ports, logger, secrets, env = process.env } = deps
   const { workspace, ...mounts } = mount
   const { model, apiKey } = sandboxAnthropic(config)
+  const store = objectStoreFromEnv(env)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
     agents: ports.config,
@@ -108,12 +121,12 @@ export function dockerFactory(
       audit: ports.execution.modelAudit,
       budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
-      settlementDir,
+      settlementDir: deps.settlementDir,
       model,
       provider: 'anthropic',
       apiKey,
       routes: modelRoutes(config, ports.config, secrets),
-      openCodeGo: openCodeGoRoute(ports.config, secrets, openCodeGoTransport),
+      openCodeGo: openCodeGoRoute(ports.config, secrets, deps.openCodeGoTransport),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     ...mounts,
@@ -121,16 +134,17 @@ export function dockerFactory(
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
-    connectorProxy: connectorProxy(connectors),
+    connectorProxy: connectorProxy(deps.connectors),
     egressProxy: egressProxy(ports, logger),
-    settle: archiveOutput(ports.integrity, objectStoreFromEnv(env)),
+    settle: archiveOutput(ports.integrity, store),
+    patches: patchService(deps, store),
     onStopped: recordStopped(ports, logger),
   })
 }
 
 async function repositoryRuntime(
   config: AppConfig,
-  deps: { ports: StoragePorts; logger: Logger },
+  deps: Pick<StartCommandsDeps, 'ports' | 'logger' | 'publisher'>,
   { channelId, repo: boundRepoName }: { channelId: string; repo: string },
   tokens: GitHubSource,
 ): Promise<SkillRuntime> {
@@ -149,6 +163,7 @@ async function repositoryRuntime(
       new ManagedAgentsSandboxProvider({
         sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        patches: patchService(deps),
         cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {
@@ -180,7 +195,7 @@ type RuntimeFor = (channelId: string, repo: string) => SkillRuntime
 /** Without `runtime`, only the bindings' own repositories are cloned, at start. */
 async function runtimesFor(
   config: AppConfig,
-  deps: { ports: StoragePorts; logger: Logger },
+  deps: Pick<StartCommandsDeps, 'ports' | 'logger' | 'publisher'>,
   runtime: RuntimeOption | undefined,
   tokens: GitHubSource,
 ): Promise<RuntimeFor> {

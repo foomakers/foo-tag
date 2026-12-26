@@ -504,9 +504,10 @@ describe("main() composition of the stop path's provider and shared stores (r0-1
       expect(await execution.isCapabilityValid(runId)).toBe(false)
       expect(revoke).toHaveBeenCalledWith(runId)
       expect(failure).toBeUndefined()
-      expect(h.replies).toHaveLength(1)
+      expect(h.replies).toHaveLength(state === 'close unavailable' ? 2 : 1)
       if (state === 'completed') expect(close).not.toHaveBeenCalled()
       if (state === 'close unavailable') {
+        expect(h.replies).toContain('Sandbox changes were not saved as a patch.')
         expect(jobs.get(keyFor('700.1'))).toMatchObject({ activeRunId: runId, stopPending: true })
         await dispatch(say('stop', 'Ev-retry-stop'))
         await dispatch(say('resume', 'Ev-resume'))

@@ -79,6 +79,40 @@ export function describeExecutionContract(factory: StorageFactory): void {
     })
     describeCheckpoints(factory)
     describeThreadSandboxes(factory)
+    describePatches(factory)
+  })
+}
+
+function describePatches(factory: StorageFactory): void {
+  const patch = {
+    teamId: 'T1',
+    channelId: 'C1',
+    name: 'app-20261225-ab12',
+    repo: 'org/app',
+    baseCommit: 'a'.repeat(40),
+    objectKey: 'patches/123',
+    hash: 'b'.repeat(64),
+    expiresAt: 1_800_000_000_123,
+  }
+
+  it('scopes named patches to both the workspace and the channel', async () => {
+    const { patches } = await fresh(factory)
+    for (const record of [patch, { ...patch, teamId: 'T2' }, { ...patch, channelId: 'C2' }]) {
+      const { teamId, channelId, name } = record
+      expect(await patches.get(teamId, channelId, name)).toBeUndefined()
+      expect((await patches.create(record)).applied).toBe(true)
+      expect(await patches.get(teamId, channelId, name)).toEqual(record)
+    }
+  })
+
+  it('never overwrites a named patch when two saves race', async () => {
+    const { patches } = await fresh(factory)
+    const records = [patch, { ...patch, objectKey: 'patches/456' }]
+    const results = await Promise.all(records.map(row => patches.create(row)))
+    expect(results.filter(result => result.applied)).toHaveLength(1)
+    expect(await patches.get(patch.teamId, patch.channelId, patch.name)).toEqual(
+      records[results.findIndex(result => result.applied)],
+    )
   })
 }
 
@@ -93,8 +127,45 @@ const sandbox = (over: Partial<ThreadSandbox> = {}): ThreadSandbox => ({
   ...over,
 })
 
+function describeCaptureClaim(factory: StorageFactory): void {
+  it('replaces a capture claim only on the exact current record', async () => {
+    const { threadSandboxes: store } = await fresh(factory)
+    const idle = sandbox()
+    const stopped = { ...idle, state: 'stopped' as const, capturePendingUntil: 10_000 }
+    await store.put(idle)
+    const claims = await Promise.all([
+      store.replaceIfCurrent(idle, stopped),
+      store.replaceIfCurrent(idle, stopped),
+    ])
+    expect(claims.sort()).toEqual([false, true])
+    expect(await store.get(idle.conversation)).toEqual(stopped)
+    const next = sandbox({ sandboxId: 'new', state: 'active' })
+    await store.put(next)
+    expect(await store.replaceIfCurrent(stopped, { ...stopped, capturePendingUntil: 0 })).toBe(
+      false,
+    )
+    expect(await store.get(idle.conversation)).toEqual(next)
+  })
+}
+
 function describeThreadSandboxes(factory: StorageFactory): void {
   describe('thread sandboxes', () => {
+    it('allows just one worker to stop the observed idle session', async () => {
+      const { threadSandboxes: store } = await fresh(factory)
+      const idle = sandbox()
+      await store.put(idle)
+      const results = await Promise.all([store.stopIfIdle(idle), store.stopIfIdle(idle)])
+      expect(results.sort()).toEqual([false, true])
+      expect(await store.get(idle.conversation)).toEqual({ ...idle, state: 'stopped' })
+      for (const next of [sandbox({ state: 'active' }), sandbox({ sandboxId: 'new' })]) {
+        await store.put(next)
+        expect(await store.stopIfIdle(idle)).toBe(false)
+        expect(await store.get(idle.conversation)).toEqual(next)
+      }
+    })
+
+    describeCaptureClaim(factory)
+
     it('round-trips one per conversation; a put replaces it', async () => {
       const { threadSandboxes } = await fresh(factory)
       const { conversation } = sandbox()

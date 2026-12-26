@@ -66,6 +66,7 @@ interface ProviderOptions {
   connectors?: ConnectorsFor | undefined
   /** What Managed Agents needs to apply network rules; without it they are refused. */
   cloud?: ManagedAgentsProviderDeps['cloud']
+  patches?: () => NonNullable<ManagedAgentsProviderDeps['patches']>
 }
 
 /**
@@ -101,6 +102,7 @@ export function configuredProvider(
       ...(continuation && { continuation }),
       ...(connectors && { connectors }),
       ...(cloud && { cloud }),
+      ...(options.patches && { patches: options.patches() }),
       resolveMount,
       onLeftOut,
     }))

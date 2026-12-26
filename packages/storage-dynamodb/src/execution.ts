@@ -4,6 +4,8 @@ import type {
   EgressDenials,
   ExecutionStore,
   ModelProxyAudit,
+  PatchRecord,
+  PatchRepository,
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
@@ -13,7 +15,7 @@ import type {
   ThreadSandbox,
   ThreadSandboxRepository,
 } from '@learnn/shared'
-import type { Table } from './client.js'
+import type { Item, Table } from './client.js'
 import { P, pad } from './keys.js'
 
 /** Appends are chained per process so concurrent calls keep call order; `seq` orders across processes. */
@@ -150,9 +152,41 @@ const threadSandboxes = (t: Table): ThreadSandboxRepository => {
       const { conversation: sk } = sandbox
       await t.put({ pk: P.threadSandboxes, sk, body: JSON.stringify(sandbox) })
     },
+    stopIfIdle: async observed => {
+      if (observed.state !== 'idle') return false
+      const body = JSON.stringify({ ...observed, state: 'stopped' })
+      return t.put(
+        { pk: P.threadSandboxes, sk: observed.conversation, body },
+        '#body = :observed',
+        { '#body': 'body' },
+        { ':observed': JSON.stringify(observed) },
+      )
+    },
+    replaceIfCurrent: async (observed, next) => {
+      if (next.conversation !== observed.conversation) return false
+      return t.put(
+        { pk: P.threadSandboxes, sk: observed.conversation, body: JSON.stringify(next) },
+        '#body = :observed',
+        { '#body': 'body' },
+        { ':observed': JSON.stringify(observed) },
+      )
+    },
     list: async () => (await t.query(P.threadSandboxes)).map(parse),
   }
 }
+
+const patches = (t: Table): PatchRepository => ({
+  create: async patch => {
+    const sk = JSON.stringify([patch.teamId, patch.channelId, patch.name])
+    const applied = await t.put({ pk: P.patches, sk, patch }, 'attribute_not_exists(pk)')
+    return applied ? { applied: true, value: undefined } : { applied: false, reason: 'name-taken' }
+  },
+  get: async (teamId, channelId, name) => {
+    const sk = JSON.stringify([teamId, channelId, name])
+    const item = await t.get<Item & { patch: PatchRecord }>(P.patches, sk)
+    return item?.patch
+  },
+})
 
 export const executionStore = (t: Table): ExecutionStore => ({
   proxyAudit: new DynamoAuditSink(t),
@@ -160,4 +194,5 @@ export const executionStore = (t: Table): ExecutionStore => ({
   egressDenials: new DynamoEgressDenials(t),
   runCheckpoints: new DynamoRunCheckpoints(t),
   threadSandboxes: threadSandboxes(t),
+  patches: patches(t),
 })
