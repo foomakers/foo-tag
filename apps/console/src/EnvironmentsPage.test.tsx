@@ -511,6 +511,24 @@ describe('environment refusals and failures', () => {
       'Provider',
     ],
     [
+      'a Claude subscription',
+      { status: 422, body: { error: 'claude_subscription', field: 'provider' } },
+      /abbonamenti Claude/i,
+      'Provider',
+    ],
+    [
+      'a ChatGPT subscription',
+      { status: 422, body: { error: 'chatgpt_subscription', field: 'provider' } },
+      /abbonamenti ChatGPT/i,
+      'Provider',
+    ],
+    [
+      'an unlisted subscription',
+      { status: 422, body: { error: 'not_on_shared_use_list', field: 'provider' } },
+      /uso condiviso/i,
+      'Provider',
+    ],
+    [
       'a model not allowed (AC4)',
       { status: 422, body: { error: 'not_allowed', field: 'model', allowed: ['only-x'] } },
       /Modello.*only-x/,
