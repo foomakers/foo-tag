@@ -97,6 +97,9 @@ const byEvent = (a: Item, b: Item): number =>
 const inThread = (i: Item, c: ThreadKey): boolean =>
   i['teamId'] === c.teamId && i['channelId'] === c.channelId && i['threadTs'] === c.threadTs
 
+const isDelivered = (row: Item): boolean =>
+  row['consumedAt'] !== undefined || (row['state'] !== 'pending' && row['state'] !== 'leased')
+
 export async function pendingLinks(t: Table, inputId: number): Promise<Item[]> {
   return (await t.query(P.pending)).filter(p => p['inputId'] === inputId)
 }
@@ -128,9 +131,7 @@ export class DynamoInputStore implements InputStore {
   private async findForChange(key: MessageKey) {
     const row = await this.find(key)
     if (!row || (row['authorId'] && row['authorId'] !== key.userId)) return undefined
-    const delivered =
-      row['consumedAt'] !== undefined || (row['state'] !== 'pending' && row['state'] !== 'leased')
-    return { row, delivered }
+    return { row, delivered: isDelivered(row) }
   }
 
   async findByMessageTs(key: MessageKey): Promise<InputCandidate | undefined> {
@@ -194,14 +195,7 @@ export class DynamoInputStore implements InputStore {
     const found = await this.findForChange(key)
     if (!found) return 'unknown'
     const { row } = found
-    if (found.delivered) {
-      await this.t.update(row.pk, row.sk, {
-        expr: 'SET revokedAt = :now',
-        cond: 'id = :id AND attribute_not_exists(revokedAt)',
-        values: { ':id': row['id'], ':now': new Date().toISOString() },
-      })
-      return 'revoked'
-    }
+    if (found.delivered) return this.revoke(row)
     const links = await pendingLinks(this.t, row['id'] as number)
     const removed = await this.t.transact([
       {
@@ -215,7 +209,20 @@ export class DynamoInputStore implements InputStore {
       dropHistory(row),
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
-    return removed ? 'removed' : 'unknown'
+    if (removed) return 'removed'
+    // Delivery may have won the race. Never follow a reused event key to a new registration.
+    const current = await this.t.get(row.pk, row.sk)
+    if (!current || current['id'] !== row['id'] || !isDelivered(current)) return 'unknown'
+    return this.revoke(current)
+  }
+
+  private async revoke(row: Item): Promise<RemoveOutcome> {
+    const revoked = await this.t.update(row.pk, row.sk, {
+      expr: 'SET revokedAt = :now',
+      cond: 'id = :id AND attribute_not_exists(revokedAt)',
+      values: { ':id': row['id'], ':now': new Date().toISOString() },
+    })
+    return revoked ? 'revoked' : 'unknown'
   }
 
   async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
