@@ -34,12 +34,12 @@ describe('cloudEnvironmentFor', () => {
     expect(sdk.provisioned[1]).toEqual({ cloudId: 'env_1', name: 'foo-tag e1', network: listed })
   })
 
-  it('updates it when the rules changed', async () => {
+  it('uses a new id when the rules change', async () => {
     const { store, sdk, start } = setup()
     await start('e1', none)
-    expect(await start('e1', listed)).toBe('env_1')
-    expect(sdk.provisioned[1]).toEqual({ cloudId: 'env_1', name: 'foo-tag e1', network: listed })
-    expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_1', network: listed })
+    expect(await start('e1', listed)).toBe('env_2')
+    expect(sdk.provisioned[1]).toEqual({ name: 'foo-tag e1', network: listed })
+    expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_2', network: listed })
   })
 
   it('a failed update is not remembered: the next start tries again', async () => {

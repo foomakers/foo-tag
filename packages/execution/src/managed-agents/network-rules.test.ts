@@ -1,6 +1,6 @@
 import type { NetworkRules } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { FakeManagedAgentsSdk } from '../test-utils/index.js'
 import { ManagedAgentsSandboxProvider, type Continuation } from './provider.js'
@@ -49,7 +49,33 @@ describe.each([
     expect(logs).toEqual([[applied, 'network rules applied']])
   })
 
-  it('restores none after a remote change to open and a failed SQLite write', async () => {
+  it('keeps none while an overlapping start requests open before session creation', async () => {
+    const { sdk, provider, logs } = setup()
+    const start = (rules: NetworkRules) =>
+      provider.startJob({ ...request, snapshot: { ...base, network: rules } })
+    const none = { level: 'none' } as const
+    await start(none)
+    const paused = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const open = sdk.openSession.bind(sdk)
+    vi.spyOn(sdk, 'openSession').mockImplementationOnce(async definition => {
+      paused.resolve()
+      await resume.promise
+      return open(definition)
+    })
+    const restricted = start(none)
+    await paused.promise
+    await start({ level: 'open' })
+    resume.resolve()
+    const { jobId } = await restricted
+
+    expect(sdk.opened[1]?.environment.cloudId).not.toBe('env_1')
+    expect(sdk.opened[2]?.environment.cloudId).toBe('env_1')
+    expect(sdk.provisioned.filter(p => p.cloudId === 'env_1').map(p => p.network)).toEqual([none])
+    expect(logs.at(-1)?.[0]).toMatchObject({ sessionId: jobId, cloudId: 'env_1', network: none })
+  })
+
+  it('retains none after a failed SQLite write for open', async () => {
     const { sdk, provider, logs, db, store } = setup()
     const start = (rules: NetworkRules) =>
       provider.startJob({ ...request, snapshot: { ...base, network: rules } })
@@ -58,7 +84,7 @@ describe.each([
     db.pragma('query_only = ON')
     await expect(start({ level: 'open' })).rejects.toThrow(/readonly/)
     db.pragma('query_only = OFF')
-    expect(sdk.provisioned.at(-1)).toMatchObject({ cloudId: 'env_1', network: { level: 'open' } })
+    expect(sdk.provisioned.at(-1)).toEqual({ name: 'foo-tag e1', network: { level: 'open' } })
     expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_1', network: none })
 
     const { jobId } = await start(none)
