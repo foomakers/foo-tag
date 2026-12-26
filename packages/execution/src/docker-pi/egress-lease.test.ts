@@ -54,6 +54,29 @@ async function wire(over: Partial<DockerPiProviderDeps> = {}) {
   return { root, denials, leases, open, runtime, reports, provider }
 }
 
+it('suspends egress while idle and attributes the same socket to the next run', async () => {
+  const { provider, runtime, open, leases, denials } = await wire()
+  const keep = { key: 'thread', minutes: 30 }
+  const first = await provider.startJob({ ...job({ level: 'none' }), keep })
+  const { hostPath } = leases[0]!.socket
+  runtime.pis.get(first.jobId)!.settle()
+  await Array.fromAsync(provider.events(first.jobId))
+  const refused = () => send(hostPath, 'http://127.0.0.1/')
+  expect((await refused()).status).toBe(403)
+  expect(denials).toEqual([])
+
+  const next = await provider.startJob({
+    ...job({ level: 'open' }),
+    keep: { ...keep, resume: { sandboxId: first.jobId } },
+  })
+  expect(next).toMatchObject({ restored: { state: 'same-sandbox' } })
+  expect(open).toHaveBeenCalledTimes(1)
+  expect(runtime.commands.get(first.jobId)!.join(' ')).toContain('/run/egress-proxy.sock')
+  expect((await refused()).status).toBe(403)
+  expect(denials).toMatchObject([{ run: `run-${next.jobId}`, reason: 'network-none' }])
+  await provider.stop(next.jobId)
+})
+
 it.each(levels)('mounts the egress socket of the job under %j', async network => {
   const { provider, runtime, open, leases, denials } = await wire()
   const { jobId } = await provider.startJob(job(network))
