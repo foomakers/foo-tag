@@ -7,18 +7,18 @@ interface CloudEnvironmentDeps {
   store: CloudEnvironmentStore
 }
 
-/** Id of the cloud environment that has the rules: created once, updated when they change. */
+/** Reapply the snapshot on every start. A previous remote update may have outlived a failed write. */
 export async function cloudEnvironmentFor(
   { sdk, store }: CloudEnvironmentDeps,
   { environmentId, network }: { environmentId: string; network: NetworkRules },
 ): Promise<string> {
   const current = await store.getCloudEnvironment(environmentId)
-  if (current && isDeepStrictEqual(current.network, network)) return current.cloudId
   const cloudId = await sdk.provisionEnvironment({
     ...(current && { cloudId: current.cloudId }),
     name: `foo-tag ${environmentId}`,
     network,
   })
-  await store.putCloudEnvironment(environmentId, { cloudId, network })
+  const applied = { cloudId, network }
+  if (!isDeepStrictEqual(current, applied)) await store.putCloudEnvironment(environmentId, applied)
   return cloudId
 }

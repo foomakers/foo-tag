@@ -277,7 +277,12 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     const answer = await response.json()
     const id = field(answer, 'id')
     const applied = field(field(answer, 'config'), 'networking')
-    if (typeof id !== 'string' || !id.trim() || !sameNetworking(applied, networking)) {
+    if (
+      typeof id !== 'string' ||
+      !id.trim() ||
+      (cloudId !== undefined && id !== cloudId) ||
+      !sameNetworking(applied, networking)
+    ) {
       throw new ManagedAgentsSessionError('managed-agents did not apply the network rules')
     }
     return id
