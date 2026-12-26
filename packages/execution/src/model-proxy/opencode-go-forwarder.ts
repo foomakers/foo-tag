@@ -40,7 +40,28 @@ function splitEcho(value: string, key: string) {
   return { safe: text.slice(0, end), prefix: text.slice(end) }
 }
 
-/** Preserve the raw guard for JSON, SSE metadata and non-JSON data. */
+function redactJson(value: unknown, key: string): unknown {
+  if (typeof value === 'string') return value.replaceAll(key, '[redacted]')
+  if (Array.isArray(value)) return value.map(item => redactJson(item, key))
+  if (!isRecord(value)) return value
+  const entries = Object.entries(value).map(
+    ([name, item]) => [name.replaceAll(key, '[redacted]'), redactJson(item, key)] as const,
+  )
+  if (new Set(entries.map(([name]) => name)).size !== entries.length)
+    throw new Error('invalid model response')
+  return Object.fromEntries(entries)
+}
+
+function sanitizeJson(raw: string, key: string): string {
+  try {
+    return JSON.stringify(redactJson(JSON.parse(raw), key))
+  } catch {
+    // Do not expose parse errors: they can include the original provider content.
+    throw new Error('invalid model response')
+  }
+}
+
+/** Preserve the raw guard for SSE metadata and non-JSON data. */
 function redact(key: string) {
   let pending = ''
   return new TransformStream<string, string>({
@@ -55,7 +76,7 @@ function redact(key: string) {
   })
 }
 
-function decodeEvent(frame: string) {
+function decodeEvent(frame: string, key: string) {
   const lines = frame.split(/\r\n|[\r\n]/)
   const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5))
   try {
@@ -65,14 +86,15 @@ function decodeEvent(frame: string) {
       const part = event['delta'] ?? event['content_block']
       return {
         type: event['type'],
+        index: event['index'],
         part: isRecord(part) ? part : {},
-        render: () => [...headers, 'data: ' + JSON.stringify(event)].join('\n'),
+        render: () => [...headers, 'data: ' + JSON.stringify(redactJson(event, key))].join('\n'),
       }
     }
   } catch {
     // Comments, keep-alives and non-JSON frames still pass through the raw guard.
   }
-  return { type: undefined, part: {}, render: () => frame }
+  return { type: undefined, index: undefined, part: {}, render: () => frame }
 }
 
 type Frame = ReturnType<typeof decodeEvent>
@@ -81,7 +103,7 @@ type Held = Map<string, { prefix: string; safe: string; frame: Frame }>
 /** Only move a suffix out of its original event if it still could be part of an echo. */
 function redactDelta(frame: Frame, held: Held, key: string) {
   const { part } = frame
-  for (const field of ['text', 'thinking', 'partial_json']) {
+  for (const field of ['text', 'thinking']) {
     const value = part[field]
     if (typeof value !== 'string') continue
     const previous = held.get(field)
@@ -95,17 +117,44 @@ function redactDelta(frame: Frame, held: Held, key: string) {
   }
 }
 
+/**
+ * A partial_json field is itself a fragment of nested JSON. Do not send any
+ * fragment to pi until its content block ends and escaped values can be decoded.
+ */
+function redactToolInput(frame: Frame, inputs: Map<number, Frame[]>, key: string) {
+  const index = frame.index
+  if (typeof frame.part['partial_json'] === 'string') {
+    if (typeof index !== 'number' || !Number.isSafeInteger(index))
+      throw new Error('invalid model response')
+    const fragments = inputs.get(index) ?? []
+    fragments.push(frame)
+    inputs.set(index, fragments)
+  }
+  if (frame.type !== 'content_block_stop' || typeof index !== 'number') return
+  const fragments = inputs.get(index)
+  if (!fragments) return
+  const raw = fragments.map(item => item.part['partial_json']).join('')
+  const safe = sanitizeJson(raw, key)
+  // Keep event order and metadata; deliver the safe complete argument at its end.
+  for (const fragment of fragments) fragment.part['partial_json'] = ''
+  fragments[fragments.length - 1]!.part['partial_json'] = safe
+  inputs.delete(index)
+}
+
 /** Pi joins decoded deltas, ignoring JSON framing and intervening pings. */
 function redactEvents(key: string) {
   let buffer = ''
   const held: Held = new Map()
+  const inputs = new Map<number, Frame[]>()
   const queue: Frame[] = []
   function accept(raw: string, controller: TransformStreamDefaultController<string>) {
-    const frame = decodeEvent(raw)
+    const frame = decodeEvent(raw, key)
     queue.push(frame)
     redactDelta(frame, held, key)
+    redactToolInput(frame, inputs, key)
     if (frame.type === 'message_delta' || frame.type === 'message_stop') held.clear()
     const pending = new Set([...held.values()].map(value => value.frame))
+    for (const fragments of inputs.values()) pending.add(fragments[0]!)
     while (queue.length && !pending.has(queue[0]!))
       controller.enqueue(queue.shift()!.render() + '\n\n')
   }
@@ -117,20 +166,26 @@ function redactEvents(key: string) {
     },
     flush(controller) {
       if (buffer) accept(buffer, controller)
+      if (inputs.size) throw new Error('invalid model response')
       for (const frame of queue) controller.enqueue(frame.render() + '\n\n')
     },
   })
 }
 
-function sanitized(response: Response, key: string): Response {
+async function sanitized(response: Response, key: string): Promise<Response> {
   const { status, body } = response
   const type = mediaType(response)
   if (!response.ok || !body || (type !== 'text/event-stream' && type !== 'application/json')) {
     void body?.cancel().catch(() => {})
     return new Response(null, { status: response.ok ? 502 : status })
   }
-  const decoded = body.pipeThrough(new TextDecoderStream())
-  const stream = (type === 'text/event-stream' ? decoded.pipeThrough(redactEvents(key)) : decoded)
+  if (type === 'application/json') {
+    const safe = sanitizeJson(await response.text(), key)
+    return new Response(safe, { status, headers: { 'content-type': type } })
+  }
+  const stream = body
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(redactEvents(key))
     .pipeThrough(redact(key))
     .pipeThrough(new TextEncoderStream())
   return new Response(stream, { status, headers: { 'content-type': type } })
@@ -163,7 +218,7 @@ export function openCodeGoForwarder(
           body: JSON.stringify(body),
           signal: AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]),
         })
-        return sanitized(response, key)
+        return await sanitized(response, key)
       } catch {
         return new Response(null, { status: 502 })
       }
