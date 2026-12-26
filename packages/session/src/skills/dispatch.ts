@@ -76,6 +76,8 @@ export interface SkillRunInvocation {
   readonly userId?: string
   readonly repo: string
   readonly skill: string
+  /** The plugin it comes from; absent for a repository skill. */
+  readonly plugin?: string
   readonly manifestPath?: string
   readonly input: string
   /** Claim the current argument at handoff. False withdraws the invocation. */
@@ -83,6 +85,8 @@ export interface SkillRunInvocation {
   readonly grants: SkillGrants
   /** What its sandbox starts with, when already planned; read when the run starts, never queued. */
   readonly start?: Extract<StartPlan, { ok: true }>
+  /** The channel's plugin skills, when another process resolved them; never queued. */
+  readonly plugins?: StartJobRequest['plugins']
 }
 
 /** Run scope plus the pilot KPI producers; every field is optional for a bare executor call. */
@@ -114,7 +118,10 @@ export interface SkillExecutor {
 }
 
 /** What the admission queue persists: a run bound to its thread, minus live callbacks. */
-export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput' | 'start'> & {
+export type SkillJob = Omit<
+  SkillRunInvocation,
+  'proposeMemory' | 'consumeInput' | 'start' | 'plugins'
+> & {
   readonly teamId?: string
   readonly threadTs: string
 }
@@ -218,7 +225,8 @@ async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<s
   const skill = resolveRun(skills.runnable, job.skill)
   if (!skill) return presentSkillUnavailable(job.skill)
   const { connectors, levels } = skill.frontmatter
-  if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
+  const sameSource = job.plugin === skill.plugin?.plugin
+  if (!sameSource || !isDeepStrictEqual(job.grants, { connectors, levels })) {
     return 'This skill is blocked because its permissions changed. Please submit it again.'
   }
   return await connectorBlock(deps, skill)
@@ -436,6 +444,7 @@ function runRequest(
     name: string
     path: string
     frontmatter: { connectors: readonly string[]; levels: readonly string[] }
+    plugin?: { plugin: string }
   },
   input: string,
 ): SkillRunInvocation {
@@ -445,6 +454,7 @@ function runRequest(
     ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
     repo: ctx.repo,
     skill: skill.name,
+    ...(skill.plugin && { plugin: skill.plugin.plugin }),
     manifestPath: skill.path,
     input,
     ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
@@ -478,12 +488,13 @@ async function submitSkillJob(
   ctx: SkillCommandContext,
   request: SkillRunInvocation,
 ): Promise<void> {
-  const { channelId, userId, repo, skill, input, grants } = request
+  const { channelId, userId, repo, skill, plugin, input, grants } = request
   const job: SkillJob = {
     channelId,
     ...(userId && { userId }),
     repo,
     skill,
+    ...(plugin && { plugin }),
     input,
     grants,
     ...(ctx.teamId && { teamId: ctx.teamId }),
@@ -677,6 +688,7 @@ function listText(skills: SkillSet): string {
       name: skill.name,
       connectors: skill.frontmatter.connectors,
     })),
+    skills.excluded,
   )
 }
 
@@ -709,7 +721,9 @@ async function post(
 
 /** Default skill-invocation prompt handed to the executor. */
 function defaultSkillPrompt(invocation: SkillRunInvocation): string {
-  const task = `Run the repository skill "${invocation.skill}".`
+  const { skill, plugin } = invocation
+  if (plugin) return `Run the skill "${skill}" of the plugin "${plugin}".`
+  const task = `Run the repository skill "${skill}".`
   if (!refinementTarget(invocation)) return task
   return (
     task +
@@ -789,13 +803,15 @@ export class SandboxSkillExecutor implements SkillExecutor {
   }
 
   private request(invocation: SkillRunInvocation, ctx: RunContext): StartJobRequest {
-    const { channelId, repo, userId, start, proposeMemory } = invocation
+    const { channelId, repo, userId, skill, plugin, plugins, start, proposeMemory } = invocation
     const { teamId = '', threadTs } = ctx
     return {
       channelId,
       ...(userId && { requester: { teamId, channelId, threadTs, userId } }),
       repo,
       prompt: this.buildPrompt(invocation),
+      ...(plugin && { pluginSkill: skill }),
+      ...(plugins && { plugins }),
       ...(start?.snapshot && { snapshot: start.snapshot }),
       ...(proposeMemory && { proposeMemory }),
     }

@@ -2,7 +2,7 @@ import { loadDockerPiConfig, providerIds } from '@learnn/shared'
 
 const claudeVersion = '2.1.358'
 
-/** ADR-023. Only these definitions can run on Docker. Managed Agents needs no image. */
+/** ADR-024. Only these definitions can run on Docker. Managed Agents needs no image. */
 export const dockerAgents = {
   pi: {
     version: '1.4.0',

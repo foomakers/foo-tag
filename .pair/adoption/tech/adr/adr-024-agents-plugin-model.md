@@ -1,4 +1,4 @@
-# ADR-023 — Agents plugin model
+# ADR-024 — Agents plugin model
 
 ## Status
 
@@ -24,7 +24,7 @@ The service owns the definitions. Each specifies the version, image source, laun
 
 Pi 1.4.0 starts active and remains the default. Its image comes from `PI_IMAGE`. Managed Agents uses the managed service without installation. Claude Code 2.1.358 uses the same Docker provider as pi and a separate stream JSON adapter.
 
-The state in `ConfigStore` determines availability. One install claims an off or failed agent. Docker builds and checks the version on the host or EC2 runner. Lambda can dispatch a build. Only a successful check activates the agent. Disabling Claude Code keeps the image and allows existing runs to finish. Subsequent starts and selections fail until reactivation. There is no fallback.
+The state in `ConfigStore` determines availability. A conditional write claims an off or failed agent. Each attempt has its own ID. A local host builds in process. On the serverless stack the console queues the attempt for the worker, which starts the EC2 runner and enqueues the build. Only a successful Docker build and version check activate the agent. Disabling Claude Code keeps the image and allows existing runs to finish. Subsequent starts and selections fail until reactivation. There is no fallback.
 
 Claude Code accepts an allowed Anthropic model with the org API key only. The service authenticates upstream calls and checks the model, budget and agent-specific betas for each generation. The isolated client receives a short-lived run capability. The repository cannot configure project hooks, MCP servers or account settings. Connector access, plugins and session resume are outside this agent's scope.
 

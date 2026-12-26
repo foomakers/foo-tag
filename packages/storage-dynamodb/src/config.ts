@@ -9,11 +9,13 @@ import {
   type AgentStore,
   type ConfigStore,
   type EnvironmentStore,
+  type MarketplaceStore,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
 import { environmentStore } from './environments.js'
 import { P } from './keys.js'
+import { marketplaceStore } from './marketplaces.js'
 import { providerCapOp } from './session-budget.js'
 
 export { seedFromConfig } from '@learnn/shared'
@@ -106,7 +108,10 @@ const agentStore = (t: Table): AgentStore => ({
   },
 })
 
-type AssistantConfig = Omit<ConfigStore, ChatConfig | keyof EnvironmentStore | keyof AgentStore>
+type AssistantConfig = Omit<
+  ConfigStore,
+  ChatConfig | keyof EnvironmentStore | keyof AgentStore | keyof MarketplaceStore
+>
 
 const assistantConfig = (t: Table): AssistantConfig => ({
   putProviderSettings: async settings => {
@@ -164,4 +169,5 @@ export const configStore = (t: Table): ConfigStore => ({
   ...assistantConfig(t),
   ...environmentStore(t),
   ...agentStore(t),
+  ...marketplaceStore(t),
 })

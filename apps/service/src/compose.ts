@@ -17,6 +17,7 @@ import {
   loadSandboxConfig,
   type ProviderId,
   type ProviderSettings,
+  type ThreadReply,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
@@ -735,7 +736,8 @@ function wireJobControl(
     checkout: (repo: string) => checkoutOf(repo)(),
     cloneUrl,
   }
-  const starts = sandboxStarts({ config, logger }, ports, source, o)
+  const tell = (reply: ThreadReply) => publisher().publishInThread(reply)
+  const starts = sandboxStarts({ config, logger }, ports, source, { ...o, tell })
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs

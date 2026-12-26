@@ -18,6 +18,7 @@ import type { DockerBuildRuntime } from '@learnn/execution'
 import {
   createLogger,
   dashboardSchema,
+  isTelegramChat,
   loadConsoleConfig,
   loadLinkConfig,
   loadOrgAdmins,
@@ -52,6 +53,11 @@ import {
   saveEnvironmentAnswer,
 } from './console-environments.js'
 import {
+  isMarketplaceRoute,
+  marketplacesAnswer,
+  type MarketplaceRoute,
+} from './console-marketplaces.js'
+import {
   isSettingsRoute,
   settingsAnswer,
   settingsDeps,
@@ -60,9 +66,10 @@ import {
 import { isSetupRoute, setupAnswer, setupDeps, type GuidedSetupDeps } from './console-setup.js'
 import { platformOf, rolesAnswer, usersAnswer } from './console-roles.js'
 import { tuneSaveAnswer, tuneViewAnswer } from './console-tune.js'
-import { conversationGroup, sqsQueue, type Queue } from './queue.js'
+import { conversationGroup, pluginSync, sqsQueue, type Queue } from './queue.js'
 import { repositoryCheckFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
+import { marketplaceReader, type MarketplacesDeps } from '../marketplaces.js'
 import { repositoriesReader, type ChannelRepositoriesReader } from '../repositories.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { environmentDeps, type EnvironmentConfig } from '../environments.js'
@@ -107,6 +114,8 @@ export interface ConsoleDeps {
   >
   environments: EnvironmentConfig
   agents?: AgentsDeps
+  /** Missing ⇒ the page is unavailable. */
+  marketplaces?: Pick<MarketplacesDeps, 'store' | 'read' | 'changed'> | undefined
   /** Asked on every use: the console changes models and Connectors at any time. */
   offered: () => Promise<Offered>
   google: GooglePort
@@ -326,6 +335,22 @@ async function signedIn(
   return adminRoutes(deps, req, user)
 }
 
+async function marketplaces(
+  { marketplaces: own, bindings, logger, orgRoles, allowlist, links: identityLinks }: ConsoleDeps,
+  route: MarketplaceRoute,
+  req: ConsoleRequest,
+  user: ConsoleUser,
+): Promise<ConsoleResponse> {
+  if (!own) return json(503, { error: 'unavailable' })
+  const channels = async () =>
+    (await bindings.listBindings()).map(({ channelId: id, name }) => ({
+      ...{ id, name },
+      platform: isTelegramChat(id) ? 'Telegram' : 'Slack',
+    }))
+  const deps = { ...own, roles: { orgRoles, allowlist, identityLinks }, channels, logger }
+  return json(...(await marketplacesAnswer(deps, user, { route, body: jsonBody(req) })))
+}
+
 async function adminRoutes(
   deps: ConsoleDeps,
   req: ConsoleRequest,
@@ -353,7 +378,8 @@ async function adminRoutes(
     const channels = { roles: stores, bindings, lookups, ...shown, logger }
     return json(...(await channelsAnswer(channels, user, { route: name, body: jsonBody(req) })))
   }
-  if (name === USERS || name === ROLES) {
+  if (isMarketplaceRoute(name)) return marketplaces(deps, name, req, user)
+  if ([USERS, ROLES].includes(name)) {
     const channels = (await deps.bindings.listBindings()).map(b => b.channelId)
     const roles = { stores, channels }
     return json(
@@ -419,6 +445,16 @@ async function seed({ env, ports, config }: Bootstrapped): Promise<void> {
   await seedPi(ports.config, config.piImage)
 }
 
+const marketplaceDeps = (
+  { config, ports }: Bootstrapped,
+  github: ReturnType<typeof consoleGitHub>,
+  queue: Queue | undefined,
+): ConsoleDeps['marketplaces'] => ({
+  store: ports.config,
+  read: marketplaceReader(config, github),
+  changed: async ({ repo }) => queue?.send(pluginSync(repo)),
+})
+
 /** Success is memoized per container; a failure is retried from SSM, so a fixed setting needs no redeploy. */
 export function createConsoleHandler(
   bootstrapDeps: BootstrapDeps,
@@ -430,20 +466,19 @@ export function createConsoleHandler(
     const boot = await createBootstrap({ ...bootstrapDeps, seed: false })()
     const { env, ports, config: chat } = boot
     const config = loadConsoleConfig(env)
-    const { consoleIdentity, orgRoles, allowlist, identityLinks, threadSettings } =
-      ports.collaboration
     await seed(boot)
     const queueUrl = env['QUEUE_URL']
     const queue = options.queue ?? (queueUrl ? sqsQueue(queueUrl) : undefined)
+    const github = consoleGitHub(chat, ports.config, keys)
     return createConsoleApi({
       config,
-      store: consoleIdentity,
-      orgRoles,
-      allowlist,
+      store: ports.collaboration.consoleIdentity,
+      orgRoles: ports.collaboration.orgRoles,
+      allowlist: ports.collaboration.allowlist,
       bindings: ports.config,
       lookups: lookups ? async () => lookups : channelLookups(chat, ports.config, keys),
       repositories: repositoriesReader(chat, ports.config),
-      repositoryCheck: repositoryCheckFor(chat, consoleGitHub(chat, ports.config, keys)),
+      repositoryCheck: repositoryCheckFor(chat, github),
       channelDefaults: ports.config,
       environments: environmentDeps(chat, ports.config),
       agents: { store: ports.config, target: agentTarget(options.agentRuntime, queue) },
@@ -451,13 +486,14 @@ export function createConsoleHandler(
       google: googleOverFetch(config),
       now: Date.now,
       logger,
-      links: identityLinks,
+      links: ports.collaboration.identityLinks,
       link: loadLinkConfig(env),
       queue,
+      marketplaces: marketplaceDeps(boot, github, queue),
       settings: keys && (() => settingsDeps(boot, keys, logger)),
       setup: keys && setupDeps(boot, keys, { logger, fetch }),
       dashboard: dashboardReader(boot, keys, { fetch, logger }),
-      threads: threadSettings,
+      threads: ports.collaboration.threadSettings,
       tuneScope: tuneScopes(chat, ports.config),
     })
   }

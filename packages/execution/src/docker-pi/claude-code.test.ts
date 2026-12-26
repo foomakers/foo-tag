@@ -6,6 +6,7 @@ import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { dockerAgents } from '../agents/catalogue.js'
 import { disableAgent } from '../agents/install.js'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
+import type { PluginSkill } from '../repository-workspace/skill-validator.js'
 import { requester } from '../sandbox-connectors/__tests__/harness.js'
 import { FakeDockerRuntime, fakeProviderProxies } from '../test-utils/index.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
@@ -26,7 +27,7 @@ const snapshot: SandboxSnapshot = {
 const job = { channelId: 'C1', repo: 'o/r', prompt: 'go', snapshot, requester }
 const success = { type: 'result', subtype: 'success', is_error: false, result: 'socket reply' }
 
-async function setup() {
+async function setup(plugins: PluginSkill[] = []) {
   const runtime = new FakeDockerRuntime()
   const { modelProxy, connectorProxy } = fakeProviderProxies()
   const storage = openSqliteStorage()
@@ -35,12 +36,17 @@ async function setup() {
   await agents.putAgent(active, undefined)
   const root = await mkdtemp(join(tmpdir(), 'cc-'))
   const grants: unknown[] = []
+  let copies = 0
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const provider = new DockerPiSandboxProvider({
     lifecycle: new DockerLifecycle(runtime),
     agents,
     image: 'pi:1.4.0',
-    resolveMount: async () => ({ commit: 'c', skills: ['.pi/skills/run'] }),
+    resolveMount: async () => ({ commit: 'c', skills: ['.pi/skills/run'], plugins }),
+    copyPlugins: async ready => {
+      copies++
+      return { dir: join(root, 'plugins'), ready, leftOut: [] }
+    },
     prepareWorkspace: async () => join(root, 'workspace'),
     modelProxy,
     connectorProxy: {
@@ -51,8 +57,30 @@ async function setup() {
     },
     stopTimeoutMs: 5,
   })
-  return { runtime, provider, agents, grants }
+  return { runtime, provider, agents, grants, copies: () => copies }
 }
+
+it('ignores plugins even if resolved and refuses a request to run one before Docker', async () => {
+  const plugins = [
+    {
+      repo: 'acme/skills',
+      commit: 'a'.repeat(40),
+      plugin: 'flow',
+      name: 'notes',
+      dir: 'skills/notes',
+    },
+  ]
+  const { provider, runtime, copies } = await setup(plugins)
+  await expect(provider.startJob({ ...job, plugins, pluginSkill: 'notes' })).rejects.toThrow(
+    'Plugin skill unavailable',
+  )
+  expect(runtime.created).toEqual([])
+  const { jobId } = await provider.startJob({ ...job, plugins })
+  expect(copies()).toBe(0)
+  expect(runtime.created[0]!.args.join(' ')).not.toContain('/plugins')
+  expect(runtime.commands.get(jobId)?.join(' ')).not.toContain('/plugins')
+  await provider.stop(jobId)
+})
 
 it('selects the pinned image, gives no Connector access and translates only the terminal reply', async () => {
   const { provider, runtime, agents, grants } = await setup()

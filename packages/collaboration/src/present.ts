@@ -1,4 +1,4 @@
-import { link, mention, untrusted } from '@learnn/shared'
+import { link, mention, untrusted, type AgentId } from '@learnn/shared'
 import type { Resolved } from './thread-settings.js'
 
 /** In-thread presentation of a generated answer. */
@@ -171,14 +171,48 @@ export function presentSkillUnavailable(skill: string): string {
   return `Skill \`${untrusted(skill)}\` isn't available in this repository, so I didn't run anything. Send \`skills\` to see what I can run.`
 }
 
+/** A plugin skill whose name is taken, by the repository or by another plugin. */
+export interface ExcludedSkillView {
+  readonly skill: string
+  readonly reason: 'repository' | 'plugins'
+  readonly from: readonly { readonly repo: string; readonly plugin: string }[]
+}
+
+function presentExcluded({ skill, reason, from }: ExcludedSkillView): string {
+  const plugins = from.map(f => `\`${untrusted(f.plugin)}\` (${untrusted(f.repo)})`).join(', ')
+  const why =
+    reason === 'repository'
+      ? 'this repository has a skill with the same name'
+      : 'these plugins have the same skill name'
+  return `• \`${untrusted(skill)}\` of ${plugins}: ${why}.`
+}
+
+/** The plugin skills a sandbox starts without, and why: each agent gets them its own way. */
+export function presentPluginSkillsLeftOut(
+  skills: readonly { readonly name: string; readonly repo: string; readonly plugin: string }[],
+  agent: AgentId,
+): string {
+  const why =
+    agent === 'pi'
+      ? 'their pinned version could not be read'
+      : 'Managed Agents refused them or has not received them yet'
+  const line = (s: (typeof skills)[number]) =>
+    `• \`${untrusted(s.name)}\` of \`${untrusted(s.plugin)}\` (${untrusted(s.repo)})`
+  return `Plugin skills this sandbox does not have, because ${why}:\n${skills.map(line).join('\n')}`
+}
+
 /** In-thread presentation of the runnable skill list, or a none-available notice. */
 export function presentSkillList(
   skills: readonly { readonly name: string; readonly connectors: readonly string[] }[],
+  excluded: readonly ExcludedSkillView[] = [],
 ): string {
-  if (skills.length === 0) return 'No runnable skills are available in this repository.'
+  const leftOut = excluded.length
+    ? `\nPlugin skills left out:\n${excluded.map(presentExcluded).join('\n')}`
+    : ''
+  if (skills.length === 0) return `No runnable skills are available in this repository.${leftOut}`
   const line = (s: (typeof skills)[number]): string =>
     `• \`${untrusted(s.name)}\`${s.connectors.length > 0 ? ` — connectors: ${s.connectors.map(untrusted).join(', ')}` : ''}`
-  return `Runnable skills:\n${skills.map(line).join('\n')}`
+  return `Runnable skills:\n${skills.map(line).join('\n')}${leftOut}`
 }
 
 /** An external write whose outcome is unknown, awaiting reconcile or operator action. */

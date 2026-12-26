@@ -25,9 +25,10 @@ export interface GitHubSkillSource {
 const API = 'https://api.github.com'
 const FAILURE = 'Cannot read the bound repository for skills'
 
-const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+export const encoded = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
-function githubReader({ repo, token, fetch }: GitHubSkillSource) {
+/** GET on the source's repository with its grant; throws, without details, when it has none. */
+export function githubReader({ repo, token, fetch }: GitHubSkillSource) {
   const send = fetch ?? ((url, init) => globalThis.fetch(url, init) as Promise<GitHubResponse>)
   const ref = parseRepoName(repo)
   return async (path: string, accept = 'application/vnd.github+json') => {
@@ -101,7 +102,7 @@ async function readAdoption(
   return response?.ok ? response.text() : ''
 }
 
-function field(value: unknown, key: string): unknown {
+export function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)[key]
     : undefined

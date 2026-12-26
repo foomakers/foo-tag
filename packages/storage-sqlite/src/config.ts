@@ -7,6 +7,10 @@ import {
   githubAppSchema,
   environmentItemSchema,
   environmentNameKey,
+  marketplaceKey,
+  marketplaceSchema,
+  pluginEnablementSchema,
+  pluginKey,
   sortEnvironments,
   workspaceIdentitySchema,
   type AgentStore,
@@ -14,6 +18,8 @@ import {
   type ConfigStore,
   type EnvironmentSeed,
   type EnvironmentStore,
+  type MarketplaceStore,
+  type PluginEnablement,
 } from '@learnn/shared'
 import { writeAvailable } from './connectors.js'
 import type { Db } from './open.js'
@@ -116,6 +122,35 @@ const environmentStore = (db: Db): EnvironmentStore => ({
   },
 })
 
+const putEnablement = (db: Db, enablement: PluginEnablement): void => {
+  const doc = pluginEnablementSchema.parse(enablement)
+  upsert(db, 'plugin', pluginKey(doc), doc)
+}
+
+const readMarketplace = (db: Db, repo: string) => {
+  const doc = read(db, 'marketplace', marketplaceKey(repo))
+  return doc === undefined ? undefined : marketplaceSchema.parse(doc)
+}
+
+const marketplaceStore = (db: Db): MarketplaceStore => ({
+  putMarketplace: async (marketplace, off = []) => {
+    const doc = marketplaceSchema.parse(marketplace)
+    const { repo, revision } = doc
+    return db
+      .transaction(() => {
+        if ((readMarketplace(db, repo)?.revision ?? 0) !== revision - 1) return false
+        upsert(db, 'marketplace', marketplaceKey(repo), doc)
+        for (const plugin of off) putEnablement(db, { repo, plugin, scope: 'off' })
+        return true
+      })
+      .immediate()
+  },
+  getMarketplace: async repo => readMarketplace(db, repo),
+  listMarketplaces: async () => list(db, 'marketplace').map(d => marketplaceSchema.parse(d)),
+  putPluginEnablement: async enablement => putEnablement(db, enablement),
+  listPluginEnablements: async () => list(db, 'plugin').map(d => pluginEnablementSchema.parse(d)),
+})
+
 type ChatConfig =
   | 'putWorkspace'
   | 'seedWorkspace'
@@ -195,7 +230,10 @@ const agentStore = (db: Db): AgentStore => ({
   },
 })
 
-type AssistantConfig = Omit<ConfigStore, ChatConfig | keyof EnvironmentStore | keyof AgentStore>
+type AssistantConfig = Omit<
+  ConfigStore,
+  ChatConfig | keyof EnvironmentStore | keyof AgentStore | keyof MarketplaceStore
+>
 
 const assistantConfig = (db: Db): AssistantConfig => ({
   putProviderSettings: async settings => {
@@ -252,4 +290,5 @@ export const configStore = (db: Db): ConfigStore => ({
   ...assistantConfig(db),
   ...environmentStore(db),
   ...agentStore(db),
+  ...marketplaceStore(db),
 })

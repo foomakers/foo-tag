@@ -7,6 +7,7 @@ import {
   type ConnectorsFor,
   createProviderResolver,
   DockerLifecycle,
+  type DockerPiProviderDeps,
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
@@ -33,6 +34,7 @@ import {
   type SecretStore,
   type StoragePorts,
 } from '@learnn/shared'
+import { channelSkills } from './channel-skills.js'
 import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
@@ -55,6 +57,10 @@ const connectorProxy = (connectors: ConnectorsFor | undefined) =>
     ...(connectors && { connectors }),
   })
 
+type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | 'onLeftOut'> & {
+  workspace: ReturnType<typeof gitWorkspace>
+}
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
@@ -74,12 +80,9 @@ export function dockerFactory(
     connectors?: ConnectorsFor | undefined
   },
   docker: ReturnType<typeof loadDockerPiConfig>,
-  mount: {
-    resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
-    workspace: ReturnType<typeof gitWorkspace>
-  },
+  mount: DockerMount,
 ) {
-  const { resolveMount, workspace } = mount
+  const { resolveMount, workspace, ...plugins } = mount
   const { model, apiKey } = sandboxAnthropic(config)
   return createDockerPiFactory({
     lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
@@ -97,6 +100,7 @@ export function dockerFactory(
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     resolveMount,
+    ...plugins,
     prepareWorkspace: (repo, sha) =>
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
@@ -243,6 +247,7 @@ export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOp
   const runtimeFor = await runtimesFor(config, deps, runtime, tokens)
   const repositories = repositoriesReader(config, ports.config)
   const { load, known } = catalogue()
+  const withPlugins = channelSkills(ports.config)
   const allowedRuntime = async (channelId: string, repo: string) =>
     (await repositories(channelId)).allowed.includes(repo) ? runtimeFor(channelId, repo) : UNBOUND
   const executor: SkillExecutor = {
@@ -259,15 +264,19 @@ export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOp
     channels: config.channels,
     repositories,
     tracker,
-    skills: async (channelId, repo) => known(runtimeFor(channelId, repo)),
+    skills: async (channelId, repo) =>
+      withPlugins(channelId, await known(runtimeFor(channelId, repo))),
     executor,
     ...(publishSkill && { publishSkill }),
     limits: config.admission,
     botName: config.channel.botName,
   })
   const commandsFor = (channelId: string) => ({
-    skills: async (repo = boundRepo(config, channelId) ?? '') =>
-      load(await allowedRuntime(channelId, repo)),
+    skills: async (repo = boundRepo(config, channelId) ?? '') => {
+      const runtime = await allowedRuntime(channelId, repo)
+      const own = await load(runtime)
+      return runtime === UNBOUND ? own : withPlugins(channelId, own)
+    },
     executor,
     admission,
     ...(publishSkill && { publishSkill }),

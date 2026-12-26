@@ -1,6 +1,6 @@
 import { Badge, Button, Card, Table } from '@learnn/brand'
 import { useState } from 'react'
-import { Alert, SettingsPage } from '../SettingsPage'
+import { Alert } from '../SettingsPage'
 import { useSettings, type PageProps } from '../useSettings'
 
 const states = {
@@ -57,7 +57,7 @@ function row(agent: Agent, sending: boolean, change: (agent: Agent) => void) {
   ]
 }
 
-export function AgentsPage(props: PageProps) {
+export function useAgents(props: PageProps) {
   const { state, sending, save, reload } = useSettings<{ agents: Agent[] }>('/api/agents', props)
   const [error, setError] = useState<string>()
   const change = async ({ id, state }: Agent) => {
@@ -74,35 +74,33 @@ export function AgentsPage(props: PageProps) {
         : 'Modifica non riuscita. Riprova tra poco.',
     )
   }
+  return { state, sending, change, error }
+}
+
+export function AgentsSection({ state, sending, change, error }: ReturnType<typeof useAgents>) {
+  if (state === 'forbidden') return null
+  if (state === 'unavailable') return <Alert>Elenco agent non disponibile. Riprova tra poco.</Alert>
+  if (state === 'loading')
+    return (
+      <p role='status' className='mt-6'>
+        Caricamento agent…
+      </p>
+    )
   return (
-    <>
-      <SettingsPage
-        title='Plugins e Agents'
-        subtitle='Pacchetti di skill e coding agent'
-        state={state}>
-        {({ agents }) => (
-          <Card className='mt-6 flex flex-col gap-4'>
-            <h2 className='text-lg font-semibold'>Agents installati</h2>
-            {error && <Alert>{error}</Alert>}
-            <Table
-              label='Agents installati'
-              head={['Agent', 'Stato', 'Azioni']}
-              rows={agents.map(agent => row(agent, sending, change))}
-            />
-            <p className='text-sm text-tag-muted'>
-              Managed Agents non richiede installazione.{' '}
-              <a className='font-medium underline' href='/ambienti'>
-                Vai agli ambienti
-              </a>
-            </p>
-          </Card>
-        )}
-      </SettingsPage>
-      {state === 'loading' && (
-        <p role='status' className='mt-6'>
-          Caricamento agent…
-        </p>
-      )}
-    </>
+    <Card className='mt-6 flex flex-col gap-4'>
+      <h2 className='text-lg font-semibold'>Agents installati</h2>
+      {error && <Alert>{error}</Alert>}
+      <Table
+        label='Agents installati'
+        head={['Agent', 'Stato', 'Azioni']}
+        rows={state.agents.map(agent => row(agent, sending, change))}
+      />
+      <p className='text-sm text-tag-muted'>
+        Managed Agents non richiede installazione.{' '}
+        <a className='font-medium underline' href='/ambienti'>
+          Vai agli ambienti
+        </a>
+      </p>
+    </Card>
   )
 }

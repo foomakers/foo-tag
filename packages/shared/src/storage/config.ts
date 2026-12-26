@@ -6,6 +6,7 @@ import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 import { dockerImageSchema } from '../sandbox-config.js'
+import { repositoryNameSchema, type MarketplaceStore } from '../marketplace.js'
 
 /** References to the secrets the console saved, never the values (ADR-018). */
 const slackAccessSchema = z.strictObject({
@@ -50,9 +51,6 @@ export interface ProviderCapChange {
   provider: ProviderId
   capMicro: number | undefined
 }
-
-/** `owner/name` as GitHub spells it. */
-export const repositoryNameSchema = z.string().regex(/^[a-z\d][a-z\d-]*\/[\w.-]+$/i)
 
 /**
  * Absent field = org default (connectors: every enabled one); empty `connectors` = none.
@@ -118,7 +116,7 @@ const claudeCode = {
   default: z.literal(false),
 }
 
-/** Only Docker agents have install records. Pi is always active and the default (ADR-023). */
+/** Only Docker agents have install records. Pi is always active and the default (ADR-024). */
 export const agentItemSchema = z.union([
   z.strictObject({
     id: z.literal('pi'),
@@ -143,8 +141,8 @@ export interface AgentStore {
   putAgent(next: AgentItem, expected: AgentItem | undefined): Promise<boolean>
 }
 
-/** Workspace identity, channel bindings, settings, environments and agents. */
-export interface ConfigStore extends EnvironmentStore, AgentStore {
+/** Workspace identity, channel bindings, settings, environments, agents and marketplaces. */
+export interface ConfigStore extends EnvironmentStore, AgentStore, MarketplaceStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */

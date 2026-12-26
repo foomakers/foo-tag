@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (amended 2026-12-25 — [ADR-023](./adr-023-agents-plugin-model.md) defines Docker agents sharing a provider, following [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
+Accepted (amended 2026-12-25 — [ADR-024](./adr-024-agents-plugin-model.md) defines Docker agents sharing a provider, following [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
 ## Date
 
@@ -36,7 +36,7 @@ Accepted (amended 2026-12-25 — [ADR-023](./adr-023-agents-plugin-model.md) def
 
 ## Decision
 
-Under [ADR-023](./adr-023-agents-plugin-model.md), an agent is a definition. Pi and Claude Code share the `docker-pi` provider with separate images, commands and event adapters. Managed Agents needs no image.
+Under [ADR-024](./adr-024-agents-plugin-model.md), an agent is a definition. Pi and Claude Code share the `docker-pi` provider with separate images, commands and event adapters. Managed Agents needs no image.
 
 Option 3. `managed-agents` is the first provider released; `docker-pi` follows. Invariants for both providers:
 

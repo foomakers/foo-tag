@@ -13,6 +13,10 @@ for (const theme of ['light', 'dark'] as const) {
   }) => {
     let state = 'failed'
     await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/marketplaces', route => {
+      const marketplace = { repo: 'acme/skills', commit: 'a'.repeat(40), plugins: [] }
+      return route.fulfill({ json: { marketplaces: [marketplace], channels: [] } })
+    })
     await page.route('**/api/agents', route => {
       if (route.request().method() === 'POST') {
         const { action } = route.request().postDataJSON()
@@ -25,7 +29,9 @@ for (const theme of ['light', 'dark'] as const) {
       return route.fulfill({ json: { agents: [pi, { ...claude, state, reason }] } })
     })
     const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
-    const row = app.getByRole('row', { name: /Claude Code/ })
+    await expect(app.getByRole('table', { name: 'Marketplace' })).toContainText('acme/skills')
+    const agents = app.getByRole('table', { name: 'Agents installati' })
+    const row = agents.getByRole('row', { name: /Claude Code/ })
     const check = async (text: RegExp) => {
       await expect(row).toContainText(text)
       const { violations, passes } = await new AxeBuilder({ page }).analyze()

@@ -106,6 +106,20 @@ describe('executeRequest', () => {
     expect(run).toHaveBeenCalledWith({ ...request.invocation, start }, expect.anything())
   })
 
+  it('runs a conversation with the plugin skills it was handed', async () => {
+    const { deps } = setup({ run: vi.fn() })
+    const converse = vi.fn(async () => {})
+    const plugins = [
+      {
+        ...{ repo: 'acme/skills', commit: 'a'.repeat(40), plugin: 'flow' },
+        ...{ name: 'notes', dir: 'p/skills/notes' },
+      },
+    ]
+    const conversation = { channelId: 'C1', repo: 'o/r', prompt: 'fix it', plugins }
+    await executeRequest({ ...deps, converse }, { id: 'r2', threadTs: '1.1', conversation })
+    expect(converse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ plugins }))
+  })
+
   it('runs a conversation, shown as running until it ends', async () => {
     const { deps, publisher, session } = setup({ run: vi.fn() })
     let during: unknown

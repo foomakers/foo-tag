@@ -15,27 +15,31 @@ const saved = { status: 200, body: { status: 'saved' } }
 const denied = { status: 403, body: { error: 'org_admin_required' } }
 const off = listed('off')
 
-function open(lists: Answer[], write: Answer = saved) {
-  const { fetch, sent } = fakeApi('/api/agents', lists, write)
+function open(lists: Answer[], write: Answer = saved, pending?: Promise<void>) {
+  const { fetch: request, sent } = fakeApi('/api/agents', lists, write)
+  const fetch: typeof request = async (url, init) => {
+    if (url === '/api/marketplaces') {
+      const marketplace = { repo: 'acme/skills', commit: 'a'.repeat(40), plugins: [] }
+      return Response.json({ marketplaces: [marketplace], channels: [] })
+    }
+    if (url === '/api/agents' && pending) await pending
+    return request(url, init)
+  }
   const visited: string[] = []
   render(<App path='/plugins' fetch={fetch} navigate={url => void visited.push(url)} />)
   return { sent, visited }
 }
 
 const claude = () => screen.findByRole('row', { name: /Claude Code/ })
-const action = (name: RegExp) => screen.findByRole('button', { name })
+const action = async (name: RegExp) => within(await claude()).findByRole('button', { name })
 
 describe('Plugins e Agents', () => {
   it('shows a loading state until the catalogue arrives', async () => {
-    const { fetch } = fakeApi('/api/agents', [off], saved)
     const pending = Promise.withResolvers<void>()
-    const delayed: typeof fetch = async (url, init) => {
-      if (url === '/api/agents') await pending.promise
-      return fetch(url, init)
-    }
-    render(<App path='/plugins' fetch={delayed} navigate={() => {}} />)
+    open([off], saved, pending.promise)
+    await screen.findByRole('table', { name: 'Marketplace' })
     expect((await screen.findByRole('status')).textContent).toMatch(/caricamento/i)
-    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByRole('table', { name: 'Agents installati' })).toBeNull()
     pending.resolve()
     await claude()
     expect(screen.queryByText(/caricamento/i)).toBeNull()
@@ -70,7 +74,7 @@ describe('Plugins e Agents', () => {
     expect(
       within(building).queryByRole('button', { name: /Installa|Riprova|Disattiva/ }),
     ).toBeNull()
-    const refresh = screen.queryByRole('button', { name: /Aggiorna/ })
+    const refresh = within(building).queryByRole('button', { name: /Aggiorna/ })
     if (refresh) fireEvent.click(refresh)
     await screen.findByRole('button', { name: /Disattiva/ }, { timeout: 4000 })
     expect((await claude()).textContent).toMatch(/attivo/i)
@@ -115,7 +119,14 @@ describe('Plugins e Agents', () => {
     open([denied])
     expect((await screen.findByRole('alert')).textContent).toMatch(/admin org/i)
     expect(screen.queryByRole('table')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Installa|Disattiva|Riprova/ })).toBeNull()
+    expect(within(screen.getByRole('main')).queryByRole('button')).toBeNull()
+  })
+
+  it('keeps marketplace controls available when the catalogue fails', async () => {
+    open([{ status: 503 }])
+    expect((await screen.findByRole('alert')).textContent).toMatch(/agent non disponibile/i)
+    expect(screen.queryByRole('table', { name: 'Agents installati' })).toBeNull()
+    expect(await screen.findByRole('button', { name: /Aggiorna github.com\/acme/ })).toBeDefined()
   })
 
   it('returns to the requested page after signing in again', async () => {
@@ -126,7 +137,9 @@ describe('Plugins e Agents', () => {
   it('keeps the last confirmed state if installation is unavailable', async () => {
     open([off], { status: 503, body: { error: 'unavailable' } })
     fireEvent.click(await action(/Installa/))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/riprova/i)
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /modifica non riuscita.*riprova/i,
+    )
     expect((await claude()).textContent).toMatch(/spento/i)
   })
 })
