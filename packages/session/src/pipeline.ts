@@ -1894,7 +1894,13 @@ export async function threadContext(
   if (!before) return context
   const sandbox = await sandboxes?.store.get(jobKey(thread))
   if (!sandbox) return undefined
-  const prior = await precedingInputs(inputs, { ...thread, ...before, authorId: userId ?? '' })
+  const { eventId, eventTs } = before
+  const prior = await precedingInputs(inputs, {
+    ...thread,
+    eventId,
+    eventTs,
+    authorId: userId ?? '',
+  })
   const accepted = prior
     .filter(input => !input.passive && isModelInput(input.text))
     .map(({ eventTs = '0', authorId, text }) => ({ at: sentAtMillis(eventTs), authorId, text }))
