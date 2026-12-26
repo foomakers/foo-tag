@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { presentUnauthorized } from '@learnn/collaboration'
 import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import { DockerPiSandboxProvider, ManagedAgentsSandboxProvider } from '@learnn/execution'
 import { InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
@@ -113,6 +114,32 @@ const requests = [
 ] as const
 
 describe('an environment on pi', () => {
+  it('rechecks membership before using a pending zero-timeout restore on the runner', async () => {
+    const run = await wire('pi', { autoStopMinutes: 0 })
+    const store = run.ports.execution.threadSandboxes
+    const pendingPatch = { name: 'web-20261225-abcdef123456', baseCommit: 'beef'.repeat(10) }
+    await store.put({
+      conversation: jobKey(thread),
+      agent: 'pi',
+      sandboxId: 'old',
+      state: 'stopped',
+      startedAt: 0,
+      results: [],
+      pendingPatch,
+    })
+    run.docker.mockRejectedValue(new Error('unexpected launch'))
+    await run.core.converse({
+      thread,
+      repo: 'org/web',
+      prompt: 'add tests',
+      userId: 'U_REMOVED',
+      snapshot: { ...run.snapshot, autoStopMinutes: 0 },
+    })
+    expect(run.said()).toContain(presentUnauthorized())
+    expect(run.docker).not.toHaveBeenCalled()
+    expect(await store.get(jobKey(thread))).toMatchObject({ pendingPatch })
+  })
+
   it('dispatches a named patch to the runner without confirming it before startup', async () => {
     const run = await wire('pi')
     const patch = { name: 'web-20261225-abcdef123456', baseCommit: 'beef'.repeat(10) }

@@ -1,13 +1,23 @@
-import { describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { channelRepositories, presentUnauthorized } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
+  DockerLifecycle,
+  DockerPiSandboxProvider,
+  gitWorkspace,
   SessionUnavailableError,
   type SandboxResult,
   type SandboxSnapshot,
   type StartJobRequest,
 } from '@learnn/execution'
 import {
+  FakeDockerRuntime,
+  fakeProviderProxies,
   InMemoryFakeSandboxProvider,
   InMemoryRunCapabilityStore,
 } from '@learnn/execution/test-utils'
@@ -82,7 +92,7 @@ function setup(
   agent: AgentId,
   { minutes, over = {} }: { minutes?: number; over?: Partial<MentionPipelineDeps> } = {},
 ) {
-  const { collaboration, execution: ports } = openSqliteStorage().ports
+  const { collaboration, execution: ports, integrity } = openSqliteStorage().ports
   const { threadSettings: threads, inputs } = collaboration
   const provider = new Sandboxes()
   const capabilities = new InMemoryRunCapabilityStore()
@@ -151,6 +161,7 @@ function setup(
     ...{ say, said, provider, issued, clock, record, progress, jobs, snapshot, chat },
     anthropic,
     ports,
+    integrity,
     deps,
   }
 }
@@ -161,6 +172,69 @@ describe('restore a named patch', () => {
   const repo = 'org/web'
   const other = 'org/other'
   const channel = (repos: string[]) => ({ allowed: repos, defaultRepo: other })
+
+  it('gives the first code request the restored files exactly once at zero idle minutes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pi-restore-'))
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: root,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+      }).trim()
+    git('init', '-q', '--template=')
+    writeFileSync(join(root, 'edit'), 'base')
+    git('add', 'edit')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'base')
+    const commit = git('rev-parse', 'HEAD')
+    const clone = gitWorkspace({ root, cloneUrl: () => pathToFileURL(root).href })
+    const { say, ports, integrity, deps } = setup('pi', { minutes: 0 })
+    const runtime = new FakeDockerRuntime()
+    const names: string[] = []
+    const objects = new Map<string, string>()
+    let workspace: string
+    const provider = new DockerPiSandboxProvider({
+      ...fakeProviderProxies(),
+      lifecycle: new DockerLifecycle(runtime),
+      image: 'learnn/pi:1.4.0',
+      resolveMount: async () => ({ commit, skills: [] }),
+      prepareWorkspace: async (repo, sha) => (workspace = await clone(repo, sha)),
+      patches: {
+        ...{ patches: ports.patches, integrity, maxBytes: 4096, retentionDays: 7 },
+        store: {
+          put: async (key, body) => void objects.set(key, body),
+          get: async key => objects.get(key),
+        },
+        report: async (_, outcome) => {
+          if (outcome.status === 'saved') names.push(outcome.name)
+        },
+      },
+    })
+    const mounted: string[] = []
+    const start = provider.startJob.bind(provider)
+    provider.startJob = async request => {
+      const job = await start(request)
+      const file = join(workspace, 'edit')
+      mounted.push(readFileSync(file, 'utf8'))
+      if (mounted.length === 1) writeFileSync(file, 'unsaved')
+      if (mounted.length === 3) writeFileSync(file, 'more changes')
+      runtime.pis.get(job.jobId)!.settle()
+      return job
+    }
+    deps.patches = ports.patches
+    deps.sandbox = { ...deps.sandbox!, provider }
+    await say('make an edit')
+    expect(names).toHaveLength(1)
+    await say(`restore ${names[0]}`)
+    expect(provider.kept).toBe(0)
+    expect.soft(names).toHaveLength(1)
+    await say('status')
+    await say('edit it again')
+    await say('start fresh')
+    expect(mounted).toEqual(['base', 'unsaved', 'unsaved', 'base'])
+    expect(names).toHaveLength(2)
+    expect(runtime.running).toEqual([])
+  })
 
   async function saved(over = {}) {
     const run = setup('pi', { over: { commandAllowlist: ['U_OPERATOR'] } })
@@ -175,6 +249,19 @@ describe('restore a named patch', () => {
     run.deps.repositories!.ofChannel = async () => channel([other, repo])
     return { ...run, threads: run.deps.repositories!.threads }
   }
+
+  it('reports an expired pending patch once and lets later work start fresh', async () => {
+    const run = await saved()
+    const zero = snapshotOf('pi', 0)
+    run.deps.planStart = async () => ({ ok: true, provider: 'docker-pi', snapshot: zero })
+    await run.say(command)
+    run.provider.failures.push(new Error('Patch expired'))
+    await run.say('add tests')
+    expect(run.provider.requests[1]?.patch).toEqual(patch)
+    expect(run.said()).toContain('This patch has expired.')
+    await run.say('start over')
+    expect(run.provider.requests[2]).not.toHaveProperty('patch')
+  })
 
   it('starts fresh for a member on the patch repo over the channel default and confirms the base', async () => {
     const run = await saved()
