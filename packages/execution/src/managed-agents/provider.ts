@@ -312,7 +312,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const job = this.deps.continuation
       ? await this.startHistoryJob(request, session.sessionId, mount.commit, cursor)
       : await this.startStreamJob(request, session.sessionId, mount.commit, proxy)
-    return request.keep
+    return request.keep || request.thread
       ? { ...job, restored: { state: 'new-sandbox' as const, commit: mount.commit } }
       : job
   }

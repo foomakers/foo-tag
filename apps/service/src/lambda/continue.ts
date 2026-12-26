@@ -100,14 +100,20 @@ async function capture(
   { sandboxes }: Pick<ContinueDeps, 'sandboxes'>,
   message: ChannelMessage,
   { sessionId, oneShot }: RunCheckpoint,
-) {
-  if (!sandboxes?.capture) return
+  completed = false,
+): Promise<boolean> {
+  if (!sandboxes?.capture) return false
   const { teamId, channelId } = message
   const thread = { teamId, channelId, threadTs: replyThreadTs(message) }
-  if (oneShot) return sandboxes.capture(thread, { sandboxId: sessionId, ...oneShot })
-  const sandbox = await sandboxes.store.get(threadOf(message))
-  if (sandbox?.sandboxId === sessionId && sandbox.state === 'active')
+  if (oneShot) await sandboxes.capture(thread, { sandboxId: sessionId, ...oneShot })
+  else {
+    // Older checkpoints did not carry oneShot for conversations without an environment.
+    const sandbox = await sandboxes.store.get(threadOf(message))
+    if (sandbox?.sandboxId !== sessionId || sandbox.state !== 'active') return false
+    if (completed && sandbox.snapshot) return false
     await sandboxes.capture(thread, sandbox)
+  }
+  return true
 }
 
 async function interrupt(
@@ -173,8 +179,7 @@ async function settle(
     progressText: outcome.output,
     uncertain: outcome.uncertain ?? [],
   }
-  if (cp.oneShot || outcome.status !== 'completed') {
-    await capture(d, m, cp)
+  if (await capture(d, m, cp, outcome.status === 'completed')) {
     await d.control.checkpoints.put({ ...ended, captured: outcome.status })
   }
   return finishRun(d, m, ended, outcome.status)

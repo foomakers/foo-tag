@@ -82,7 +82,7 @@ export interface StartJobRequest {
 export interface SandboxJob {
   readonly jobId: string
   readonly initialInputSent?: boolean
-  /** Set when the request had `keep`. */
+  /** Thread runs report the checkout even when the sandbox ends with this run. */
   readonly restored?: Restored
 }
 

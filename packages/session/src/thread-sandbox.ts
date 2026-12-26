@@ -155,11 +155,14 @@ function requestsFor(
   previous: ThreadSandbox | undefined,
   now: number,
 ) {
-  const keep = { key: conversation, minutes: autoStopMinutesOf(snapshot) }
   const told = context ? `${context}\n\n${request.prompt}` : request.prompt
+  // Without a snapshot recordRunEnd stops the sandbox. Its provider must capture on completion.
+  if (!snapshot) return { fresh: { ...request, prompt: told } }
+  const keep = { key: conversation, minutes: autoStopMinutesOf(snapshot) }
   const fresh: StartJobRequest = { ...request, prompt: told, keep }
-  const plan = previous?.agent === snapshot?.agent ? planResume(previous, now) : 'new-sandbox'
-  if (!previous || plan === 'new-sandbox') return { fresh }
+  if (!previous || previous.agent !== snapshot.agent) return { fresh }
+  const plan = planResume(previous, now)
+  if (plan === 'new-sandbox') return { fresh }
   const { sandboxId, cursor, commit } = previous
   const resume = { sandboxId, ...(cursor !== undefined && { cursor }), ...(commit && { commit }) }
   // pi restarts without memory; a session has its own.

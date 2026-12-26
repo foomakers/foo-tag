@@ -86,7 +86,7 @@ export interface RunCheckpoint {
   readonly conversation: string
   readonly runId: string
   readonly sessionId: string
-  /** A skill has no retained thread sandbox to recover its base from. */
+  /** Skills and conversations without an environment stop at completion. */
   readonly oneShot?: { readonly repo: string; readonly commit: string }
   /** The event before the run's first, when it continued a session that had earlier runs. */
   readonly from?: string

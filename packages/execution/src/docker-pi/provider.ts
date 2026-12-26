@@ -149,7 +149,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
       await this.remove(box)
       throw e
     })
-    return input.keep ? { ...job, restored: { state: 'new-sandbox', commit } } : job
+    return input.keep || input.thread ? { ...job, restored: { state: 'new-sandbox', commit } } : job
   }
 
   /** The sandboxes waiting for their thread's next run. */
