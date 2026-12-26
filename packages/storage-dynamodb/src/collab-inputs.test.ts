@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DynamoInputStore, inputSk } from './collab-inputs.js'
 import { collaborationStore } from './collaboration.js'
 import { Table, type TxOp } from './client.js'
-import { P } from './keys.js'
+import { P, pad } from './keys.js'
 import { interceptWrites, openTestTable, testEndpoint, type TestTable } from './test-utils.js'
 
 const conv = { teamId: 'T1', channelId: 'C1', threadTs: '100.0' }
@@ -268,6 +268,47 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
       expect(await inputs.consumeText(event(1))).toBe(event(1).text)
     },
   )
+
+  it('drains all 1,001 standalone messages in FIFO order', async () => {
+    const texts = Array.from({ length: 1001 }, (_, i) => `message ${i + 1}`)
+    for (let start = 0; start < texts.length; start += ATOMIC_WRITE_LIMIT) {
+      const ops = texts.slice(start, start + ATOMIC_WRITE_LIMIT).map((text, i) => {
+        const seq = start + i + 1
+        return { put: { pk: P.pending, sk: pad(seq), seq, jobId: 'job', text } }
+      })
+      expect(await test.table.transact(ops)).toBe(true)
+    }
+    const { pendingInputs } = collaborationStore(test.table)
+    const taken = await pendingInputs.takePending('job')
+    expect(taken).toHaveLength(texts.length)
+    expect(taken).toEqual(texts)
+    expect(await pendingInputs.countPending('job')).toBe(0)
+  }, 30_000)
+
+  it('keeps unclaimed standalone messages after repeated refusals', async () => {
+    const { pendingInputs } = collaborationStore(test.table)
+    await pendingInputs.append('job', 'waiting')
+    let refusals = 0
+    const table = Object.assign(new Table(test.table.doc, test.table.name), {
+      transact: async () => {
+        expect(++refusals).toBeLessThanOrEqual(50)
+        return false
+      },
+    })
+    expect(await collaborationStore(table).pendingInputs.takePending('job')).toEqual([])
+    expect(await pendingInputs.takePending('job')).toEqual(['waiting'])
+  })
+
+  it('keeps standalone messages appended during the final drain write', async () => {
+    const { pendingInputs } = collaborationStore(test.table)
+    await pendingInputs.append('job', 'first')
+    const table = interceptWrites(test.table, async apply => {
+      await pendingInputs.append('job', 'later')
+      return apply()
+    })
+    expect(await collaborationStore(table).pendingInputs.takePending('job')).toEqual(['first'])
+    expect(await pendingInputs.takePending('job')).toEqual(['later'])
+  })
 
   it('refuses a queued claim planned before the conversation lease', async () => {
     const row = await inputs.register(event(1))
