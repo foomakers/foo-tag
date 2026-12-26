@@ -192,6 +192,14 @@ describe('continueRun', () => {
 })
 
 describe('stopCheckpointed', () => {
+  it('does not interrupt ended turns of the same session on stop', async () => {
+    const t = setup(done, 1000, checkpoint({ continuation: 0 }))
+    await t.checkpoints.put(checkpoint({ runId: 'run-s-2', posted: true }))
+    await stopCheckpointed(t.deps, message)
+    expect(t.interrupted).toEqual([])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
   it('interrupts the session and deletes the checkpoint', async () => {
     const t = setup(done)
     await stopCheckpointed(t.deps, message)
