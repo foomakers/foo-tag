@@ -52,6 +52,16 @@ describe('planSandboxStart', () => {
     expect(plan({ environment: pi })).toMatchObject({ provider: 'docker-pi' })
   })
 
+  it('keeps a locked Managed Agents thread restricted after a switch to Claude Code', () => {
+    const environment = { ...managed, agent: 'claude-code' as const }
+    const thread = { lockedAgent: 'managed-agents' as const, model: managed.model }
+    expect(plan({ environment, thread })).toMatchObject({
+      provider: 'managed-agents',
+      snapshot: { agent: 'managed-agents', network: { level: 'none' } },
+    })
+    expect(plan({ environment: managed, thread })).not.toHaveProperty('snapshot.network')
+  })
+
   it('takes the network rules from the environment alone, no key without them', () => {
     const network: NetworkRules = { level: 'allowlist', domains: ['github.com'] }
     const thread = { model: 'claude-y', network: { level: 'open' } }

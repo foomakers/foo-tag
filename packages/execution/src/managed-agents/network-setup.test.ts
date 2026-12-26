@@ -1,5 +1,6 @@
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { planSandboxStart } from '../environment/start-plan.js'
 import type { StartJobRequest } from '../sandbox-provider.js'
 import { AnthropicManagedAgentsSdk, type FetchLike } from './anthropic-managed-agents.js'
 import { ManagedAgentsSandboxProvider } from './provider.js'
@@ -39,8 +40,11 @@ describe.each(['live', 'continuation'])('network setup (%s)', mode => {
     const { ports, close } = openSqliteStorage()
     onTestFinished(close)
     const sent: string[] = []
+    const environments: string[] = []
+    const audit: object[] = []
     const fetch: FetchLike = async (url, init) => {
       const body = JSON.parse(init?.body ?? '{}')
+      if (body.environment_id) environments.push(body.environment_id)
       const event = body.events?.[0]
       if (event) sent.push(event.content?.[0].text ?? event.type)
       const data = sent.length > 1 ? [...history, ...work] : history
@@ -49,7 +53,7 @@ describe.each(['live', 'continuation'])('network setup (%s)', mode => {
         status: 200,
         body: url.endsWith('/stream') ? stream() : null,
         json: async () => ({
-          id: 's1',
+          id: body.config ? 'restricted' : 's1',
           config: body.config,
           data: url.includes('types') ? [] : data,
         }),
@@ -58,19 +62,49 @@ describe.each(['live', 'continuation'])('network setup (%s)', mode => {
     const sdk = new AnthropicManagedAgentsSdk({
       apiKey: 'k',
       agentId: 'a',
-      environmentId: 'e',
+      environmentId: 'legacy-unrestricted',
       fetch,
     })
     const provider = new ManagedAgentsSandboxProvider({
       sdk,
       resolveMount: async () => ({ commit: 'c', skills: [] }),
-      cloud: { store: ports.config, logger: { info: () => {} } },
+      cloud: { store: ports.config, logger: { info: entry => void audit.push(entry) } },
       ...(mode === 'continuation' && {
         continuation: { shouldYield: () => false, save: async () => {} },
       }),
     })
-    return { provider, sent }
+    return { provider, sent, environments, audit }
   }
+
+  it('still verifies setup and logs isolation for a locked thread after switching to Claude Code', async () => {
+    const { model, provider, setupScript, variables } = request.snapshot
+    const plan = planSandboxStart({
+      environment: {
+        id: 'e1',
+        name: 'Web',
+        agent: 'claude-code',
+        model,
+        provider,
+        setupScript,
+        variables,
+      },
+      thread: { lockedAgent: 'managed-agents', model },
+      agents: ['managed-agents', 'claude-code'],
+      access: {
+        settings: { models: [{ id: model, provider, effort: false }], defaultModel: model },
+        isOn: () => true,
+      },
+      legacy: () => 'managed-agents',
+    })
+    if (!plan.ok || !plan.snapshot) throw new Error('missing snapshot')
+    const run = setup([call, { ...result, is_error: true }, idle])
+    await expect(run.provider.startJob({ ...request, snapshot: plan.snapshot })).rejects.toThrow(
+      /setup/,
+    )
+    expect(run.environments).toEqual(['restricted'])
+    expect(run.audit).toMatchObject([{ cloudId: 'restricted', network: { level: 'none' } }])
+    expect(run.sent[0]).not.toContain(request.prompt)
+  })
 
   it.each([
     ['blocked command', [call, { ...result, is_error: true }, idle]],
