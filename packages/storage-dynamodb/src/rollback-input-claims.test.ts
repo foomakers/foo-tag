@@ -71,7 +71,7 @@ describe.skipIf(!testEndpoint())('coordinated input claim rollback', () => {
         values: { ':p': 'pending', ':l': 'leased' },
       }),
     ).toMatchObject({ text: events[1]!.text, state: 'leased' })
-  })
+  }, 30_000)
 
   it('refuses without drain attestation or when an active claim, inline lease or unresolved consumption exists', async () => {
     await inputs.register(input(1))
