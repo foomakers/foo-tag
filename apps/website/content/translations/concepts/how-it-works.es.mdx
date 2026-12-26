@@ -1,7 +1,7 @@
 ---
 title: 'Cómo funciona'
-description: 'Adaptadores de canal, triaje, un sandbox por job, skills del repositorio, almacenamiento intercambiable.'
-sourceRevision: 32a2ac20358e
+description: 'Adaptadores de canal, triaje, un sandbox por hilo, skills del repositorio, almacenamiento intercambiable.'
+sourceRevision: dd40172b1dc9
 ---
 
 ## Visión general del sistema
@@ -73,12 +73,12 @@ El coordinador responde preguntas generales sin sandbox. El trabajo con el repos
 
 Cada hilo trabaja en un repositorio permitido: el que nombra un miembro, o el predeterminado del canal, que el bot anuncia. Sin ninguno de los dos, el coordinador puede proponer uno a partir de la conversación; el código solo acepta uno permitido, y quien hizo la petición o un administrador del canal lo confirma con un botón. Un repositorio no permitido, o al que la GitHub App no llega, se rechaza con la solución. **Tune** puede elegir otro, o ninguno. Cuando el sandbox existe la elección queda bloqueada: otro repositorio necesita un hilo nuevo. [Elige el repositorio](/docs/getting-started/slack#elige-el-repositorio)
 
-## Un sandbox por job
+## Un sandbox por hilo
 
-Cada job recibe su propio sandbox con un clon del repositorio del hilo en un commit fijo. El agente puede leer y modificar archivos en su espacio de trabajo, como lo haría en local. Existen dos proveedores de sandbox tras una misma interfaz:
+Las solicitudes de código de un hilo pueden reutilizar un sandbox con un clon del repositorio en un commit fijo. Cada skill independiente usa un sandbox propio que se detiene al terminar. El agente puede leer y modificar archivos en su espacio de trabajo, como lo haría en local. Existen dos proveedores de sandbox tras una misma interfaz:
 
 - **Claude Managed Agents** (primero): una sesión en la nube de Anthropic con el repositorio montado.
-- **Docker + pi** (segundo): un contenedor por job que ejecuta `pi --mode rpc`, para uso multimodelo. En el stack serverless se ejecuta en un runner EC2 bajo demanda.
+- **Docker + pi** (segundo): un contenedor que ejecuta `pi --mode rpc`, para uso multimodelo. En el stack serverless se ejecuta en un runner EC2 bajo demanda.
 
 ## Skills del repositorio
 

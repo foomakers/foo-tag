@@ -67,7 +67,7 @@ async function sandboxLockRefusal(
 }
 
 /**
- * Runs one request on this host: the docker-pi executor (one container per job), then the
+ * Runs one request on this host: the docker-pi executor, then the
  * result in the thread exactly as the single-process host publishes it.
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {

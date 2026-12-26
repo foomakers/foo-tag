@@ -1,14 +1,14 @@
 ---
 title: 'Modelo de seguridad'
 description: 'Sin red y sin secretos en el sandbox, escrituras registradas antes de producirse.'
-sourceRevision: 7dce73bc1115
+sourceRevision: 8d2f5bbccb76
 ---
 
 El sandbox se trata como no confiable: el contenido de las herramientas puede contener instrucciones hostiles, por lo que el diseño nunca depende de que el agente se porte bien.
 
 ## Sandbox fail-closed
 
-- Un contenedor (o sesión gestionada) por job; solo el servicio habla con el daemon de Docker.
+- Cada sandbox de conversación pertenece a un solo hilo. Solo el servicio se comunica con el daemon de Docker.
 - **Sin red**: el contenedor solo tiene loopback. Una conexión TCP directa falla.
 - **Sin secretos**: las claves de API existen solo en el proceso del servicio. No se monta nada del entorno del host.
 - Si el daemon no está disponible o fallan las comprobaciones de aislamiento al arrancar, no se inicia ningún job.

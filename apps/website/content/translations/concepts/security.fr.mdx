@@ -1,14 +1,14 @@
 ---
 title: 'Modèle de sécurité'
 description: 'Pas de réseau et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
-sourceRevision: 7dce73bc1115
+sourceRevision: 8d2f5bbccb76
 ---
 
 Le sandbox est traité comme non fiable : le contenu des outils peut porter des instructions hostiles, donc la conception ne repose jamais sur le bon comportement de l’agent.
 
 ## Sandbox fail-closed
 
-- Un conteneur (ou une session managée) par job ; seul le service parle au démon Docker.
+- Chaque sandbox de conversation appartient à un seul fil. Seul le service communique avec le démon Docker.
 - **Pas de réseau** : le conteneur n’a que le loopback. Le TCP direct échoue.
 - **Pas de secrets** : les clés API n’existent que dans le processus du service. Rien n’est monté depuis l’environnement de l’hôte.
 - Si le démon est indisponible ou si les contrôles d’isolation échouent au démarrage, aucun job ne démarre.

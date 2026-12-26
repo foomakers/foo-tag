@@ -1,7 +1,7 @@
 ---
 title: 'Infrastruktur'
 description: 'Die CDK-App in apps/infra: zwei Host-Stacks und ein Serverless-Stack auf Lambda.'
-sourceRevision: 823deaeb768b
+sourceRevision: bb130097374f
 ---
 
 `apps/infra` ist eine AWS-CDK-App mit zwei Deployment-Modi. Nur die CDK-Synthese und ein lokaler Emulator wurden erprobt; nichts davon wurde in einem echten AWS-Konto deployt, und jeder solche Schritt ist als **nicht verifiziert** gekennzeichnet.
@@ -77,7 +77,7 @@ Entfernen mit `pnpm exec cdk destroy FooTag-docker-pi`.
 
 - Der Ingress prüft zuerst die Slack-Signatur und stellt dann das Event in die Queue. Der Worker führt den Kern jeweils für eine Konversation aus, bis zu 15 Minuten, und, wenn ein Managed-Agents-Lauf eine Invocation überschreitet, speichert er einen Checkpoint in DynamoDB und setzt ihn über die Queue fort, bis `maxRunMinutes` (Standard 60, `-c maxRunMinutes=<n>`); danach bricht er ihn ab (ADR-013).
 - Die Konfiguration ist ein einziger SSM-SecureString, `/foo-tag/serverless/env`: ein JSON-Objekt aus Strings mit den Slack-, Modell- und GitHub-Schlüsseln. Er wird beim Kaltstart gelesen und gelangt nie ins Template.
-- Lambda führt nie eine Sandbox aus. Für einen Thread, dessen Umgebung pi nutzt, stellt der Worker jede Skill- oder Code-Anfrage in die Queue und startet die gestoppte Runner-Instanz, die einen Container pro Job ausführt (höchstens vier gleichzeitig) und sich `idleStopMinutes` (Standard 5) nach dem Stopp des letzten Containers ausschaltet. Ein Container wartet zuerst auf die nächste Anfrage seines Threads, für den [Auto-Stop](/docs/operations/sandbox-docker) seiner Umgebung.
+- Lambda führt pi nie selbst aus. Der Worker stellt Anfragen in die Warteschlange und startet bei Bedarf den EC2-Runner. Der Runner hält höchstens vier Container, einschließlich der inaktiven. Ein Thread kann seinen Container bis zum [automatischen Stopp](/docs/operations/sandbox-docker) wiederverwenden. Separat gestartete Skills nutzen eigene Container, die nach der Ausführung stoppen. Der Runner schaltet sich `idleStopMinutes` Minuten (Standard 5) nach dem Stopp des letzten Containers ab.
 - Die Webkonsole ist eine statische Website in einem privaten S3-Bucket hinter CloudFront; `/api/*` geht an eine dritte Lambda, die Google-Anmeldung und Sitzung prüft. Ihre Adresse ist die Ausgabe `ConsoleUrl`. Einrichtung: [Einrichtungsanleitung](/docs/getting-started/setup) (ADR-015).
 
 | Kontextschlüssel | Default | Bedeutung |
