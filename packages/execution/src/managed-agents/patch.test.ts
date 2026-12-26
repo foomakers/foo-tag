@@ -232,6 +232,20 @@ it('captures a kept session once on stop against its original base, excluding ig
   expect(run.sent).toHaveLength(2)
 })
 
+it.each(['stream', 'history'])('captures a completed one-shot skill once (%s)', async mode => {
+  const { provider, write, reports, store, sent } = setup('', mode)
+  const { keep, ...skill } = request
+  write('edit', 'skill changes\n')
+  const { jobId } = await provider.startJob({ ...skill, thread: keep.key })
+  await Array.fromAsync(provider.events(jobId))
+  expect(reports).toMatchObject([{ target: thread, outcome: { status: 'saved' } }])
+  expect(await provider.result(jobId)).toEqual({ jobId, status: 'completed', output: 'done' })
+  await provider.stop(jobId)
+  expect(sent).toHaveLength(2)
+  expect(reports).toHaveLength(1)
+  expect(store.objects.size).toBe(1)
+})
+
 it('saves a changed active session exactly once even when stopped again', async () => {
   const { provider, write, reports, store } = setup('running')
   const { jobId } = await provider.startJob(request)

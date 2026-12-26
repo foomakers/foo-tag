@@ -78,6 +78,25 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
 
 describe('continueRun', () => {
+  it('captures a one-shot skill on completion after multiple handovers', async () => {
+    const t = setup({ ...done, status: 'yielded' }, 1000, null)
+    const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
+    const capture = vi.fn()
+    const store = openSqliteStorage().ports.execution.threadSandboxes
+    const deps = { ...t.deps, sandboxes: { store, capture } }
+    deps.control.begin({ message, deadlineAt: 0 })
+    await deps.control.save({ sessionId: 's', oneShot, answeredToolIds: [], yielded: true })
+    await continueRun(deps, q(1), 5000)
+    expect(capture).not.toHaveBeenCalled()
+    deps.resume.resume = async () => done
+    await continueRun(deps, q(2), 5000)
+    await continueRun(deps, q(2), 5000)
+    expect(capture).toHaveBeenCalledExactlyOnceWith(
+      { teamId: message.teamId, channelId: message.channelId, threadTs: '1.1' },
+      { sandboxId: 's', ...oneShot },
+    )
+  })
+
   it('keeps calling Connectors for the thread and the member who asked', async () => {
     const t = setup(done)
     await continueRun(t.deps, q(1), 5000)
