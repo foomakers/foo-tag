@@ -133,6 +133,28 @@ describe('an environment on pi', () => {
     expect(await run.core.providerOf(thread)).toBe('docker-pi')
   })
 
+  it('replies once if the queued turn cannot read its context, without starting a sandbox', async () => {
+    const run = await wire('pi')
+    vi.spyOn(run.ports.execution.threadSandboxes, 'get').mockRejectedValueOnce(
+      new Error('private storage details'),
+    )
+    await expect(
+      run.core.converse({
+        thread,
+        repo: 'org/web',
+        prompt: 'add tests',
+        snapshot: run.snapshot,
+        before: { eventId: 'Ev-2', eventTs: '1700000001.000002' },
+        context: 'stale context',
+      }),
+    ).resolves.toBeUndefined()
+    expect(run.said().match(/please try again/gi)).toHaveLength(1)
+    expect(run.said()).not.toContain('private storage details')
+    expect(run.managed).not.toHaveBeenCalled()
+    expect(run.docker).not.toHaveBeenCalled()
+    expect(await run.saved()).toEqual({})
+  })
+
   it('close reaches the sandbox that waits on the runner (#165)', async () => {
     const run = await wire('pi')
     const { threadSandboxes } = run.ports.execution
