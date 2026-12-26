@@ -8,9 +8,10 @@ import type {
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { DynamoAllowlistStore } from './collab-allowlist.js'
+import { isInput } from './collab-claims.js'
 import { DynamoConsoleIdentity } from './collab-console.js'
 import { DynamoIdentityLinks } from './collab-identity-links.js'
-import { DynamoInputStore, isUncertainNotice } from './collab-inputs.js'
+import { DynamoInputStore, inputSk, isUncertainNotice } from './collab-inputs.js'
 import { DynamoPendingInputs } from './collab-pending.js'
 import { DynamoQuestions } from './collab-questions.js'
 import { DynamoOrgRoles } from './collab-org-roles.js'
@@ -68,14 +69,17 @@ const TRACE_ATTRIBUTES = [
   'passive',
 ]
 
-const toTrace = (i: Item): InputTrace => ({
+const toTrace = (i: Item, leased: Set<string>): InputTrace => ({
   teamId: i['teamId'] as string,
   channelId: i['channelId'] as string,
   eventId: i['eventId'] as string,
   threadTs: i['threadTs'] as string,
   ...(i['authorId'] === undefined ? {} : { authorId: i['authorId'] as string }),
   ...(i['eventTs'] === '' ? {} : { eventTs: i['eventTs'] as string }),
-  state: i['state'] as InputTrace['state'],
+  state:
+    i['state'] === 'pending' && leased.has(inputSk(i))
+      ? 'leased'
+      : (i['state'] as InputTrace['state']),
   ...(i['consumedAt'] === undefined ? {} : { consumedAt: i['consumedAt'] as string }),
 })
 
@@ -84,12 +88,16 @@ const reads = (t: Table): CollaborationReads => ({
     available: true,
     value: (await t.query(P.inputs)).filter(i => i['handled'] === false).length,
   }),
-  inputTraces: async () => ({
-    available: true,
-    value: (await t.query(P.inputs, '', TRACE_ATTRIBUTES))
-      .filter(i => i['revokedAt'] === undefined && i['passive'] !== true)
-      .map(toTrace),
-  }),
+  inputTraces: async () => {
+    const items = await t.query(P.inputs, '', TRACE_ATTRIBUTES)
+    const leased = new Set(items.filter(i => i['state'] === 'claim').map(inputSk))
+    return {
+      available: true,
+      value: items
+        .filter(i => isInput(i) && i['revokedAt'] === undefined && i['passive'] !== true)
+        .map(i => toTrace(i, leased)),
+    }
+  },
   collaborativeRefinements: async () => (await t.query(P.collaborative)).length,
   uncertainRepositoryNotices: async () => ({
     available: true,

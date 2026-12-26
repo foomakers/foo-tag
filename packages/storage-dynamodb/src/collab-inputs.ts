@@ -15,10 +15,23 @@ import {
   type ThreadKey,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
+import {
+  claimLease,
+  closeClaim,
+  getInput,
+  isInput,
+  isLeasedInput,
+  isPendingInput,
+  leaseOne,
+  releaseLease,
+  withClaims,
+  type InputRow,
+} from './collab-claims.js'
 import { newerEdit } from './edits.js'
 import { P, pad } from './keys.js'
 
-export const inputSk = (k: InputKey): string => `${k.teamId}#${k.channelId}#${k.eventId}`
+export const inputSk = (k: InputKey | Item): string =>
+  `${k['teamId']}#${k['channelId']}#${k['eventId']}`
 
 const threadKey = (thread: ThreadKey): string =>
   JSON.stringify([thread.teamId, thread.channelId, thread.threadTs])
@@ -47,9 +60,6 @@ const LIVE = 'attribute_not_exists(revokedAt) AND attribute_not_exists(consumedA
 const LEASE_ATTEMPTS = 3
 const REGISTER_ATTEMPTS = 20
 const INPUT_SEQUENCE = { pk: 'SEQ', sk: 'inputs' }
-
-const isPendingInput = (row: Item): boolean =>
-  row['state'] === 'pending' && row['revokedAt'] === undefined && row['consumedAt'] === undefined
 
 const validationAfterChange = (error: StorageError, rows: Item[], pending: Item[]): boolean =>
   (error.cause as { name?: string } | undefined)?.name === 'ValidationException' &&
@@ -94,7 +104,9 @@ export async function pendingLinks(t: Table, inputId: number): Promise<Item[]> {
 export class DynamoInputStore implements InputStore {
   constructor(private readonly t: Table) {}
 
-  private all = (): Promise<Item[]> => this.t.query(P.inputs)
+  private async all(): Promise<InputRow[]> {
+    return withClaims(await this.t.query(P.inputs))
+  }
 
   private async registeredThrough(): Promise<number> {
     const row = await this.t.get<Item & { n: number }>(INPUT_SEQUENCE.pk, INPUT_SEQUENCE.sk)
@@ -185,19 +197,25 @@ export class DynamoInputStore implements InputStore {
     if (found.delivered) {
       await this.t.update(row.pk, row.sk, {
         expr: 'SET revokedAt = :now',
-        cond: 'attribute_not_exists(revokedAt)',
-        values: { ':now': new Date().toISOString() },
+        cond: 'id = :id AND attribute_not_exists(revokedAt)',
+        values: { ':id': row['id'], ':now': new Date().toISOString() },
       })
       return 'revoked'
     }
     const links = await pendingLinks(this.t, row['id'] as number)
-    await this.t.transact([
-      { del: { pk: row.pk, sk: row.sk } },
+    const removed = await this.t.transact([
+      {
+        del: { pk: row.pk, sk: row.sk },
+        cond: `id = :id AND #s IN (:p, :l) AND ${LIVE}`,
+        names: S,
+        values: { ':id': row['id'], ':p': 'pending', ':l': 'leased' },
+      },
+      closeClaim(row, 'either'),
       { del: { pk: P.inputIndex, sk: pad(row['id'] as number) } },
       dropHistory(row),
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
-    return 'removed'
+    return removed ? 'removed' : 'unknown'
   }
 
   async recordMention(thread: ThreadKey, mentionedAtMs: number): Promise<void> {
@@ -239,9 +257,10 @@ export class DynamoInputStore implements InputStore {
       {
         update: { pk: row.pk, sk: row.sk },
         expr: 'SET #s = :c, handled = :t, consumedAt = :now, revokedAt = :now, repositoryNotice = :text',
-        cond: `#s IN (:p, :l) AND ${LIVE}`,
+        cond: `id = :id AND #s IN (:p, :l) AND ${LIVE}`,
         names: S,
         values: {
+          ':id': row['id'],
           ':p': 'pending',
           ':l': 'leased',
           ':c': 'completed',
@@ -250,6 +269,7 @@ export class DynamoInputStore implements InputStore {
           ':text': text,
         },
       },
+      closeClaim(row, 'either'),
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
   }
@@ -316,29 +336,22 @@ export class DynamoInputStore implements InputStore {
   }
 
   async markProcessed(input: InputKey): Promise<void> {
-    await this.t.update(P.inputs, inputSk(input), {
-      expr: 'SET handled = :t, #s = :c',
-      cond: 'attribute_exists(pk)',
-      names: S,
-      values: { ':t': true, ':c': 'completed' },
-    })
-  }
-
-  private move(
-    input: InputKey,
-    spec: { from: string; set: string; values: Record<string, unknown>; live?: boolean },
-  ): Promise<Item | undefined> {
-    return this.t.update(P.inputs, inputSk(input), {
-      expr: `SET ${spec.set}`,
-      cond: `#s = :from${spec.live === false ? '' : ` AND ${LIVE}`}`,
-      names: S,
-      values: { ':from': spec.from, ...spec.values },
-    })
+    const row = await this.t.get(P.inputs, inputSk(input))
+    if (!row) return
+    await this.t.transact([
+      {
+        update: { pk: row.pk, sk: row.sk },
+        expr: 'SET handled = :t, #s = :c',
+        cond: 'id = :id',
+        names: S,
+        values: { ':id': row['id'], ':t': true, ':c': 'completed' },
+      },
+      closeClaim(row, 'either'),
+    ])
   }
 
   lease = async (input: InputKey): Promise<boolean> =>
-    (await this.move(input, { from: 'pending', set: '#s = :l', values: { ':l': 'leased' } })) !==
-    undefined
+    leaseOne(this.t, await getInput(this.t, inputSk(input)))
 
   consume = async (input: InputKey): Promise<boolean> =>
     (await this.consumeText(input)) !== undefined
@@ -347,30 +360,38 @@ export class DynamoInputStore implements InputStore {
     input: InputKey,
     accept?: (text: string) => boolean,
   ): Promise<string | undefined> {
-    const row = await this.t.get(P.inputs, inputSk(input))
-    if (!row) return undefined
+    const row = await getInput(this.t, inputSk(input))
+    if (!row || !isLeasedInput(row)) return undefined
     if (accept && !accept(row['text'] as string)) return undefined
     const links = await pendingLinks(this.t, row['id'] as number)
     const ok = await this.t.transact([
       {
         update: { pk: row.pk, sk: row.sk },
-        expr: 'SET #s = :k, consumedAt = :now',
-        cond: `#s = :l AND ${LIVE}`,
+        expr: 'SET #s = :k, consumedAt = :now REMOVE leaseToken',
+        cond: `id = :id AND #s = :from AND ${LIVE}`,
         names: S,
-        values: { ':k': 'consumed', ':l': 'leased', ':now': new Date().toISOString() },
+        values: {
+          ':id': row['id'],
+          ':from': row['state'],
+          ':k': 'consumed',
+          ':now': new Date().toISOString(),
+        },
       },
+      closeClaim(row, 'leased'),
       ...links.map((l): TxOp => ({ del: { pk: l.pk, sk: l.sk } })),
     ])
     return ok ? (row['text'] as string) : undefined
   }
 
-  complete = async (input: InputKey): Promise<boolean> =>
-    (await this.move(input, {
-      from: 'consumed',
-      set: '#s = :c, handled = :t',
-      values: { ':c': 'completed', ':t': true },
-      live: false,
-    })) !== undefined
+  async complete(input: InputKey): Promise<boolean> {
+    const done = await this.t.update(P.inputs, inputSk(input), {
+      expr: 'SET #s = :c, handled = :t',
+      cond: '#s = :from',
+      names: S,
+      values: { ':from': 'consumed', ':c': 'completed', ':t': true },
+    })
+    return done !== undefined
+  }
 
   async leaseConversation(conv: ThreadKey): Promise<InputCandidate[]> {
     const cutoff = await this.registeredThrough()
@@ -384,18 +405,7 @@ export class DynamoInputStore implements InputStore {
     // Retries are confined to the original rows, even if an event ID was registered again.
     const batch = new Set(pending.map(row => row['id']))
     for (let attempt = 0; attempt < LEASE_ATTEMPTS; attempt++) {
-      const ops = pending.map<TxOp>(row => ({
-        update: { pk: row.pk, sk: row.sk },
-        expr: 'SET #s = :leased, leaseToken = :token',
-        cond: `#s = :pending AND id = :id AND ${LIVE}`,
-        names: S,
-        values: {
-          ':pending': 'pending',
-          ':leased': 'leased',
-          ':id': row['id'],
-          ':token': leaseToken,
-        },
-      }))
+      const ops = pending.map(row => claimLease(row, leaseToken))
       const result = await this.t.transact(ops).catch((error: unknown) => {
         if (!(error instanceof StorageError)) throw error
         return error.transient ? false : error
@@ -404,11 +414,11 @@ export class DynamoInputStore implements InputStore {
 
       // A terminal SDK error can still follow a committed transaction.
       const rows = (await this.all()).filter(row => batch.has(row['id']))
-      const won = rows.filter(row => row['leaseToken'] === leaseToken)
+      const won = rows.filter(row => row.claim?.['leaseToken'] === leaseToken)
       if (won.length > 0) return won.sort(byEvent).map(toCandidate)
       if (result instanceof StorageError && !validationAfterChange(result, rows, pending))
         throw result
-      if (rows.some(row => row['state'] === 'leased')) return []
+      if (rows.some(isLeasedInput)) return []
       pending = rows.filter(isPendingInput).sort(byEvent)
       if (pending.length === 0) return []
     }
@@ -417,19 +427,7 @@ export class DynamoInputStore implements InputStore {
 
   async recoverLeased(): Promise<number> {
     let n = 0
-    for (const i of await this.all()) {
-      if (i['state'] !== 'leased' || i['revokedAt'] !== undefined || i['consumedAt'] !== undefined)
-        continue
-      if (
-        await this.t.update(i.pk, i.sk, {
-          expr: 'SET #s = :p REMOVE leaseToken',
-          cond: `#s = :l AND ${LIVE}`,
-          names: S,
-          values: { ':p': 'pending', ':l': 'leased' },
-        })
-      )
-        n += 1
-    }
+    for (const row of await this.all()) if (await releaseLease(this.t, row)) n++
     return n
   }
 
@@ -558,6 +556,7 @@ export class DynamoInputStore implements InputStore {
     do {
       const page = await this.t.queryPage(P.inputs, { start })
       for (const row of page.items) {
+        if (!isInput(row)) continue
         await this.t.put(
           historyPointer(toCandidate(row), row['id'] as number),
           'attribute_not_exists(pk)',
