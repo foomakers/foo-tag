@@ -14,7 +14,7 @@ import {
 import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import type { ThreadKey, ThreadSandbox } from '@learnn/shared'
-import { jobKey, runConversation, type ThreadSandboxes } from '@learnn/session'
+import { jobKey, runConversation, stopIdleSandbox, type ThreadSandboxes } from '@learnn/session'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { RunControl } from '../continuation.js'
 import { conversationGroup, type QueueEnvelope } from '../queue.js'
@@ -88,15 +88,26 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
 
+function rejectNotice(report: ReturnType<typeof vi.fn>, fault: string) {
+  const unsent = () => Object.assign(new Error('notice unsent'), { posted: false })
+  if (fault.startsWith('unsent')) report.mockRejectedValueOnce(unsent())
+  if (fault === 'unsent twice') report.mockRejectedValueOnce(unsent())
+  if (fault === 'unknown') report.mockRejectedValueOnce(new Error('no response'))
+}
+
 it.each([
-  { mode: 'stream', rejectNotice: false },
-  { mode: 'history', rejectNotice: false },
-  { mode: 'continuation', rejectNotice: false },
-  { mode: 'stream', rejectNotice: true },
-  { mode: 'history', rejectNotice: true },
+  { mode: 'stream', fault: 'none' },
+  { mode: 'history', fault: 'none' },
+  { mode: 'continuation', fault: 'none' },
+  { mode: 'stream', fault: 'unsent once' },
+  { mode: 'history', fault: 'unsent once' },
+  { mode: 'stream', fault: 'unsent twice' },
+  { mode: 'history', fault: 'unsent twice' },
+  { mode: 'stream', fault: 'unknown' },
+  { mode: 'history', fault: 'unknown' },
 ])(
-  'saves changed files when a conversation without an environment ends ($mode; notice rejected=$rejectNotice)',
-  async ({ mode, rejectNotice }) => {
+  'saves changed files when a conversation without an environment ends ($mode; notice fault=$fault)',
+  async ({ mode, fault }) => {
     const { ports, close } = openSqliteStorage()
     onTestFinished(close)
     const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
@@ -107,8 +118,7 @@ it.each([
     const commit = 'a'.repeat(40)
     const objects = new InMemoryObjectStore()
     const report = vi.fn()
-    if (rejectNotice)
-      report.mockRejectedValueOnce(Object.assign(new Error('notice unsent'), { posted: false }))
+    rejectNotice(report, fault)
     const sdk = new FakeManagedAgentsSdk()
     const capture = vi.spyOn(sdk, 'capturePatch').mockResolvedValueOnce('changed files')
     const provider = new ManagedAgentsSandboxProvider({
@@ -124,6 +134,7 @@ it.each([
       },
       ...(mode !== 'stream' && { continuation: control }),
     })
+    const results = vi.spyOn(provider, 'result')
     const start = provider.startJob.bind(provider)
     provider.startJob = async request => {
       const job = await start(request)
@@ -135,7 +146,7 @@ it.each([
       capture: (thread, box) =>
         provider.captureChanges(box.sandboxId, {
           thread,
-          repo: box.repo ?? '',
+          repo: box.repo ?? repo,
           commit: box.commit,
         }),
     }
@@ -157,16 +168,39 @@ it.each([
       await continueRun({ ...deps, resume, control, sandboxes }, { ...q(1), runId }, 5000)
     }
     expect(await store.get(jobKey(thread))).toMatchObject({ state: 'stopped', commit })
-    expect(report).toHaveBeenCalledTimes(rejectNotice ? 2 : 1)
+    expect(report).toHaveBeenCalledTimes(fault.startsWith('unsent') ? 2 : 1)
     expect(report).toHaveBeenLastCalledWith(thread, expect.objectContaining({ status: 'saved' }))
     expect([...objects.objects.values()]).toEqual(['changed files'])
     expect(await patches.get(teamId, channelId, report.mock.calls[0]![1].name)).toMatchObject({
       repo,
       baseCommit: commit,
     })
-    await ask('start over')
-    expect(sdk.opened).toHaveLength(2)
-    expect(report).toHaveBeenCalledTimes(rejectNotice ? 2 : 1)
+    if (fault === 'unknown' || fault === 'unsent twice') {
+      expect(await results.mock.results.at(-1)?.value).toMatchObject({ status: 'failed' })
+      expect(await store.get(jobKey(thread))).toMatchObject({
+        agent: 'managed-agents',
+        state: 'stopped',
+        capturePendingUntil: expect.any(Number),
+      })
+      const stop = () => stopIdleSandbox({ sandboxes, stop: vi.fn() }, thread)
+      if (fault === 'unknown') {
+        await expect(stop()).rejects.toThrow('Patch notice delivery unconfirmed')
+        expect(await store.get(jobKey(thread))).toMatchObject({
+          capturePendingUntil: expect.any(Number),
+        })
+        expect(report).toHaveBeenCalledOnce()
+      } else {
+        expect(await stop()).toBe(true)
+        expect((await store.get(jobKey(thread)))?.capturePendingUntil).toBeUndefined()
+        expect(report).toHaveBeenCalledTimes(3)
+      }
+      expect(capture).toHaveBeenCalledOnce()
+      expect(objects.objects.size).toBe(1)
+    } else {
+      await ask('start over')
+      expect(sdk.opened).toHaveLength(2)
+      expect(report).toHaveBeenCalledTimes(fault === 'unsent once' ? 2 : 1)
+    }
   },
 )
 
@@ -247,6 +281,61 @@ describe('continueRun', () => {
     expect(t.publisher.replies.at(-1)?.text).toContain(capped ? RUN_CAP_TEXT : 'answer')
     expect(await checkpoints.get(group, 'run-s')).toBeUndefined()
   })
+
+  it.each(['unchanged', 'failed'] as const)(
+    'settles a known %s capture after transient ledger failure',
+    async outcome => {
+      const { ports, close } = openSqliteStorage()
+      onTestFinished(close)
+      const { patches } = ports.execution
+      const objects = new InMemoryObjectStore()
+      const capturePatch = vi.fn(async () => {
+        if (outcome === 'failed') throw new Error('capture denied')
+        return null
+      })
+      const report = vi.fn()
+      const set = ports.integrity.setOperationStatus.bind(ports.integrity)
+      let failed = false
+      vi.spyOn(ports.integrity, 'setOperationStatus').mockImplementation(
+        async (id, status, detail) => {
+          if (!failed && (await ports.integrity.getOperation(id))?.type === 'capture_patch') {
+            failed = true
+            throw new Error('ledger unavailable')
+          }
+          await set(id, status, detail)
+        },
+      )
+      const provider = new ManagedAgentsSandboxProvider({
+        sdk: Object.assign(new FakeManagedAgentsSdk(), { capturePatch }),
+        resolveMount: async () => ({ commit: 'a'.repeat(40), skills: [] }),
+        patches: {
+          store: objects,
+          patches,
+          integrity: ports.integrity,
+          retentionDays: 7,
+          maxBytes: 512,
+          report,
+        },
+      })
+      const workspace = {
+        thread: { teamId: message.teamId, channelId: message.channelId, threadTs: '1.1' },
+        repo: 'org/skill',
+        commit: 'a'.repeat(40),
+      }
+      await provider.captureChanges('s', workspace)
+      await provider.captureChanges('s', workspace)
+      expect(capturePatch).toHaveBeenCalledOnce()
+      expect(report).toHaveBeenCalledTimes(outcome === 'failed' ? 1 : 0)
+      expect(objects.objects.size).toBe(0)
+      const { recorded } = await ports.integrity.runOperations('s')
+      expect(recorded).toContainEqual(
+        expect.objectContaining({
+          type: 'capture_patch',
+          status: outcome === 'failed' ? 'failed' : 'verified',
+        }),
+      )
+    },
+  )
 
   it('does not replay an ambiguous notice, retaining its named archive and the unfinished checkpoint', async () => {
     const { ports, close } = openSqliteStorage()
