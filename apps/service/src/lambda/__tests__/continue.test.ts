@@ -11,7 +11,7 @@ import {
   type ResumeOutcome,
   type ResumeRequest,
 } from '@learnn/execution'
-import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
+import { FakeManagedAgentsSdk, InMemoryFakeSandboxProvider } from '@learnn/execution/test-utils'
 import { InMemoryObjectStore } from '@learnn/integrity'
 import type { ThreadKey, ThreadSandbox } from '@learnn/shared'
 import { jobKey, runConversation, type ThreadSandboxes } from '@learnn/session'
@@ -431,6 +431,56 @@ describe('the thread sandbox of a continued run (#165)', () => {
       results: [{ at: 1000, text: 'answer' }],
     })
   })
+
+  it.each(['completed', 'failed'] as const)(
+    'preserves a zero-idle restore once across a worker handoff only when %s',
+    async status => {
+      const { ports, close } = openSqliteStorage()
+      onTestFinished(close)
+      const store = ports.execution.threadSandboxes
+      const patch = { name: 'app-20261225-abcdef123456', baseCommit: 'a'.repeat(40) }
+      const key = { ...message, threadTs: '1.1' }
+      const repo = 'org/app'
+      const logger = createLogger('silent')
+      const provider = new InMemoryFakeSandboxProvider()
+      const start = provider.startJob.bind(provider)
+      const requested: (typeof patch | undefined)[] = []
+      provider.startJob = async request => {
+        requested.push(request.patch)
+        const job = await start(request)
+        await provider.complete(job.jobId)
+        return {
+          ...job,
+          restored: {
+            state: 'new-sandbox',
+            commit: request.patch?.baseCommit ?? 'b'.repeat(40),
+          },
+        }
+      }
+      const result = provider.result.bind(provider)
+      let handedOff = true
+      provider.result = async id => ({
+        ...(await result(id)),
+        ...(handedOff && { yielded: true as const }),
+      })
+      const { deps } = setup({ ...done, status })
+      const sandboxes = { store, now: () => 1000 }
+      const ask = (restore?: typeof patch) =>
+        runConversation(
+          { sandbox: { provider, logger, progress: deps.chat.progress }, sandboxes, logger },
+          { thread: key, userId: message.userId, repo, prompt: 'work', ...(restore && { patch: restore }) },
+        )
+      await ask(patch)
+      const active = await store.get(thread)
+      expect(active?.state).toBe('active')
+      await deps.control.checkpoints.put(checkpoint({ sessionId: active!.sandboxId }))
+      await continueRun({ ...deps, sandboxes }, q(1), 5000)
+      handedOff = false
+      await ask()
+      await ask()
+      expect(requested).toEqual([patch, status === 'completed' ? patch : undefined, undefined])
+    },
+  )
 
   it('captures an older checkpoint without a snapshot or one-shot metadata', async () => {
     const sandbox: ThreadSandbox = {
