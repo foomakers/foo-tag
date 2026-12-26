@@ -176,6 +176,49 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
   })
 
+  it.each(['consume', 'complete', 'process'])(
+    'revokes a message delivered during author deletion via %s',
+    async change => {
+      const first = event(1)
+      await inputs.register(first)
+      expect(await inputs.lease(first)).toBe(true)
+      let delivered = false
+      const table = interceptWrites(test.table, async apply => {
+        if (!delivered) {
+          delivered = true
+          if (change === 'process') await inputs.markProcessed(first)
+          else {
+            expect(await inputs.consumeText(first)).toBe(first.text)
+            if (change === 'complete') expect(await inputs.complete(first)).toBe(true)
+          }
+        }
+        return apply()
+      })
+      const result = await new DynamoInputStore(table).remove({ ...first, userId: first.authorId })
+      const query = { ...conv, limit: 10, deliveredOnly: true }
+      expect(await inputs.readConversation({ ...query, excludeRevoked: true })).toEqual([])
+      expect(await inputs.readConversation(query)).toEqual([first])
+      expect(result).toBe('revoked')
+    },
+  )
+
+  it('does not revoke a delivered replacement after a refused author deletion', async () => {
+    const first = event(1)
+    const key = { ...first, userId: first.authorId }
+    await inputs.register(first)
+    const replacement = { ...first, text: 'new registration' }
+    const table = interceptWrites(test.table, async apply => {
+      expect(await inputs.remove(key)).toBe('removed')
+      await inputs.register(replacement)
+      await inputs.markProcessed(replacement)
+      return apply()
+    })
+    expect(await new DynamoInputStore(table).remove(key)).toBe('unknown')
+    expect(await inputs.readConversation({ ...conv, limit: 1, excludeRevoked: true })).toEqual([
+      replacement,
+    ])
+  })
+
   it.each(['replace', 'reject', 'process', 'consume', 'drain', 'discard'])(
     'refuses a stale batch after %s and retries only surviving registrations',
     async change => {
