@@ -173,7 +173,8 @@ describe('restore a named patch', () => {
   const other = 'org/other'
   const channel = (repos: string[]) => ({ allowed: repos, defaultRepo: other })
 
-  it('gives the first code request the restored files exactly once at zero idle minutes', async () => {
+  const zeroIdle = ['pi', 'no environment', 'claude-code'] as const
+  it.each(zeroIdle)('restores once at zero idle minutes with %s', async mode => {
     const root = mkdtempSync(join(tmpdir(), 'pi-restore-'))
     onTestFinished(() => rmSync(root, { recursive: true, force: true }))
     const git = (...args: string[]) =>
@@ -188,13 +189,24 @@ describe('restore a named patch', () => {
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'base')
     const commit = git('rev-parse', 'HEAD')
     const clone = gitWorkspace({ root, cloneUrl: () => pathToFileURL(root).href })
-    const { say, ports, integrity, deps } = setup('pi', { minutes: 0 })
+    const claude = mode === 'claude-code'
+    const { say, ports, integrity, deps } = claude ? setup(mode) : setup('pi', { minutes: 0 })
+    if (mode === 'no environment')
+      deps.planStart = async () => ({ ok: true, provider: 'docker-pi' })
     const runtime = new FakeDockerRuntime()
     const names: string[] = []
     const objects = new Map<string, string>()
     let workspace: string
     const provider = new DockerPiSandboxProvider({
       ...fakeProviderProxies(),
+      agents: {
+        getAgent: async () => ({
+          id: 'claude-code',
+          state: 'active',
+          default: false,
+          image: 'foo-claude-code:2.1.358',
+        }),
+      },
       lifecycle: new DockerLifecycle(runtime),
       image: 'learnn/pi:1.4.0',
       resolveMount: async () => ({ commit, skills: [] }),
@@ -218,7 +230,9 @@ describe('restore a named patch', () => {
       mounted.push(readFileSync(file, 'utf8'))
       if (mounted.length === 1) writeFileSync(file, 'unsaved')
       if (mounted.length === 3) writeFileSync(file, 'more changes')
-      runtime.pis.get(job.jobId)!.settle()
+      const io = runtime.pis.get(job.jobId)!
+      if (claude) io.emit({ type: 'result', subtype: 'success', is_error: false, result: 'done' })
+      else io.settle()
       return job
     }
     deps.patches = ports.patches
