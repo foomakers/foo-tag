@@ -25,7 +25,7 @@ export async function preparePatch(
   if (!service || !thread) return
   const { teamId, channelId, threadTs } = thread
   const { repo } = request
-  const restoredHash = restored && request.keep?.minutes === 0 && hashOf(restored)
+  const restoredHash = restored && !request.keep?.minutes && hashOf(restored)
   const gitDir = await mkdtemp(join(tmpdir(), 'footag-base-'))
   const dispose = () => rm(gitDir, { recursive: true, force: true })
   try {

@@ -268,7 +268,7 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
       const notice = presentRestore(job.restored, patch.name)
       if (notice) record = { ...record, notice }
     }
-    if (run.snapshot?.autoStopMinutes === 0) pendingPatch = request.patch
+    if (autoStopMinutesOf(run.snapshot) === 0) pendingPatch = request.patch
     await quietly(store.put(record))
     return job
   }
