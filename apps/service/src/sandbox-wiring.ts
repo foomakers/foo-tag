@@ -284,6 +284,7 @@ export function sandboxControls({ provider, planner, handoff }: SandboxStarts) {
   const owner = (jobId: string, channelId: string) => provider.ownerOf(jobId) ?? provider(channelId)
   return {
     provider: {
+      stopWaiting: provider.stopWaiting,
       stop: async (jobId: string, channelId: string) => owner(jobId, channelId).stop(jobId),
       result: async (jobId: string, channelId: string) => owner(jobId, channelId).result(jobId),
     },

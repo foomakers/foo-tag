@@ -428,7 +428,7 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     return kept?.box
   }
 
-  private async stopWaiting(key: string): Promise<void> {
+  async stopWaiting(key: string): Promise<void> {
     const box = this.take(key)
     if (!box) return
     await this.remove(box)

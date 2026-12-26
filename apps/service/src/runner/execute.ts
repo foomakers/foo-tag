@@ -32,7 +32,10 @@ export interface ExecuteDeps {
   }
   /** Runs a conversation to its end: its sandbox, its progress message and the locks of its thread. */
   converse: (run: ConversationRun) => Promise<void>
-  provider: { stop: (jobId: string, channelId: string) => Promise<void> }
+  provider: {
+    stop: (jobId: string, channelId: string) => Promise<void>
+    stopWaiting?: (key: string) => Promise<void>
+  }
   publisher: Pick<ConversationPublisher, 'publishInThread'>
   botName: string
   /** Shows the thread as running until the request ends. */
@@ -136,10 +139,9 @@ const failure = ({ notice, reason }: SkillRunResult, botName: string): string =>
 
 /** Stops the container serving the thread; a thread with no run here is a no-op. */
 export async function stopRun(deps: ExecuteDeps, target: StopTarget) {
-  const { jobId, activeRunId } = deps.scope.jobs.get(jobKey(target)) ?? {}
-  if (!jobId) return
-  await deps.provider.stop(jobId, target.channelId).catch((error: unknown) => {
-    // Between runs there may be nothing left to stop: its sandbox had ended already.
-    if (activeRunId !== null) throw error
-  })
+  const key = jobKey(target)
+  const { jobId, activeRunId } = deps.scope.jobs.get(key) ?? {}
+  // A skill can own the latest job while the conversation's container waits.
+  await deps.provider.stopWaiting?.(key)
+  if (jobId && activeRunId !== null) await deps.provider.stop(jobId, target.channelId)
 }
