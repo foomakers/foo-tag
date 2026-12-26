@@ -1,7 +1,7 @@
 import type { EgressDenial, NetworkRules } from '@learnn/shared'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, it, onTestFinished, vi } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { send, temporaryRoot } from '../egress-proxy/__tests__/client.js'
 import { createEgressProxy } from '../egress-proxy/socket.js'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
@@ -33,12 +33,14 @@ async function wire(over: Partial<DockerPiProviderDeps> = {}) {
     logger: { warn: () => {}, error: () => {} },
   })
   const leases: Awaited<ReturnType<typeof real.open>>[] = []
-  const open = vi.fn(async (network: NetworkRules) => {
+  const policies: NetworkRules[] = []
+  const open = async (network: NetworkRules) => {
+    policies.push(network)
     const lease = await real.open(network)
     onTestFinished(() => lease.close())
     leases.push(lease)
     return lease
-  })
+  }
   const runtime = new FakeDockerRuntime()
   const reports: unknown[][] = []
   const provider = new DockerPiSandboxProvider({
@@ -51,11 +53,11 @@ async function wire(over: Partial<DockerPiProviderDeps> = {}) {
     stopTimeoutMs: 1,
     ...over,
   })
-  return { root, denials, leases, open, runtime, reports, provider }
+  return { root, denials, leases, policies, runtime, reports, provider }
 }
 
 it('suspends egress while idle and attributes the same socket to the next run', async () => {
-  const { provider, runtime, open, leases, denials } = await wire()
+  const { provider, runtime, policies, leases, denials } = await wire()
   const keep = { key: 'thread', minutes: 30 }
   const first = await provider.startJob({ ...job({ level: 'none' }), keep })
   const { hostPath } = leases[0]!.socket
@@ -70,7 +72,7 @@ it('suspends egress while idle and attributes the same socket to the next run', 
     keep: { ...keep, resume: { sandboxId: first.jobId } },
   })
   expect(next).toMatchObject({ restored: { state: 'same-sandbox' } })
-  expect(open).toHaveBeenCalledTimes(1)
+  expect(policies).toEqual([{ level: 'none' }])
   expect(runtime.commands.get(first.jobId)!.join(' ')).toContain('/run/egress-proxy.sock')
   expect((await refused()).status).toBe(403)
   expect(denials).toMatchObject([{ run: `run-${next.jobId}`, reason: 'network-none' }])
@@ -78,9 +80,9 @@ it('suspends egress while idle and attributes the same socket to the next run', 
 })
 
 it.each(levels)('mounts the egress socket of the job under %j', async network => {
-  const { provider, runtime, open, leases, denials } = await wire()
+  const { provider, runtime, policies, leases, denials } = await wire()
   const { jobId } = await provider.startJob(job(network))
-  expect(open).toHaveBeenCalledExactlyOnceWith(network)
+  expect(policies).toEqual([network])
   const { hostPath } = leases[0]!.socket
   const mount = `type=bind,src=${hostPath},dst=/run/egress-proxy.sock,readonly`
   const { args } = runtime.created[0]!
@@ -97,9 +99,9 @@ it.each([
   ['an environment without rules', job()],
   ['no environment', { channelId: 'C1', repo: 'o/r', prompt: 'go' }],
 ])('keeps the two sockets of before for %s', async (_, request) => {
-  const { provider, runtime, open } = await wire()
+  const { provider, runtime, policies } = await wire()
   const { jobId } = await provider.startJob(request)
-  expect(open).not.toHaveBeenCalled()
+  expect(policies).toEqual([])
   expect(runtime.created[0]!.args.filter(a => a.startsWith('type=bind'))).toHaveLength(3)
   expect(runtime.commands.get(jobId)!.join(' ')).not.toContain('egress-proxy.sock')
   await provider.stop(jobId)

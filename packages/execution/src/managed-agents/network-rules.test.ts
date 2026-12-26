@@ -1,6 +1,6 @@
 import type { NetworkRules } from '@learnn/shared'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { FakeManagedAgentsSdk } from '../test-utils/index.js'
 import { ManagedAgentsSandboxProvider, type Continuation } from './provider.js'
@@ -58,12 +58,10 @@ describe.each([
     await start(none)
     const paused = Promise.withResolvers<void>()
     const resume = Promise.withResolvers<void>()
-    const open = sdk.openSession.bind(sdk)
-    vi.spyOn(sdk, 'openSession').mockImplementationOnce(async definition => {
+    sdk.beforeNextOpen = async () => {
       paused.resolve()
       await resume.promise
-      return open(definition)
-    })
+    }
     const restricted = start(none)
     await paused.promise
     await start({ level: 'open' })
@@ -100,11 +98,10 @@ describe.each([
     const job = { ...request, snapshot: { ...base, network } }
     await provider.startJob(job)
     await provider.startJob({ ...request, snapshot: base })
-    const provision = vi.spyOn(sdk, 'provisionEnvironment')
-    provision.mockRejectedValueOnce(new ManagedAgentsSessionError('missing', 404))
+    sdk.missingCloudId = 'env_1'
     const { jobId } = await provider.startJob(job)
     const fresh = { name: 'foo-tag e1', network }
-    expect(provision.mock.calls).toEqual([[{ ...fresh, cloudId: 'env_1' }], [fresh]])
+    expect(sdk.provisionAttempts).toEqual([fresh, { ...fresh, cloudId: 'env_1' }, fresh])
     expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_2', network })
     expect(sdk.opened.at(-1)?.environment.cloudId).toBe('env_2')
     expect(logs.at(-1)?.[0]).toMatchObject({ sessionId: jobId, cloudId: 'env_2', network })
@@ -114,10 +111,9 @@ describe.each([
     const { sdk, provider, logs, store } = setup()
     const job = { ...request, snapshot: { ...base, network } }
     await provider.startJob(job)
-    const provision = vi.spyOn(sdk, 'provisionEnvironment')
-    provision.mockRejectedValue(new ManagedAgentsSessionError('failed', status))
+    sdk.provisionError = new ManagedAgentsSessionError('failed', status)
     await expect(provider.startJob(job)).rejects.toMatchObject({ status })
-    expect(provision).toHaveBeenCalledTimes(status === 404 ? 2 : 1)
+    expect(sdk.provisionAttempts.slice(1)).toHaveLength(status === 404 ? 2 : 1)
     expect(await store.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_1', network })
     expect(sdk.opened).toHaveLength(1)
     expect(logs).toHaveLength(1)

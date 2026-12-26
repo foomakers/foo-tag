@@ -1,9 +1,9 @@
 import { AsyncQueue } from '../managed-agents/async-queue.js'
-import type { NetworkRules } from '@learnn/shared'
 import {
   ManagedAgentsSessionError,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
+  type ProvisionEnvironmentRequest,
   type HistoryEntry,
   type ManagedAgentsSession,
   type SessionDefinition,
@@ -29,16 +29,19 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   readonly opened: SessionDefinition[] = []
   /** Set to make the next `openSession` throw (session-open-fails edge case). */
   openError: Error | undefined
+  beforeNextOpen: (() => Promise<void>) | undefined
 
-  /** Every provisioning asked, in order; a new cloud environment is `env_<n>`. */
-  readonly provisioned: { cloudId?: string | undefined; name: string; network: NetworkRules }[] = []
+  readonly provisionAttempts: ProvisionEnvironmentRequest[] = []
+  readonly provisioned: ProvisionEnvironmentRequest[] = []
+  missingCloudId: string | undefined
   /** Set to make provisioning throw. */
   provisionError: Error | undefined
 
-  async provisionEnvironment(
-    request: FakeManagedAgentsSdk['provisioned'][number],
-  ): Promise<string> {
+  async provisionEnvironment(request: ProvisionEnvironmentRequest): Promise<string> {
+    this.provisionAttempts.push(request)
     if (this.provisionError !== undefined) throw this.provisionError
+    if (request.cloudId && request.cloudId === this.missingCloudId)
+      throw new ManagedAgentsSessionError('missing', 404)
     this.provisioned.push(request)
     return request.cloudId ?? `env_${this.provisioned.length}`
   }
@@ -47,6 +50,9 @@ export class FakeManagedAgentsSdk implements ManagedAgentsSdk {
   private counter = 0
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
+    const before = this.beforeNextOpen
+    this.beforeNextOpen = undefined
+    if (before) await before()
     if (this.openError !== undefined) throw this.openError
     const sessionId = `fake-session-${++this.counter}`
     this.opened.push(definition)
