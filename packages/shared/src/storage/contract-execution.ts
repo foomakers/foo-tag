@@ -56,6 +56,40 @@ export function describeExecutionContract(factory: StorageFactory): void {
     })
     describeCheckpoints(factory)
     describeThreadSandboxes(factory)
+    describePatches(factory)
+  })
+}
+
+function describePatches(factory: StorageFactory): void {
+  const patch = {
+    teamId: 'T1',
+    channelId: 'C1',
+    name: 'app-20261225-ab12',
+    repo: 'org/app',
+    baseCommit: 'a'.repeat(40),
+    objectKey: 'patches/123',
+    hash: 'b'.repeat(64),
+    expiresAt: 1_800_000_000_123,
+  }
+
+  it('scopes named patches to both the workspace and the channel', async () => {
+    const { patches } = await fresh(factory)
+    for (const record of [patch, { ...patch, teamId: 'T2' }, { ...patch, channelId: 'C2' }]) {
+      const { teamId, channelId, name } = record
+      expect(await patches.get(teamId, channelId, name)).toBeUndefined()
+      expect((await patches.create(record)).applied).toBe(true)
+      expect(await patches.get(teamId, channelId, name)).toEqual(record)
+    }
+  })
+
+  it('never overwrites a named patch when two saves race', async () => {
+    const { patches } = await fresh(factory)
+    const records = [patch, { ...patch, objectKey: 'patches/456' }]
+    const results = await Promise.all(records.map(row => patches.create(row)))
+    expect(results.filter(result => result.applied)).toHaveLength(1)
+    expect(await patches.get(patch.teamId, patch.channelId, patch.name)).toEqual(
+      records[results.findIndex(result => result.applied)],
+    )
   })
 }
 

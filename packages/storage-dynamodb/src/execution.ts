@@ -2,6 +2,8 @@ import type {
   ActiveRun,
   ExecutionStore,
   ModelProxyAudit,
+  PatchRecord,
+  PatchRepository,
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
@@ -11,7 +13,7 @@ import type {
   ThreadSandbox,
   ThreadSandboxRepository,
 } from '@learnn/shared'
-import type { Table } from './client.js'
+import type { Item, Table } from './client.js'
 import { P, pad } from './keys.js'
 
 /** Appends are chained per process so concurrent calls keep call order; `seq` orders across processes. */
@@ -131,9 +133,23 @@ const threadSandboxes = (t: Table): ThreadSandboxRepository => {
   }
 }
 
+const patches = (t: Table): PatchRepository => ({
+  create: async patch => {
+    const sk = JSON.stringify([patch.teamId, patch.channelId, patch.name])
+    const applied = await t.put({ pk: P.patches, sk, patch }, 'attribute_not_exists(pk)')
+    return applied ? { applied: true, value: undefined } : { applied: false, reason: 'name-taken' }
+  },
+  get: async (teamId, channelId, name) => {
+    const sk = JSON.stringify([teamId, channelId, name])
+    const item = await t.get<Item & { patch: PatchRecord }>(P.patches, sk)
+    return item?.patch
+  },
+})
+
 export const executionStore = (t: Table): ExecutionStore => ({
   proxyAudit: new DynamoAuditSink(t),
   modelAudit: new DynamoModelAudit(t),
   runCheckpoints: new DynamoRunCheckpoints(t),
   threadSandboxes: threadSandboxes(t),
+  patches: patches(t),
 })

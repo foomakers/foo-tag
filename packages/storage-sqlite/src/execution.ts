@@ -2,6 +2,8 @@ import type {
   ActiveRun,
   ExecutionStore,
   ModelProxyAudit,
+  PatchRecord,
+  PatchRepository,
   ProxyAuditRecord,
   ProxyAuditSink,
   ProxyCallMetadata,
@@ -135,6 +137,31 @@ function threadSandboxes(db: Db): ThreadSandboxRepository {
   }
 }
 
+function patches(db: Db): PatchRepository {
+  db.exec(`CREATE TABLE IF NOT EXISTS patches (
+    team_id TEXT NOT NULL, channel_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY (team_id, channel_id, name)
+  )`)
+  const insert = db.prepare(`INSERT INTO patches (team_id, channel_id, name, body)
+    VALUES (?, ?, ?, ?) ON CONFLICT (team_id, channel_id, name) DO NOTHING`)
+  const select = db.prepare(
+    'SELECT body FROM patches WHERE team_id = ? AND channel_id = ? AND name = ?',
+  )
+  return {
+    create: async patch => {
+      const { teamId, channelId, name } = patch
+      const { changes } = insert.run(teamId, channelId, name, JSON.stringify(patch))
+      return changes
+        ? { applied: true, value: undefined }
+        : { applied: false, reason: 'name-taken' }
+    },
+    get: async (teamId, channelId, name) => {
+      const row = select.get(teamId, channelId, name) as { body: string } | undefined
+      return row && (JSON.parse(row.body) as PatchRecord)
+    },
+  }
+}
+
 /** The execution ports over one database, with their tables applied. */
 export function executionStore(db: Db): ExecutionStore {
   return {
@@ -142,5 +169,6 @@ export function executionStore(db: Db): ExecutionStore {
     modelAudit: new ProxyAuditStore(db),
     runCheckpoints: new SqliteRunCheckpoints(db),
     threadSandboxes: threadSandboxes(db),
+    patches: patches(db),
   }
 }

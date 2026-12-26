@@ -1,5 +1,6 @@
 import type { AgentId, SandboxSnapshot } from '../environment.js'
 import type { Readable } from '../read.js'
+import type { WriteOutcome } from './index.js'
 import type { UncertainOperation } from './integrity.js'
 
 export type ProxyAuditOutcome =
@@ -130,10 +131,30 @@ export interface ThreadSandboxRepository {
   list(): Promise<ThreadSandbox[]>
 }
 
-/** Execution ports: the proxies' audit logs, the run checkpoints and the thread sandboxes. */
+/** Metadata for a verified patch. Keep the record after the object expires. */
+export interface PatchRecord {
+  readonly teamId: string
+  readonly channelId: string
+  readonly name: string
+  readonly repo: string
+  readonly baseCommit: string
+  readonly objectKey: string
+  readonly hash: string
+  /** Epoch milliseconds. */
+  readonly expiresAt: number
+}
+
+export interface PatchRepository {
+  /** Conditional write: create only if the name is unused in this team's channel. */
+  create(patch: PatchRecord): Promise<WriteOutcome>
+  get(teamId: string, channelId: string, name: string): Promise<PatchRecord | undefined>
+}
+
+/** Execution ports: audit logs, run checkpoints, thread sandboxes and named patches. */
 export interface ExecutionStore {
   readonly proxyAudit: ProxyAuditSink
   readonly modelAudit: ModelProxyAudit
   readonly runCheckpoints: RunCheckpointRepository
   readonly threadSandboxes: ThreadSandboxRepository
+  readonly patches: PatchRepository
 }

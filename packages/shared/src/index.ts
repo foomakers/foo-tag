@@ -235,6 +235,8 @@ export {
   type RunCheckpointRepository,
   type ThreadSandbox,
   type ThreadSandboxRepository,
+  type PatchRecord,
+  type PatchRepository,
   type UncertainWrite,
   type UnavailableReason,
   connectorCallRecordSchema,
