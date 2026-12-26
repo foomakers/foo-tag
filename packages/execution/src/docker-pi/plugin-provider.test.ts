@@ -14,7 +14,11 @@ const plugin = (name: string): PluginSkill => ({
 })
 const request = { channelId: 'C1', repo: 'o/r', prompt: 'go' }
 
-async function setup(plugins: PluginSkill[], unreadable: string[] = []) {
+async function setup(
+  plugins: PluginSkill[],
+  unreadable: string[] = [],
+  reservedSkillNames: string[] = [],
+) {
   const root = await mkdtemp(join(tmpdir(), 'pp-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const [workspace, copied] = [join(root, 'job'), join(root, 'plugins')] as const
@@ -28,6 +32,7 @@ async function setup(plugins: PluginSkill[], unreadable: string[] = []) {
     resolveMount: async () => ({
       commit: 'c0ffee',
       skills: ['.claude/skills/own/SKILL.md'],
+      reservedSkillNames: [...reservedSkillNames],
       plugins,
     }),
     prepareWorkspace: async () => workspace,
@@ -141,6 +146,28 @@ it('enables a plugin in the original mount of a sandbox started without plugins'
     expect(skillsOf(runtime.commands.get(sandboxId))).toContain(
       '/plugins/acme/skills/p/skills/notes/SKILL.md',
     )
+  } finally {
+    await provider.stop(next.jobId)
+  }
+})
+
+it('keeps names reserved by the pinned clone when the upstream skills change', async () => {
+  const plugins: PluginSkill[] = []
+  const names = ['existing', 'broken']
+  const { provider, runtime, copies } = await setup(plugins, [], names)
+  const keep = { key: 't', minutes: 5 }
+  const { jobId: sandboxId } = await provider.startJob({ ...request, keep })
+  runtime.pis.get(sandboxId)!.settle()
+  await Array.fromAsync(provider.events(sandboxId))
+  names.length = 0
+  plugins.push(plugin('existing'), plugin('broken'))
+  const next = await provider.startJob({ ...request, keep: { ...keep, resume: { sandboxId } } })
+  try {
+    expect(next.restored?.state).toBe('same-sandbox')
+    expect(skillsOf(runtime.commands.get(sandboxId))).toEqual([
+      '/workspace/.claude/skills/own/SKILL.md',
+    ])
+    expect(copies()).toBe(1)
   } finally {
     await provider.stop(next.jobId)
   }
