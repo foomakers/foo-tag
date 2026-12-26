@@ -9,7 +9,10 @@ import {
   type ManagedAgentsProviderDeps,
   ManagedAgentsSandboxProvider,
   ManagedAgentsSessionError,
+  type ReportLeftOut,
   type SandboxProvider,
+  type SessionMount,
+  type StartJobRequest,
 } from '@learnn/execution'
 import { parseRepo } from '@learnn/session'
 import { githubNow, githubTokensFor, readTokenFor, type GitHubSource } from './github-access.js'
@@ -54,6 +57,7 @@ interface ProviderOptions {
   tokens?: GitHubSource | undefined
   /** The sandbox settings; default `process.env`. */
   env?: NodeJS.ProcessEnv | undefined
+  onLeftOut?: ReportLeftOut | undefined
   /** Builds docker-pi where containers run; absent in Lambda. */
   docker?: (() => JobOwner) | undefined
   /** Connector tools of the Managed Agents runs; docker-pi gets them from `docker`. */
@@ -72,15 +76,13 @@ export function configuredProvider(
    * The checkout's commit and skills for a repository; failing falls back to the remote head,
    * `null` refuses a repository no channel may use.
    */
-  checkedOut?: (
-    repo: string,
-  ) => Promise<{ commit: string; skills: readonly string[] } | null> | null,
+  checkedOut?: (repo: string, request?: StartJobRequest) => Promise<SessionMount | null> | null,
   options: ProviderOptions = {},
 ) {
   const { continuation, tokens = githubTokensFor(config), env = process.env } = options
-  const { docker, connectors, cloud } = options
-  const resolveMount = async (repo: string) => {
-    const mount = checkedOut?.(repo)
+  const { docker, connectors, cloud, onLeftOut } = options
+  const resolveMount = async (repo: string, request?: StartJobRequest) => {
+    const mount = checkedOut?.(repo, request)
     const checkout = mount && (await mount.catch(() => undefined))
     if (mount === null || checkout === null) throw new Error('Unbound repository')
     if (checkout) return checkout
@@ -101,6 +103,7 @@ export function configuredProvider(
       ...(connectors && { connectors }),
       ...(cloud && { cloud }),
       resolveMount,
+      onLeftOut,
     }))
   const factories = {
     'managed-agents': openManaged,

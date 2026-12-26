@@ -1,7 +1,7 @@
 ---
 title: 'Cómo funciona'
 description: 'Adaptadores de canal, triaje, un sandbox por job, skills del repositorio, almacenamiento intercambiable.'
-sourceRevision: 05b5c5addbbe
+sourceRevision: 32a2ac20358e
 ---
 
 ## Visión general del sistema
@@ -82,7 +82,35 @@ Cada job recibe su propio sandbox con un clon del repositorio del hilo en un com
 
 ## Skills del repositorio
 
-Las skills se cargan solo desde el repositorio clonado (por ejemplo `.claude/skills` o `.agents/skills`) y se validan. Los conectores y niveles que declara una skill delimitan lo que puede hacer.
+Las skills proceden del repositorio clonado (por ejemplo `.claude/skills` o `.agents/skills`) y se validan. Los conectores y niveles que declara una skill delimitan lo que puede hacer.
+
+### Skills de plugins
+
+Las skills compartidas también pueden venir de un **marketplace**: un repositorio de GitHub con un archivo `.claude-plugin/marketplace.json`, cuyos plugins tienen cada uno una carpeta `skills/`. En el stack serverless, un admin de la organización los gestiona en la página **Plugins e Agents** de la consola.
+
+![Página “Plugins e Agents” de la consola: un marketplace fijado en a1b2c3d con el botón Aggiorna, un plugin activo en todos los canales, uno activo en #product, uno apagado con dos problemas en sus skills y uno no compatible](/images/console/plugins.png)
+
+1. **Da acceso.** Instala la GitHub App en el repositorio del marketplace. Solo necesita leer su contenido.
+2. **Añádelo.** Elige **+ Marketplace git** y escribe `owner/name`. Se rechaza si la App no tiene acceso o si no hay un manifiesto válido. Una vez añadido, queda fijado en su commit actual y todos los plugins están apagados.
+3. **Activa un plugin.** **Attiva** ofrece todos los canales o los elegidos. En esos canales `skills` lista sus skills y `run <skill>:` las inicia, en cualquier repositorio del canal.
+4. **Actualízalo.** Un commit nuevo no cambia nada por sí solo. **Aggiorna** compara el commit fijado con el último de la rama por defecto, o con uno que escribas, y **Fissa** lo mueve. Lo usan los sandboxes posteriores.
+5. **Vuelve atrás.** Pon cada plugin en **Spento**: solo quedan las skills del repositorio. No se borra nada.
+
+![Diálogo de actualización de a1b2c3d a b2c3d4e: release-notes se elimina y se apagará, onboarding es nuevo y está apagado, planning tiene una skill nueva y una modificada](/images/console/plugins-update.png)
+
+- **Mismo nombre.** Prevalece la skill del repositorio. Si dos plugins comparten el nombre de una skill, ninguno la aporta. `skills` indica qué queda fuera y por qué.
+- **Plugins eliminados.** La comparación los muestra primero. Se apagan con la actualización y siguen apagados si vuelven.
+- **Mismos límites.** Solo se toma `skills/`: ni hooks, ni comandos, ni servidores MCP. Un plugin no concede nada, así que el canal conserva sus Connectors. Una skill de un plugin puede usar esos Connectors, incluidas las escrituras habilitadas. Solo la actualización automática del refinamiento está reservada a las skills del repositorio.
+- **No compatible.** Un plugin con origen en otro repositorio aparece en la lista, pero no se puede activar: el commit fijado no lo cubre.
+
+La forma en que las skills llegan al sandbox depende de su agente:
+
+| Agente | Entrega | Si falla |
+| --- | --- | --- |
+| Managed Agents | Una skill personalizada en Anthropic, con una versión por commit fijado. La sesión indica esa versión y la mantiene. | Una skill rechazada se marca en la página. El sandbox arranca sin ella y se avisa en el hilo. |
+| pi | Una copia de solo lectura fuera del clon, leída en el commit fijado en cada ejecución. | Si el commit no se puede leer, el sandbox arranca sin esas skills y se avisa en el hilo. |
+
+Tras una actualización, las nuevas versiones deben registrarse primero en Anthropic. Una sesión de Managed Agents iniciada antes arranca sin ellas.
 
 ## Conectores
 

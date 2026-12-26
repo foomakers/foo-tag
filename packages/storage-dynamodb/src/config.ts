@@ -8,11 +8,13 @@ import {
   type ConfigStore,
   type EnvironmentStore,
   type CloudEnvironmentStore,
+  type MarketplaceStore,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
 import { cloudEnvironmentStore, environmentStore } from './environments.js'
 import { P } from './keys.js'
+import { marketplaceStore } from './marketplaces.js'
 import { providerCapOp } from './session-budget.js'
 
 export { seedFromConfig } from '@learnn/shared'
@@ -85,9 +87,12 @@ const chatConfig = (t: Table): Pick<ConfigStore, ChatConfig> => ({
     (await t.query(P.channelDefaults)).map(i => channelDefaultsSchema.parse(i['doc'])),
 })
 
-type NotAssistant = ChatConfig | keyof EnvironmentStore | keyof CloudEnvironmentStore
+type AssistantConfig = Omit<
+  ConfigStore,
+  ChatConfig | keyof EnvironmentStore | keyof CloudEnvironmentStore | keyof MarketplaceStore
+>
 
-const assistantConfig = (t: Table): Omit<ConfigStore, NotAssistant> => ({
+const assistantConfig = (t: Table): AssistantConfig => ({
   putProviderSettings: async settings => {
     const doc = providerSettingsItemSchema.parse(settings)
     await t.put({ pk: P.config, sk: PROVIDERS, doc })
@@ -143,4 +148,5 @@ export const configStore = (t: Table): ConfigStore => ({
   ...assistantConfig(t),
   ...environmentStore(t),
   ...cloudEnvironmentStore(t),
+  ...marketplaceStore(t),
 })

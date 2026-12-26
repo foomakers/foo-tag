@@ -1,7 +1,7 @@
 ---
 title: 'Setup da zero'
 description: 'Checklist end to end per far girare FooTag su un host, con Docker o Claude Managed Agents.'
-sourceRevision: 546f09e8407f
+sourceRevision: d74b633c661e
 ---
 
 Questa pagina configura la **modalità host** con Slack. Per Telegram, DynamoDB o lo stack serverless su AWS Lambda vedi [Infrastruttura](/docs/operations/infrastructure) e il [riferimento configurazione](/docs/operations/configuration). Il servizio è un processo Node che gira **sul tuo host**. Non esiste un Dockerfile né un'immagine del servizio. Docker serve solo al provider `docker-pi`, per i container sandbox dei singoli job. Tutte le chiavi sono nel [riferimento configurazione](/docs/operations/configuration).
@@ -71,7 +71,7 @@ Il repository dichiara dove vanno i risultati, in `.pair/adoption/tech/way-of-wo
 - GitHub Issues is adopted for project management
 ```
 
-oppure `- Linear is adopted for project management, team \`KEY\``. Senza dichiarazione il bot chiede nel thread. Per Linear imposta `LINEAR_API_TOKEN` e `LINEAR_TEAM_KEY` (e `LINEAR_ISSUES_WRITE_TOKEN` per scrivere le issue). Vedi [Collegare un repository](/docs/operations/onboarding).
+oppure `- Linear is adopted for project management, team \`KEY\``. Senza dichiarazione il bot chiede nel thread. Per Linear imposta `LINEAR_API_TOKEN`e`LINEAR_TEAM_KEY`(e`LINEAR_ISSUES_WRITE_TOKEN` per scrivere le issue). Vedi [Collegare un repository](/docs/operations/onboarding).
 
 ## 5. Chiave del modello
 
@@ -160,7 +160,7 @@ Entrano solo gli account verificati del dominio aziendale. Ogni altro account è
 
 Dopo l'accesso la console mostra la navigazione, il nome della persona, il cambio tema ed **Esci**:
 
-![Struttura della console con le voci Setup, Dashboard, Provider AI, Ambienti, Connectors, Canali e Utenti e ruoli nella barra laterale, l’utente fittizio Ada Rossi e il pulsante “Esci”](/images/console/shell.png)
+![Struttura della console con le voci Setup, Dashboard, Provider AI, Ambienti, Connectors, Plugins e Agents, Canali e Utenti e ruoli nella barra laterale, l’utente fittizio Ada Rossi e il pulsante “Esci”](/images/console/shell.png)
 
 **Esci** chiude la sessione su questo dispositivo, non quella di Google. Altrimenti una sessione dura 8 ore. Senza una sessione valida una pagina apre l'accesso e poi torna al link richiesto, mentre l'API risponde 401. Se un accesso non riesce, riprovare è sicuro. Rimuovere la console dallo stack non tocca la chat.
 

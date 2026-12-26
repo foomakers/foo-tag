@@ -1,7 +1,7 @@
 ---
 title: 'Setup von Grund auf'
 description: 'Komplette Checkliste, um FooTag auf einem Host zu betreiben, mit Docker oder Claude Managed Agents.'
-sourceRevision: 546f09e8407f
+sourceRevision: d74b633c661e
 ---
 
 Diese Seite richtet den **Host-Modus** mit Slack ein. Für Telegram, DynamoDB oder den Serverless-Stack auf AWS Lambda siehe [Infrastruktur](/docs/operations/infrastructure) und die [Konfigurationsreferenz](/docs/operations/configuration). Der Dienst ist ein Node-Prozess, der **auf deinem Host** läuft. Es gibt weder ein Dockerfile noch ein Image für den Dienst. Docker wird nur vom Provider `docker-pi` genutzt, für die Sandbox-Container der einzelnen Jobs. Alle Schlüssel stehen in der [Konfigurationsreferenz](/docs/operations/configuration).
@@ -71,7 +71,7 @@ Das Repository legt fest, wohin die Ergebnisse gehen, in seiner Datei `.pair/ado
 - GitHub Issues is adopted for project management
 ```
 
-oder `- Linear is adopted for project management, team \`KEY\``. Ohne Festlegung fragt der Bot im Thread nach. Für Linear setze `LINEAR_API_TOKEN` und `LINEAR_TEAM_KEY` (und `LINEAR_ISSUES_WRITE_TOKEN`, um Issues zu schreiben). Siehe [Ein Repository anbinden](/docs/operations/onboarding).
+oder `- Linear is adopted for project management, team \`KEY\``. Ohne Festlegung fragt der Bot im Thread nach. Für Linear setze `LINEAR_API_TOKEN`und`LINEAR_TEAM_KEY`(und`LINEAR_ISSUES_WRITE_TOKEN`, um Issues zu schreiben). Siehe [Ein Repository anbinden](/docs/operations/onboarding).
 
 ## 5. Modellschlüssel
 
@@ -160,7 +160,7 @@ Nur verifizierte Konten der Unternehmensdomain kommen hinein. Jedes andere Konto
 
 Nach der Anmeldung zeigt die Konsole die Navigation, den Namen der Person, den Themenwechsel und **Esci** (abmelden):
 
-![Grundgerüst der Konsole mit den Einträgen Setup, Dashboard, Provider AI, Ambienti, Connectors, Canali und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
+![Grundgerüst der Konsole mit den Einträgen Setup, Dashboard, Provider AI, Ambienti, Connectors, Plugins e Agents, Canali und Utenti e ruoli in der Seitenleiste, der fiktiven Person Ada Rossi und der Schaltfläche „Esci“](/images/console/shell.png)
 
 **Esci** beendet die Sitzung auf diesem Gerät, nicht die Google-Sitzung. Andernfalls dauert eine Sitzung 8 Stunden. Ohne gültige Sitzung öffnet eine Seite die Anmeldung und kehrt danach zum angeforderten Link zurück, während die API mit 401 antwortet. Schlägt eine Anmeldung fehl, ist ein neuer Versuch unbedenklich. Das Entfernen der Konsole aus dem Stack berührt den Chat nicht.
 

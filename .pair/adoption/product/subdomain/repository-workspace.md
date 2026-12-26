@@ -9,7 +9,8 @@ Give each job a working copy of the channel's repository with its own skills, an
 **Key Capabilities:**
 
 - Per-job clone at a recorded commit
-- Skills loaded only from the clone, validated
+- Repository skills loaded only from the clone, validated
+- Shared skills from plugins of admin-added marketplaces, pinned by commit and switched on per channel; the repository's skill wins a name
 - Issue tracker resolution from the repository (or asked in the thread)
 - Local copy of each bound repository kept up to date — read source for the coordinator and fast clone source for jobs
 - Read-only repository access for the coordinator (local copy or GitHub API)
@@ -21,7 +22,7 @@ Operational necessity that makes the sandbox meaningful; standard techniques.
 Medium — clone time vs the 60 s start target, skill validation, tracker resolution.
 
 **Data Ownership:**
-Local repository copies, clone metadata (commit), per-repository tracker answers.
+Local repository copies, clone metadata (commit), per-repository tracker answers, marketplaces with their pin, where each plugin is on.
 
 **Dependencies:**
 

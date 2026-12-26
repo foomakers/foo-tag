@@ -9,6 +9,8 @@ import type {
 } from '../sandbox-provider.js'
 import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
+import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
+import type { PluginSkill } from '../repository-workspace/skill-validator.js'
 import type { CloudEnvironmentStore, UncertainWrite } from '@learnn/shared'
 import type { ConnectorsFor, SandboxConnectors } from '../sandbox-connectors/bridge.js'
 import {
@@ -55,7 +57,7 @@ const firstPrompt = (request: StartJobRequest) =>
 
 function agentOf(
   { prompt, proposeMemory, snapshot }: StartJobRequest,
-  { skills }: SessionMount,
+  { skills, plugins = [] }: SessionMount,
   connectorTools: readonly CustomTool[],
 ): AgentDefinition {
   const memory = proposeMemory ? [{ type: 'custom' as const, ...memoryTool }] : []
@@ -63,6 +65,7 @@ function agentOf(
   return {
     prompt,
     skills,
+    ...(plugins.length && { pluginSkills: plugins.flatMap(p => p.managed ?? []) }),
     ...(snapshot && {
       model: { id: snapshot.model, ...(snapshot.effort && { effort: snapshot.effort }) },
     }),
@@ -74,6 +77,8 @@ function agentOf(
 export interface SessionMount {
   readonly commit: string
   readonly skills: readonly string[]
+  /** The skills of the plugins on in the channel. */
+  readonly plugins?: readonly PluginSkill[] | undefined
 }
 
 /**
@@ -81,7 +86,7 @@ export interface SessionMount {
  * against and the repository skills loaded. Kept a seam so the commit is pinned
  * by our service (not the provider) — job state stays ours (AC-4, ADR-004).
  */
-export type MountResolver = (repo: string) => Promise<SessionMount>
+export type MountResolver = (repo: string, request?: StartJobRequest) => Promise<SessionMount>
 
 /**
  * Continuation mode (serverless): no live stream and no credential proxy. A run is read from the
@@ -119,6 +124,7 @@ export interface ManagedAgentsProviderDeps {
     ): Promise<AsyncIterable<ManagedAgentsEvent>>
   }
   readonly resolveMount: MountResolver
+  readonly onLeftOut?: ReportLeftOut | undefined
   readonly continuation?: Continuation
   /** Per-job credential-proxy access (#55): endpoint + capability token only. */
   readonly provisionProxy?: () => ProxyAccess | Promise<ProxyAccess>
@@ -254,6 +260,16 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     }
   }
 
+  /** Only plugin skills with a version of the pin are listed: never `latest`. */
+  private async mount(request: StartJobRequest): Promise<SessionMount> {
+    const mount = await this.deps.resolveMount(request.repo, request)
+    const { plugins = [] } = mount
+    const ready = plugins.filter(p => p.managed)
+    const leftOut = plugins.filter(p => !p.managed)
+    await checkPluginSkills(request, { ready, leftOut }, this.deps.onLeftOut)
+    return { ...mount, plugins: ready }
+  }
+
   /** Opens the session and delivers the prompt; the run itself is read later, from history. */
   private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
     const { sdk } = this.deps
@@ -288,7 +304,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   }
 
   private async define(request: StartJobRequest): Promise<SessionDefinition> {
-    const mount = await this.deps.resolveMount(request.repo)
+    const mount = await this.mount(request)
     const cloudId = await this.cloudEnvironment(request)
     return {
       agent: agentOf(request, mount, await this.connectorTools(request)),

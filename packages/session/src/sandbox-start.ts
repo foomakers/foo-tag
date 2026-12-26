@@ -3,6 +3,7 @@ import {
   planSandboxStart,
   type ProposeMemory,
   type SandboxSnapshot,
+  type StartJobRequest,
   type StartPlan,
 } from '@learnn/execution'
 import {
@@ -84,6 +85,8 @@ export interface ConversationRun {
   /** The member who asked; absent ⇒ no Connector tools. */
   userId?: string
   snapshot?: SandboxSnapshot | undefined
+  /** The channel's plugin skills, when another process resolved them. */
+  plugins?: StartJobRequest['plugins']
 }
 
 type ThreadLocks = Pick<ThreadSettingsStore, 'lockRepository' | 'lockSandbox'>
@@ -108,7 +111,7 @@ export async function runConversation(
     threads?: ThreadLocks | undefined
     logger: Logger
   },
-  { thread, repo, prompt, userId, snapshot }: ConversationRun,
+  { thread, repo, prompt, userId, snapshot, plugins }: ConversationRun,
   {
     reaction,
     proposeMemory,
@@ -125,6 +128,7 @@ export async function runConversation(
       prompt,
       ...(userId && { requester: { ...thread, userId } }),
       ...(snapshot && { snapshot }),
+      ...(plugins && { plugins }),
       ...(proposeMemory && { proposeMemory }),
     },
     thread,

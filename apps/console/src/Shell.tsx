@@ -20,6 +20,7 @@ const NAV = [
   { href: '/provider-ai', label: 'Provider AI' },
   { href: '/ambienti', label: 'Ambienti' },
   { href: '/connectors', label: 'Connectors' },
+  { href: '/plugins', label: 'Plugins e Agents' },
   { href: '/canali', label: 'Canali' },
   { href: '/utenti', label: 'Utenti e ruoli' },
 ]

@@ -10,6 +10,7 @@ const script = (path: string) => readFileSync(new URL(path, import.meta.url), 'u
 
 export function modelCommand(
   lease: Pick<ModelLease, 'model' | 'token' | 'socket'> & Partial<Pick<ModelLease, 'pi'>>,
+  /** Container paths of the manifests. */
   skills: readonly string[],
   { setupScript, variables }: Partial<Pick<SandboxSnapshot, 'setupScript' | 'variables'>> = {},
   {
@@ -47,6 +48,6 @@ export function modelCommand(
     // Skip pi.dev startup checks to avoid spurious network denials.
     ...(egress ? ['--offline'] : []),
     ...(effort ? ['--thinking', effort] : []),
-    ...skills.flatMap(skill => ['--skill', '/workspace/' + skill]),
+    ...skills.flatMap(skill => ['--skill', skill]),
   ]
 }

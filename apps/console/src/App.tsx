@@ -6,6 +6,7 @@ import { HomePage } from './HomePage'
 import { LinkPage } from './LinkPage'
 import { ConnectorsPage } from './pages/connectors/ConnectorsPage'
 import { GitHubAppPage } from './pages/github-app/GitHubAppPage'
+import { PluginsPage } from './pages/plugins/PluginsPage'
 import { ProvidersPage } from './pages/providers/ProvidersPage'
 import { SetupPage } from './pages/setup/SetupPage'
 import { AccessRefused, SignIn, Unavailable } from './Screens'
@@ -52,6 +53,7 @@ export function App({ path, fetch, navigate }: AppProps) {
     '/ambienti': <EnvironmentsPage {...props} />,
     '/connectors': <ConnectorsPage {...props} />,
     '/connectors/github-app': <GitHubAppPage {...props} />,
+    '/plugins': <PluginsPage {...props} />,
     '/canali': <ChannelsPage {...props} />,
     '/tune': <TunePage token={url.hash.slice(1)} {...props} />,
     '/utenti': <UsersPage {...props} />,

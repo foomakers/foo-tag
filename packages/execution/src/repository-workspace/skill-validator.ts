@@ -28,6 +28,29 @@ export interface Skill {
   /** The clone-relative manifest path. */
   readonly path: string
   readonly frontmatter: SkillFrontmatter
+  /** Set when it comes from a plugin; `path` is then relative to the marketplace. */
+  readonly plugin?: PluginSkill
+}
+
+/** A plugin skill at its marketplace's pinned commit (ADR-023). Serializable; nothing secret. */
+export interface PluginSkill {
+  /** The marketplace repository. */
+  readonly repo: string
+  readonly commit: string
+  readonly plugin: string
+  readonly name: string
+  /** Its directory in the marketplace. */
+  readonly dir: string
+  /** The Skills API version of this commit; absent when refused or not synced yet. */
+  readonly managed?: { readonly skillId: string; readonly version: string }
+}
+
+/** A plugin skill left out because its name is taken. */
+export interface ExcludedSkill {
+  readonly skill: string
+  /** Taken by the repository, or shared by the plugins in `from`. */
+  readonly reason: 'repository' | 'plugins'
+  readonly from: readonly { readonly repo: string; readonly plugin: string }[]
 }
 
 /** Why a skill was excluded from the runnable set. */
@@ -43,6 +66,7 @@ export interface SkillError {
 export interface SkillSet {
   readonly runnable: readonly Skill[]
   readonly errors: readonly SkillError[]
+  readonly excluded?: readonly ExcludedSkill[]
   /** The catalogue could not be loaded; the empty set says nothing about the repository. */
   readonly unavailable?: boolean
 }

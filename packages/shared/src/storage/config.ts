@@ -6,6 +6,7 @@ import type { ConnectorDefinition } from '../connector-config.js'
 import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 import { networkSchema } from '../network.js'
+import { repositoryNameSchema, type MarketplaceStore } from '../marketplace.js'
 
 /** References to the secrets the console saved, never the values (ADR-018). */
 const slackAccessSchema = z.strictObject({
@@ -50,9 +51,6 @@ export interface ProviderCapChange {
   provider: ProviderId
   capMicro: number | undefined
 }
-
-/** `owner/name` as GitHub spells it. */
-export const repositoryNameSchema = z.string().regex(/^[a-z\d][a-z\d-]*\/[\w.-]+$/i)
 
 /**
  * Absent field = org default (connectors: every enabled one); empty `connectors` = none.
@@ -127,8 +125,8 @@ export interface CloudEnvironmentStore {
   putCloudEnvironment(environmentId: string, cloud: CloudEnvironment): Promise<void>
 }
 
-/** Workspace identity, channel bindings, settings and environments. Each is one JSON document. */
-export interface ConfigStore extends EnvironmentStore, CloudEnvironmentStore {
+/** Workspace identity, channel bindings, settings, environments and marketplaces. Each is one JSON document. */
+export interface ConfigStore extends EnvironmentStore, CloudEnvironmentStore, MarketplaceStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */
