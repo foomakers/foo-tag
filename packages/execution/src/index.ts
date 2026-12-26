@@ -130,6 +130,7 @@ export {
   type BuildTarget,
 } from './agents/install.js'
 export { agentChoices, checkAgentConstraints } from './environment/agent-constraints.js'
+export { checkSubscription, subscriptionIds } from './environment/subscriptions.js'
 export {
   planSandboxStart,
   type SandboxSnapshot,

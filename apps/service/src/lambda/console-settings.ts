@@ -10,6 +10,7 @@ import {
   type GitHubAppAdminDeps,
   type GitHubAppSaveOutcome,
 } from '@learnn/connectors'
+import { subscriptionIds } from '@learnn/execution'
 import {
   checkProviderKey,
   listProviders,
@@ -42,9 +43,6 @@ export const isSettingsRoute = (name: string): name is SettingsRoute =>
   SETTINGS_ROUTES.some(r => r === name)
 
 type Answer = [status: number, body: unknown]
-
-/** Providers used through a subscription inside an environment: listed here, managed by #170. */
-const SUBSCRIPTIONS = ['opencode-go']
 
 /** Built per request: a channel linked meanwhile can be given Connectors. */
 export async function settingsDeps(
@@ -91,7 +89,7 @@ export async function settingsAnswer(
   const { providers, connectors, githubApp } = deps
   switch (route) {
     case 'GET /api/providers':
-      return [200, { ...(await listProviders(providers)), subscriptions: SUBSCRIPTIONS }]
+      return [200, { ...(await listProviders(providers)), subscriptions: subscriptionIds }]
     case 'POST /api/providers':
       return saved(await saveProvider(providers, user.id, body))
     case 'GET /api/connectors': {
