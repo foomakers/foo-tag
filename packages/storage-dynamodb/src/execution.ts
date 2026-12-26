@@ -162,6 +162,15 @@ const threadSandboxes = (t: Table): ThreadSandboxRepository => {
         { ':observed': JSON.stringify(observed) },
       )
     },
+    replaceIfCurrent: async (observed, next) => {
+      if (next.conversation !== observed.conversation) return false
+      return t.put(
+        { pk: P.threadSandboxes, sk: observed.conversation, body: JSON.stringify(next) },
+        '#body = :observed',
+        { '#body': 'body' },
+        { ':observed': JSON.stringify(observed) },
+      )
+    },
     list: async () => (await t.query(P.threadSandboxes)).map(parse),
   }
 }

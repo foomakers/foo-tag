@@ -85,6 +85,13 @@ export async function endCrashedSandboxes(
 
 const withoutNotice = ({ notice: _notice, ...sandbox }: ThreadSandbox): ThreadSandbox => sandbox
 
+function completedRestore(
+  status: SandboxResult['status'] | undefined,
+  pendingPatch: ThreadSandbox['pendingPatch'],
+) {
+  return status === 'completed' && pendingPatch ? { pendingPatch } : {}
+}
+
 /** A run of the thread's sandbox ended: idle when it is kept, with the result a later one is told. */
 export async function recordRunEnd(
   { store, now = Date.now }: ThreadSandboxes,
@@ -120,17 +127,45 @@ export async function stopIdleSandbox(
 ): Promise<boolean> {
   const conversation = jobKey(thread)
   const sandbox = await store.get(conversation)
-  if (!sandbox || sandboxState(sandbox, now()) !== 'idle') return false
-  // The stop and close handlers can run on different workers.
-  if (sandbox.agent === 'managed-agents') {
-    if (!(await store.stopIfIdle(sandbox))) return false
-    await capture?.(thread, sandbox)
-    return true
-  }
+  if (!sandbox) return false
+  if (sandbox.agent === 'managed-agents')
+    return stopManagedSandbox({ store, ...(capture && { capture }), now }, thread, sandbox)
+  if (sandboxState(sandbox, now()) !== 'idle') return false
   if (sandbox.agent === 'pi') await stop(sandbox.sandboxId).catch(() => undefined)
   await endSandbox(store, conversation, sandbox.sandboxId)
   return true
 }
+
+/** The stop and close handlers can run on different workers. Reserve the
+ * teardown against the exact record; a failed claim becomes retryable. */
+async function stopManagedSandbox(
+  { store, capture, now = Date.now }: ThreadSandboxes,
+  thread: ThreadKey,
+  sandbox: ThreadSandbox,
+) {
+  const at = now()
+  if (sandboxState(sandbox, at) !== 'idle' && !captureIsDue(sandbox, at)) return false
+  const claimed = { ...sandbox, state: 'stopped' as const, capturePendingUntil: at + 5 * 60_000 }
+  if (!(await store.replaceIfCurrent(sandbox, claimed))) return false
+  try {
+    await capture?.(thread, sandbox)
+  } catch (error) {
+    await store.replaceIfCurrent(claimed, { ...claimed, capturePendingUntil: at })
+    throw error
+  }
+  await store.replaceIfCurrent(claimed, withoutCapture(claimed))
+  return true
+}
+
+const withoutCapture = ({
+  capturePendingUntil: _capture,
+  ...sandbox
+}: ThreadSandbox): ThreadSandbox => sandbox
+
+const captureIsDue = (sandbox: ThreadSandbox, at: number) =>
+  sandbox.state === 'stopped' &&
+  sandbox.capturePendingUntil !== undefined &&
+  sandbox.capturePendingUntil <= at
 
 type Start = SandboxProvider['startJob']
 /** Opens the sandbox of one run through its provider's `startJob`. */
@@ -196,6 +231,7 @@ function startedRecord(
 }
 
 function restoreFor({ patch }: StartJobRequest, previous: ThreadSandbox | undefined, now: number) {
+  if (previous?.capturePendingUntil !== undefined) throw new Error('Sandbox stop unconfirmed')
   // A newer sandbox may have opened while the restore was in the runner queue.
   if (patch && previous && sandboxState(previous, now) !== 'stopped')
     throw new Error('Sandbox busy')

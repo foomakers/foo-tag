@@ -143,6 +143,8 @@ export interface ThreadSandbox {
   readonly commit?: string
   /** A zero-idle explicit restore carries this reference through completion and one work request. */
   readonly pendingPatch?: Pick<PatchRecord, 'name' | 'baseCommit'>
+  /** Stopped Managed Agents session still owes capture; retry from this time. */
+  readonly capturePendingUntil?: number
   /** What it started with; absent without an environment. */
   readonly snapshot?: SandboxSnapshot
   /** While active: what the run's progress message says of a restored sandbox. */
@@ -158,6 +160,8 @@ export interface ThreadSandboxRepository {
   put(sandbox: ThreadSandbox): Promise<void>
   /** Atomically stop this exact idle record. Only the winner may capture its session. */
   stopIfIdle(observed: ThreadSandbox): Promise<boolean>
+  /** Replace only the exact observed state, never a newer sandbox. */
+  replaceIfCurrent(observed: ThreadSandbox, next: ThreadSandbox): Promise<boolean>
   /** Every thread's, in no order. */
   list(): Promise<ThreadSandbox[]>
 }

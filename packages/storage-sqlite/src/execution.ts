@@ -167,6 +167,13 @@ function threadSandboxes(db: Db): ThreadSandboxRepository {
         .run(stopped, observed.conversation, JSON.stringify(observed))
       return changes === 1
     },
+    replaceIfCurrent: async (observed, next) => {
+      if (next.conversation !== observed.conversation) return false
+      const { changes } = db
+        .prepare('UPDATE thread_sandboxes SET body = ? WHERE conversation = ? AND body = ?')
+        .run(JSON.stringify(next), observed.conversation, JSON.stringify(observed))
+      return changes === 1
+    },
     list: async () => db.prepare('SELECT body FROM thread_sandboxes').all().map(parse),
   }
 }

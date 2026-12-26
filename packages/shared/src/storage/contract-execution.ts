@@ -127,6 +127,27 @@ const sandbox = (over: Partial<ThreadSandbox> = {}): ThreadSandbox => ({
   ...over,
 })
 
+function describeCaptureClaim(factory: StorageFactory): void {
+  it('replaces a capture claim only on the exact current record', async () => {
+    const { threadSandboxes: store } = await fresh(factory)
+    const idle = sandbox()
+    const stopped = { ...idle, state: 'stopped' as const, capturePendingUntil: 10_000 }
+    await store.put(idle)
+    const claims = await Promise.all([
+      store.replaceIfCurrent(idle, stopped),
+      store.replaceIfCurrent(idle, stopped),
+    ])
+    expect(claims.sort()).toEqual([false, true])
+    expect(await store.get(idle.conversation)).toEqual(stopped)
+    const next = sandbox({ sandboxId: 'new', state: 'active' })
+    await store.put(next)
+    expect(await store.replaceIfCurrent(stopped, { ...stopped, capturePendingUntil: 0 })).toBe(
+      false,
+    )
+    expect(await store.get(idle.conversation)).toEqual(next)
+  })
+}
+
 function describeThreadSandboxes(factory: StorageFactory): void {
   describe('thread sandboxes', () => {
     it('allows just one worker to stop the observed idle session', async () => {
@@ -142,6 +163,8 @@ function describeThreadSandboxes(factory: StorageFactory): void {
         expect(await store.get(idle.conversation)).toEqual(next)
       }
     })
+
+    describeCaptureClaim(factory)
 
     it('round-trips one per conversation; a put replaces it', async () => {
       const { threadSandboxes } = await fresh(factory)
