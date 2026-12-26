@@ -15,6 +15,13 @@ export interface Provider {
   capUsd: number | null
 }
 
+export interface Subscription {
+  id: 'opencode-go'
+  key: { source: 'console'; hint: string } | null
+  on: boolean
+  models: string[]
+}
+
 const NAMES: Record<string, string> = {
   anthropic: 'Anthropic',
   openai: 'OpenAI',
