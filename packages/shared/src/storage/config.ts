@@ -1,9 +1,8 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import { newKeySchema } from './secrets.js'
+import { githubAppRefSchema, keyHintSchema, newKeySchema, secretRefSchema } from './secrets.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
-import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 import { dockerImageSchema } from '../sandbox-config.js'
 import { repositoryNameSchema, type MarketplaceStore } from '../marketplace.js'
@@ -50,6 +49,25 @@ export type ChannelBindingItem = z.infer<typeof channelBindingItemSchema>
 export interface ProviderCapChange {
   provider: ProviderId
   capMicro: number | undefined
+}
+
+/** Environment-only subscription. The key stays in the secrets service (ADR-018). */
+export const subscriptionSettingsSchema = z.strictObject({
+  id: z.literal('opencode-go'),
+  on: z.boolean(),
+  models: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .refine(ids => new Set(ids).size === ids.length, 'duplicate model id'),
+  keyRef: secretRefSchema.startsWith('provider/opencode-go:'),
+  keyHint: keyHintSchema,
+})
+export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>
+
+export interface SubscriptionStore {
+  /** Single-row upsert by provider. Invalid settings leave the previous row untouched. */
+  saveSubscription(settings: SubscriptionSettings): Promise<void>
+  getSubscription(id: SubscriptionSettings['id']): Promise<SubscriptionSettings | undefined>
 }
 
 /**
@@ -146,7 +164,11 @@ export interface AgentStore {
 }
 
 /** Workspace identity, channel bindings, settings, environments, agents and marketplaces. */
-export interface ConfigStore extends EnvironmentStore, AgentStore, MarketplaceStore {
+export interface ConfigStore
+  extends EnvironmentStore,
+    AgentStore,
+    MarketplaceStore,
+    SubscriptionStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */

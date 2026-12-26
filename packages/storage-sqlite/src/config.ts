@@ -3,6 +3,7 @@ import {
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
+  subscriptionSettingsSchema,
   connectorDefinitionSchema,
   githubAppSchema,
   environmentItemSchema,
@@ -20,6 +21,7 @@ import {
   type EnvironmentStore,
   type MarketplaceStore,
   type PluginEnablement,
+  type SubscriptionStore,
 } from '@learnn/shared'
 import { writeAvailable } from './connectors.js'
 import type { Db } from './open.js'
@@ -230,9 +232,24 @@ const agentStore = (db: Db): AgentStore => ({
   },
 })
 
+const subscriptionStore = (db: Db): SubscriptionStore => ({
+  saveSubscription: async settings => {
+    const doc = subscriptionSettingsSchema.parse(settings)
+    upsert(db, 'subscription', doc.id, doc)
+  },
+  getSubscription: async id => {
+    const doc = read(db, 'subscription', id)
+    return doc === undefined ? undefined : subscriptionSettingsSchema.parse(doc)
+  },
+})
+
 type AssistantConfig = Omit<
   ConfigStore,
-  ChatConfig | keyof EnvironmentStore | keyof AgentStore | keyof MarketplaceStore
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
+  | keyof SubscriptionStore
 >
 
 const assistantConfig = (db: Db): AssistantConfig => ({
@@ -291,4 +308,5 @@ export const configStore = (db: Db): ConfigStore => ({
   ...environmentStore(db),
   ...agentStore(db),
   ...marketplaceStore(db),
+  ...subscriptionStore(db),
 })

@@ -48,6 +48,7 @@ export function describeConfigContract(factory: StorageFactory): void {
   describeConfigSecrets(factory)
   describeSlackConnection(factory)
   describeProviderSettings(factory)
+  describeSubscriptions(factory)
   describeProviderSeed(factory)
   describeConnectorConfig(factory)
   describeChannelDefaults(factory)
@@ -335,6 +336,60 @@ function describeProviderSettings(factory: StorageFactory): void {
       await config.putProviderSettings(settings)
       await expect(config.putProviderSettings(item as never)).rejects.toThrow()
       expect(await config.getProviderSettings()).toEqual(settings)
+    })
+  })
+}
+
+const subscription = {
+  id: 'opencode-go' as const,
+  on: true,
+  models: ['glm', 'kimi'],
+  keyRef: 'provider/opencode-go:1',
+  keyHint: 'abcd',
+}
+
+function describeSubscriptions(factory: StorageFactory): void {
+  describe('config port subscriptions (#170)', () => {
+    it('replaces the subscription by provider without changing API settings', async () => {
+      const config = await fresh(factory)
+      await config.putProviderSettings(settings)
+      expect(await config.getSubscription(subscription.id)).toBeUndefined()
+      await config.saveSubscription(subscription)
+      expect(await config.getSubscription(subscription.id)).toStrictEqual(subscription)
+      const off = {
+        ...subscription,
+        on: false,
+        models: ['kimi'],
+        keyRef: 'provider/opencode-go:2',
+        keyHint: 'efgh',
+      }
+      await config.saveSubscription(off)
+      expect(await config.getSubscription(subscription.id)).toStrictEqual(off)
+      expect(await config.getProviderSettings()).toStrictEqual(settings)
+    })
+
+    it.each([
+      ['another provider', { id: 'anthropic', keyRef: 'provider/anthropic:1' }],
+      ['a non-boolean switch', { on: 'false' }],
+      ['no models', { models: [] }],
+      ['a blank model', { models: ['glm', '  '] }],
+      ['a duplicate model', { models: ['glm', 'glm'] }],
+      ['a missing reference', { keyRef: undefined }],
+      ['a key as reference', { keyRef: 'sentinel-secret' }],
+      ['another provider’s reference', { keyRef: 'provider/openai:1' }],
+      ['an unversioned reference', { keyRef: 'provider/opencode-go' }],
+      ['a malformed version', { keyRef: 'provider/opencode-go:sentinel-secret' }],
+      ['a missing hint', { keyHint: undefined }],
+      ['a short hint', { keyHint: 'abc' }],
+      ['a key as hint', { keyHint: 'sentinel-secret' }],
+      ['a key field', { key: 'sentinel-secret' }],
+    ])('rejects %s and keeps the active subscription', async (_, invalid) => {
+      const config = await fresh(factory)
+      await config.saveSubscription(subscription)
+      const save = config.saveSubscription({ ...subscription, on: false, ...invalid } as never)
+      await expect(save).rejects.toThrow()
+      await expect(save).rejects.not.toThrow('sentinel-secret')
+      expect(await config.getSubscription(subscription.id)).toStrictEqual(subscription)
     })
   })
 }

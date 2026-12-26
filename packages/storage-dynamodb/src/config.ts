@@ -3,6 +3,7 @@ import {
   channelBindingItemSchema,
   channelDefaultsSchema,
   providerSettingsItemSchema,
+  subscriptionSettingsSchema,
   connectorDefinitionSchema,
   githubAppSchema,
   workspaceIdentitySchema,
@@ -10,6 +11,7 @@ import {
   type ConfigStore,
   type EnvironmentStore,
   type MarketplaceStore,
+  type SubscriptionStore,
 } from '@learnn/shared'
 import type { Item, Table } from './client.js'
 import { availableOp } from './connectors.js'
@@ -23,6 +25,7 @@ export { seedFromConfig } from '@learnn/shared'
 const WS = 'WORKSPACE#'
 const CH = 'CHANNEL#'
 const PROVIDERS = 'PROVIDERS'
+const SUBSCRIPTION = 'SUBSCRIPTION#'
 const CN = 'CONNECTOR#'
 const GITHUB_APP = 'GITHUB_APP'
 const AGENT = 'AGENT#'
@@ -108,9 +111,24 @@ const agentStore = (t: Table): AgentStore => ({
   },
 })
 
+const subscriptionStore = (t: Table): SubscriptionStore => ({
+  saveSubscription: async settings => {
+    const doc = subscriptionSettingsSchema.parse(settings)
+    await t.put({ pk: P.config, sk: SUBSCRIPTION + doc.id, doc })
+  },
+  getSubscription: async id => {
+    const item = await t.get(P.config, SUBSCRIPTION + id)
+    return item && subscriptionSettingsSchema.parse(item['doc'])
+  },
+})
+
 type AssistantConfig = Omit<
   ConfigStore,
-  ChatConfig | keyof EnvironmentStore | keyof AgentStore | keyof MarketplaceStore
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
+  | keyof SubscriptionStore
 >
 
 const assistantConfig = (t: Table): AssistantConfig => ({
@@ -170,4 +188,5 @@ export const configStore = (t: Table): ConfigStore => ({
   ...environmentStore(t),
   ...agentStore(t),
   ...marketplaceStore(t),
+  ...subscriptionStore(t),
 })
