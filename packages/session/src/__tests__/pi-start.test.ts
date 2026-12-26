@@ -9,6 +9,7 @@ import {
   type DockerRuntime,
   NodeDockerRuntime,
   type SandboxSnapshot,
+  UnknownJobError,
 } from '@learnn/execution'
 import { FakeDockerRuntime, fakeProviderProxies } from '@learnn/execution/test-utils'
 import { createLogger } from '@learnn/shared'
@@ -73,13 +74,17 @@ async function converse(setupScript: string, installPi = true) {
   return { saved: await threads.getThreadSettings(thread), denials: await denials.rows(), provider }
 }
 
-it('leaves both locks unset when setup needs a blocked host', async () => {
-  const { saved, denials } = await converse(
-    'echo job-started; /usr/bin/curl --fail http://blocked.invalid',
-  )
-  expect(denials).toMatchObject([{ host: 'blocked.invalid', port: 80, reason: 'network-none' }])
-  expect(saved).toEqual({})
-})
+it.each(['', '\necho setup-complete'])(
+  'a blocked setup command prevents work and both locks with suffix %j',
+  async suffix => {
+    const { saved, denials, provider } = await converse(
+      'echo job-started; /usr/bin/curl --fail http://blocked.invalid' + suffix,
+    )
+    expect(denials).toMatchObject([{ host: 'blocked.invalid', port: 80, reason: 'network-none' }])
+    expect(saved).toEqual({})
+    await expect(provider.result('fake-container-1')).rejects.toBeInstanceOf(UnknownJobError)
+  },
+)
 
 it('leaves both locks unset when setup succeeds but pi cannot spawn', async () => {
   const { saved } = await converse('true', false)

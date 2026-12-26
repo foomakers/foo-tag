@@ -142,8 +142,8 @@ describe('egress of a job', () => {
     expect(denied).toEqual(['evil.com'])
   })
 
-  it('without rules sets no proxy', async () => {
-    const { run } = await launch(undefined)
+  it('without rules keeps the last command status and sets no proxy', async () => {
+    const { run } = await launch(undefined, 'false\ntrue')
     expect(JSON.parse((await run).stdout)).toEqual({ model: 200, env: {}, offline: false })
   })
 })
