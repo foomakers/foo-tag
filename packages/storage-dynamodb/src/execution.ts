@@ -152,6 +152,16 @@ const threadSandboxes = (t: Table): ThreadSandboxRepository => {
       const { conversation: sk } = sandbox
       await t.put({ pk: P.threadSandboxes, sk, body: JSON.stringify(sandbox) })
     },
+    stopIfIdle: async observed => {
+      if (observed.state !== 'idle') return false
+      const body = JSON.stringify({ ...observed, state: 'stopped' })
+      return t.put(
+        { pk: P.threadSandboxes, sk: observed.conversation, body },
+        '#body = :observed',
+        { '#body': 'body' },
+        { ':observed': JSON.stringify(observed) },
+      )
+    },
     list: async () => (await t.query(P.threadSandboxes)).map(parse),
   }
 }

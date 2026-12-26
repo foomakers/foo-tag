@@ -159,6 +159,14 @@ function threadSandboxes(db: Db): ThreadSandboxRepository {
         JSON.stringify(sandbox),
       )
     },
+    stopIfIdle: async observed => {
+      if (observed.state !== 'idle') return false
+      const stopped = JSON.stringify({ ...observed, state: 'stopped' })
+      const { changes } = db
+        .prepare('UPDATE thread_sandboxes SET body = ? WHERE conversation = ? AND body = ?')
+        .run(stopped, observed.conversation, JSON.stringify(observed))
+      return changes === 1
+    },
     list: async () => db.prepare('SELECT body FROM thread_sandboxes').all().map(parse),
   }
 }

@@ -152,6 +152,8 @@ export interface ThreadSandboxRepository {
   get(conversation: string): Promise<ThreadSandbox | undefined>
   /** Single-row upsert replacing the whole record. */
   put(sandbox: ThreadSandbox): Promise<void>
+  /** Atomically stop this exact idle record. Only the winner may capture its session. */
+  stopIfIdle(observed: ThreadSandbox): Promise<boolean>
   /** Every thread's, in no order. */
   list(): Promise<ThreadSandbox[]>
 }

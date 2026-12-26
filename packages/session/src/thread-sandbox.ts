@@ -114,8 +114,12 @@ export async function stopIdleSandbox(
   const conversation = jobKey(thread)
   const sandbox = await store.get(conversation)
   if (!sandbox || sandboxState(sandbox, now()) !== 'idle') return false
-  // An idle Managed Agents turn has ended. Capture before forgetting its session.
-  if (sandbox.agent === 'managed-agents') await capture?.(thread, sandbox)
+  // The stop and close handlers can run on different workers.
+  if (sandbox.agent === 'managed-agents') {
+    if (!(await store.stopIfIdle(sandbox))) return false
+    await capture?.(thread, sandbox)
+    return true
+  }
   if (sandbox.agent === 'pi') await stop(sandbox.sandboxId).catch(() => undefined)
   await endSandbox(store, conversation, sandbox.sandboxId)
   return true
