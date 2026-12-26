@@ -67,6 +67,7 @@ import {
   endCrashedSandboxes,
   handleMention,
   handleMessageChange,
+  jobKey,
   stopIdleSandbox,
   type ThreadSandboxes,
   handlePassiveReply,
@@ -1092,7 +1093,7 @@ const converseWith =
     // Earlier queued turns may have finished since the worker handed this request over.
     let context: string | undefined
     try {
-      if (run.patch) {
+      if (run.patch || (await sandboxes.store.get(jobKey(run.thread)))?.pendingPatch) {
         const { channelId, threadTs } = run.thread
         if (!run.userId || !(await authorize(mentionDeps.allowlist, channelId, run.userId)))
           return chat.publisher.publishInThread({

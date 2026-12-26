@@ -29,7 +29,6 @@ import {
   type RpcStdio,
 } from './docker-lifecycle.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
-import { applyPatch } from '../repository-workspace/patch.js'
 import { readPatch, type PatchService } from '../repository-workspace/save-patch.js'
 import { SKILL_MANIFEST } from '../repository-workspace/skill-loader.js'
 import { settleWorkspace } from '../repository-workspace/settle-workspace.js'
@@ -229,8 +228,8 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     let lease: Lease | undefined
     let patch: Box['patch']
     try {
-      if (restore) await applyPatch(workspaceDir, restore)
-      patch = await preparePatch(this.deps.patches, request, workspaceDir, mount.commit)
+      const source = { workspace: workspaceDir, baseCommit: mount.commit, restored: restore }
+      patch = await preparePatch(this.deps.patches, request, source)
       const model = await this.deps.modelProxy.open(snapshot)
       lease = await this.openLeases(request, model)
       const sockets = [

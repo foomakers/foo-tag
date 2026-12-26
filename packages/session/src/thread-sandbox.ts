@@ -90,7 +90,11 @@ export async function recordRunEnd(
   { store, now = Date.now }: ThreadSandboxes,
   conversation: string,
   sandboxId: string,
-  { kept, output = '' }: Partial<Pick<SandboxResult, 'kept' | 'output'>> = {},
+  {
+    kept,
+    output = '',
+    pendingPatch,
+  }: Partial<Pick<SandboxResult, 'kept' | 'output'>> & Pick<ThreadSandbox, 'pendingPatch'> = {},
 ): Promise<void> {
   const running = await store.get(conversation)
   // Another run may have replaced it meanwhile.
@@ -100,7 +104,14 @@ export async function recordRunEnd(
   const text = output.trim().slice(0, RESULT_CAP)
   const results = text ? [...sandbox.results, { at, text }].slice(-RESULTS_KEPT) : sandbox.results
   const state = kept && sandbox.snapshot ? 'idle' : 'stopped'
-  await store.put({ ...sandbox, ...kept, state, lastRunEndedAt: at, results })
+  await store.put({
+    ...sandbox,
+    ...kept,
+    state,
+    lastRunEndedAt: at,
+    results,
+    ...(pendingPatch && { pendingPatch }),
+  })
 }
 
 /** Ends a sandbox that waits for the thread's next run; false when there is none. */
@@ -185,6 +196,39 @@ function startedRecord(
   }
 }
 
+function restoreFor({ patch }: StartJobRequest, previous: ThreadSandbox | undefined, now: number) {
+  // A newer sandbox may have opened while the restore was in the runner queue.
+  if (patch && previous && sandboxState(previous, now) !== 'stopped')
+    throw new Error('Sandbox busy')
+  // At zero minutes the restore command itself ended the container. A successful
+  // work request replaces the record, consuming the pending reference once.
+  return patch ?? (previous?.state === 'stopped' ? previous.pendingPatch : undefined)
+}
+
+async function startFresh(
+  store: ThreadSandboxRepository,
+  previous: ThreadSandbox | undefined,
+  request: StartJobRequest,
+  provider: Start,
+) {
+  try {
+    return await provider(request)
+  } catch (error) {
+    // A transient failure can be retried. An expired restore would block every later request.
+    if (
+      previous?.pendingPatch &&
+      previous.pendingPatch.name === request.patch?.name &&
+      error instanceof Error &&
+      error.message === 'Patch expired'
+    ) {
+      const stopped = { ...previous }
+      delete stopped.pendingPatch
+      await store.put(stopped)
+    }
+    throw error
+  }
+}
+
 /**
  * One run of a thread, in the sandbox that waits for it or else in a new one. Its record says
  * `active` from the start until `end`, so a run that never ends leaves nothing to continue. A record
@@ -194,6 +238,7 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
   const { store, now = Date.now } = sandboxes
   const { conversation, logger } = run
   let record: ThreadSandbox | undefined
+  let pendingPatch: ThreadSandbox['pendingPatch']
   const quietly = (write: Promise<void>) =>
     write.catch((err: unknown) =>
       logger.error({ event: 'sandbox.record.failed', err }, 'thread sandbox not recorded'),
@@ -204,7 +249,7 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
     provider: Start,
   ) => {
     const { fresh, continued } = requestsFor(request, run, previous, now())
-    if (!continued) return provider(fresh)
+    if (!continued) return startFresh(store, previous, fresh, provider)
     try {
       return await provider(continued)
     } catch (error) {
@@ -216,15 +261,14 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
   }
   const open: OpenSandbox = async (request, provider) => {
     const previous = await store.get(conversation)
-    // A newer sandbox may have opened while the restore was in the runner queue.
-    if (request.patch && previous && sandboxState(previous, now()) !== 'stopped')
-      throw new Error('Sandbox busy')
-    const job = await start(previous, request, provider)
+    const patch = restoreFor(request, previous, now())
+    const job = await start(previous, patch ? { ...request, patch } : request, provider)
     record = startedRecord(job, run, previous, now())
-    if (request.patch && job.restored?.state === 'new-sandbox') {
-      const notice = presentRestore(job.restored, request.patch.name)
+    if (patch && job.restored?.state === 'new-sandbox') {
+      const notice = presentRestore(job.restored, patch.name)
       if (notice) record = { ...record, notice }
     }
+    if (run.snapshot?.autoStopMinutes === 0) pendingPatch = request.patch
     await quietly(store.put(record))
     return job
   }
@@ -234,7 +278,9 @@ export function threadSandboxRun(sandboxes: ThreadSandboxes, run: ThreadRun) {
     notice: () => record?.notice,
     async end(result?: SandboxResult) {
       if (!record || result?.yielded) return
-      await quietly(recordRunEnd(sandboxes, conversation, record.sandboxId, result))
+      const pending = result?.status === 'completed' && pendingPatch
+      const outcome = pending ? { ...result, pendingPatch: pending } : result
+      await quietly(recordRunEnd(sandboxes, conversation, record.sandboxId, outcome))
     },
   }
 }

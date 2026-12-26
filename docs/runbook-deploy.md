@@ -95,6 +95,10 @@ From another thread in the same channel, send `restore <name>` as an allowed mem
 Confirm the commit and file. Check refusal in a different channel and with an expired test record.
 A clean tree produces no patch notice.
 
+With pi auto-stop set to zero, the restore container stops immediately. Send a code request
+in the same thread before the patch expires. That request reapplies the patch once in a fresh
+container. An unchanged restore produces no duplicate patch notice.
+
 If the thread reports “not saved”, check the operation status, archive permissions, object size
 and temporary disk space. Nested Git repositories and submodules fail capture. On Docker, preserve
 the UUID workspace in the service's temporary directory on the host or runner before cleanup.
