@@ -128,10 +128,10 @@ it.each([
       event('content_block_delta', { index: 0, delta: { type, [field]: part } })
     const wire = [
       event('message_start', { message: { usage: { input_tokens: 10 } } }),
-      delta('before ' + key.slice(0, 8)),
+      delta((field === 'partial_json' ? '{"value":"' : '') + 'before ' + key.slice(0, 8)),
       event('ping', {}),
       delta(key.slice(8, 15)).replace('work', '\\u0077ork'),
-      delta(key.slice(15) + ' after syn'),
+      delta(key.slice(15) + ' after syn' + (field === 'partial_json' ? '"}' : '')),
       event('content_block_stop', { index: 0 }),
       event('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } }),
       event('message_stop', {}),
@@ -152,8 +152,90 @@ it.each([
       .split(/\r?\n/)
       .filter(line => line.startsWith('data:'))
       .map(line => JSON.parse(line.slice(5)))
-    expect(events.map(e => e.delta?.[field]).join('')).toBe('before [redacted] after syn')
+    const output = events.map(e => e.delta?.[field]).join('')
+    expect(field === 'partial_json' ? JSON.parse(output).value : output).toBe(
+      'before [redacted] after syn',
+    )
     expect(events).toContainEqual({ type: 'ping' })
     expect(usage).toEqual([{ inputTokens: 10, outputTokens: 5 }])
   },
 )
+
+it('redacts escaped credential strings and property names in a JSON response', async () => {
+  const escaped = key.replace('work', '\\u0077ork')
+  const { transport } = fixture(
+    () =>
+      new Response(
+        '{"content":[{"type":"text","text":"before ' +
+          escaped +
+          ' after"}],"metadata":{"' +
+          escaped +
+          '":"' +
+          escaped +
+          '"}}',
+        { headers: { 'content-type': 'application/json' } },
+      ),
+  )
+  const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+  expect(await result.json()).toEqual({
+    content: [{ type: 'text', text: 'before [redacted] after' }],
+    metadata: { '[redacted]': '[redacted]' },
+  })
+})
+
+it('redacts a nested JSON escape across tool input deltas before reconstruction', async () => {
+  const event = (name: string, data: object) =>
+    `event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`
+  const delta = (partial_json: string) =>
+    event('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json } })
+  const nested = JSON.stringify({ value: 'before ' + key + ' after' }).replace('work', '\\u0077ork')
+  const wire = [
+    event('content_block_start', {
+      index: 0,
+      content_block: { type: 'tool_use', id: 't', name: 'fixture', input: {} },
+    }),
+    delta(nested.slice(0, nested.indexOf('\\u') + 3)),
+    event('ping', {}),
+    delta(nested.slice(nested.indexOf('\\u') + 3)),
+    event('content_block_stop', { index: 0 }),
+    event('message_delta', { delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } }),
+    event('message_stop', {}),
+  ].join('')
+  const { transport } = fixture(
+    () => new Response(wire, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+  const reply = await result.text()
+  const events = reply
+    .split('\n')
+    .filter(line => line.startsWith('data:'))
+    .map(line => JSON.parse(line.slice(5)))
+  const reconstructed = events.map(e => e.delta?.partial_json).join('')
+  expect(JSON.parse(reconstructed)).toEqual({ value: 'before [redacted] after' })
+  expect(events).toContainEqual({ type: 'ping' })
+})
+
+it('fails closed for malformed JSON rather than forwarding an escaped credential', async () => {
+  const escaped = key.replace('work', '\\u0077ork')
+  const { transport } = fixture(
+    () => new Response('{"text":"' + escaped, { headers: { 'content-type': 'application/json' } }),
+  )
+  const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+  expect(result.status).toBe(502)
+  expect(await result.text()).toBe('')
+})
+
+it('never emits an incomplete tool argument even when the stream ends early', async () => {
+  const event = (name: string, data: object) =>
+    `event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`
+  const escaped = key.replace('work', '\\u0077ork')
+  const wire = event('content_block_delta', {
+    index: 0,
+    delta: { type: 'input_json_delta', partial_json: '{"text":"' + escaped },
+  })
+  const { transport } = fixture(
+    () => new Response(wire, { headers: { 'content-type': 'text/event-stream' } }),
+  )
+  const result = await openCodeGoForwarder(key, 's', transport).forward(body, undefined, signal)
+  await expect(result.text()).rejects.toThrow('invalid model response')
+})
