@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { SandboxSnapshot } from '@learnn/execution'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { DockerLifecycle, DockerPiSandboxProvider, type SandboxSnapshot } from '@learnn/execution'
+import { FakeDockerRuntime, fakeProviderProxies } from '@learnn/execution/test-utils'
 import { plainText } from '@learnn/shared'
 import { FakeConversationPublisher } from '@learnn/shared/test-utils'
-import { jobKey, type SkillExecutor } from '@learnn/session'
+import { jobKey, type JobStore, type SkillExecutor } from '@learnn/session'
 import { executeRequest, stopRun, type ExecuteDeps } from '../execute.js'
 import type { RunRequest } from '../request.js'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
@@ -173,6 +177,41 @@ describe('executeRequest', () => {
     expect(stop).toHaveBeenCalledWith('job-1', 'C1')
     await stopRun(deps, { ...target, threadTs: '2.2' })
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the idle conversation after a skill took the job slot, leaving other threads alone', async () => {
+    const { deps } = setup({ run: vi.fn() })
+    const runtime = new FakeDockerRuntime()
+    const provider = new DockerPiSandboxProvider({
+      ...fakeProviderProxies(),
+      lifecycle: new DockerLifecycle(runtime),
+      resolveMount: async () => ({ commit: 'abc', skills: [] }),
+      prepareWorkspace: async () => mkdtemp(join(tmpdir(), 'runner-stop-')),
+      image: 'learnn/pi:1.4.0',
+    })
+    onTestFinished(() => provider.stopKept())
+    const run = async (key?: string) => {
+      const keep = key && { key, minutes: 5 }
+      const { jobId } = await provider.startJob({
+        channelId: 'C1',
+        repo: 'o/r',
+        prompt: 'go',
+        ...(keep && { keep }),
+      })
+      runtime.pis.get(jobId)!.settle()
+      await Array.fromAsync(provider.events(jobId))
+      return jobId
+    }
+    await run(jobKey(target))
+    const other = await run(jobKey({ ...target, teamId: 'T2' }))
+    const jobId = await run()
+    const jobs: JobStore = {
+      get: () => ({ jobId, activeRunId: null, status: 'open', blocks: [], queuedInputs: [] }),
+      set: () => {},
+    }
+    expect(provider.kept).toBe(2)
+    await stopRun({ ...deps, provider, scope: { ...deps.scope, jobs } }, target)
+    expect(runtime.running).toEqual([other])
   })
 
   it('a stop for a thread whose sandbox already ended is a no-op; a failed one is retried', async () => {
