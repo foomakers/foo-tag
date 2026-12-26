@@ -88,9 +88,15 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
 
-it.each(['stream', 'history', 'continuation'])(
-  'saves changed files when a conversation without an environment ends (%s)',
-  async mode => {
+it.each([
+  { mode: 'stream', rejectNotice: false },
+  { mode: 'history', rejectNotice: false },
+  { mode: 'continuation', rejectNotice: false },
+  { mode: 'stream', rejectNotice: true },
+  { mode: 'history', rejectNotice: true },
+])(
+  'saves changed files when a conversation without an environment ends ($mode; notice rejected=$rejectNotice)',
+  async ({ mode, rejectNotice }) => {
     const { ports, close } = openSqliteStorage()
     onTestFinished(close)
     const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
@@ -101,6 +107,8 @@ it.each(['stream', 'history', 'continuation'])(
     const commit = 'a'.repeat(40)
     const objects = new InMemoryObjectStore()
     const report = vi.fn()
+    if (rejectNotice)
+      report.mockRejectedValueOnce(Object.assign(new Error('notice unsent'), { posted: false }))
     const sdk = new FakeManagedAgentsSdk()
     const capture = vi.spyOn(sdk, 'capturePatch').mockResolvedValueOnce('changed files')
     const provider = new ManagedAgentsSandboxProvider({
@@ -149,10 +157,8 @@ it.each(['stream', 'history', 'continuation'])(
       await continueRun({ ...deps, resume, control, sandboxes }, { ...q(1), runId }, 5000)
     }
     expect(await store.get(jobKey(thread))).toMatchObject({ state: 'stopped', commit })
-    expect(report).toHaveBeenCalledExactlyOnceWith(
-      thread,
-      expect.objectContaining({ status: 'saved' }),
-    )
+    expect(report).toHaveBeenCalledTimes(rejectNotice ? 2 : 1)
+    expect(report).toHaveBeenLastCalledWith(thread, expect.objectContaining({ status: 'saved' }))
     expect([...objects.objects.values()]).toEqual(['changed files'])
     expect(await patches.get(teamId, channelId, report.mock.calls[0]![1].name)).toMatchObject({
       repo,
@@ -160,66 +166,87 @@ it.each(['stream', 'history', 'continuation'])(
     })
     await ask('start over')
     expect(sdk.opened).toHaveLength(2)
-    expect(report).toHaveBeenCalledOnce()
+    expect(report).toHaveBeenCalledTimes(rejectNotice ? 2 : 1)
   },
 )
 
 describe('continueRun', () => {
-  it.each(['final reply', 'checkpoint', 'patch notice', 'run cap'])(
-    'saves one patch across workers after a failed %s',
-    async fault => {
-      const { ports, close } = openSqliteStorage()
-      onTestFinished(close)
-      const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
-      const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
-      await checkpoints.put(checkpoint({ oneShot }))
-      const capped = fault === 'run cap'
-      const t = setup(done, capped ? 20_000 : 1000)
-      const objects = new InMemoryObjectStore()
-      const capturePatch = vi.fn(async () => 'changed files')
-      const report = vi.fn(async () => {})
-      const create = vi.spyOn(patches, 'create')
-      if (fault === 'checkpoint')
-        vi.spyOn(checkpoints, 'put').mockRejectedValueOnce(new Error(fault))
-      else if (fault === 'patch notice') report.mockRejectedValueOnce(new Error(fault))
-      else vi.spyOn(t.publisher, 'publishInThread').mockRejectedValueOnce(new Error(fault))
-      const deliver = () => {
-        const provider = new ManagedAgentsSandboxProvider({
-          sdk: Object.assign(new FakeManagedAgentsSdk(), { capturePatch }),
-          resolveMount: async () => ({ commit: oneShot.commit, skills: [] }),
-          patches: {
-            store: objects,
-            patches,
-            integrity: ports.integrity,
-            retentionDays: 7,
-            maxBytes: 512,
-            report,
-          },
-        })
-        const sandboxes = {
-          store,
-          capture: (thread: ThreadKey) => provider.captureChanges('s', { thread, ...oneShot }),
-        }
-        const control = new RunControl({ checkpoints })
-        return continueRun({ ...t.deps, control, sandboxes }, q(1), 5000)
-      }
-      await expect(deliver()).rejects.toThrow(fault)
-      await deliver()
-      expect(objects.objects.size).toBe(1)
-      expect(create).toHaveBeenCalledOnce()
-      expect(capturePatch).toHaveBeenCalledOnce()
-      expect(report).toHaveBeenCalledTimes(fault === 'patch notice' ? 2 : 1)
-      expect(report).toHaveBeenLastCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          status: 'saved',
-          name: create.mock.calls[0]![0].name,
-        }),
+  it.each([
+    'final reply',
+    'checkpoint',
+    'patch notice',
+    'run cap',
+    'ledger after storage',
+    'ledger after delivery',
+  ])('saves one patch across workers after a failed %s', async fault => {
+    const { ports, close } = openSqliteStorage()
+    onTestFinished(close)
+    const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
+    const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
+    await checkpoints.put(checkpoint({ oneShot }))
+    const capped = fault === 'run cap'
+    const t = setup(done, capped ? 20_000 : 1000)
+    const objects = new InMemoryObjectStore()
+    const capturePatch = vi.fn(async () => 'changed files')
+    const report = vi.fn(async () => {})
+    const create = vi.spyOn(patches, 'create')
+    if (fault === 'checkpoint') vi.spyOn(checkpoints, 'put').mockRejectedValueOnce(new Error(fault))
+    else if (fault === 'patch notice')
+      report.mockRejectedValueOnce(Object.assign(new Error(fault), { posted: false }))
+    else if (fault.startsWith('ledger')) {
+      const set = ports.integrity.setOperationStatus.bind(ports.integrity)
+      let failed = false
+      vi.spyOn(ports.integrity, 'setOperationStatus').mockImplementation(
+        async (id, status, detail) => {
+          const op = await ports.integrity.getOperation(id)
+          if (
+            !failed &&
+            op?.type === 'capture_patch' &&
+            status === (fault === 'ledger after storage' ? 'started' : 'verified')
+          ) {
+            failed = true
+            throw new Error(fault)
+          }
+          await set(id, status, detail)
+        },
       )
-      expect(t.publisher.replies.at(-1)?.text).toContain(capped ? RUN_CAP_TEXT : 'answer')
-      expect(await checkpoints.get(group, 'run-s')).toBeUndefined()
-    },
-  )
+    } else vi.spyOn(t.publisher, 'publishInThread').mockRejectedValueOnce(new Error(fault))
+    const deliver = () => {
+      const provider = new ManagedAgentsSandboxProvider({
+        sdk: Object.assign(new FakeManagedAgentsSdk(), { capturePatch }),
+        resolveMount: async () => ({ commit: oneShot.commit, skills: [] }),
+        patches: {
+          store: objects,
+          patches,
+          integrity: ports.integrity,
+          retentionDays: 7,
+          maxBytes: 512,
+          report,
+        },
+      })
+      const sandboxes = {
+        store,
+        capture: (thread: ThreadKey) => provider.captureChanges('s', { thread, ...oneShot }),
+      }
+      const control = new RunControl({ checkpoints })
+      return continueRun({ ...t.deps, control, sandboxes }, q(1), 5000)
+    }
+    await expect(deliver()).rejects.toThrow(fault)
+    await deliver()
+    expect(objects.objects.size).toBe(1)
+    expect(create).toHaveBeenCalledOnce()
+    expect(capturePatch).toHaveBeenCalledOnce()
+    expect(report).toHaveBeenCalledTimes(fault === 'patch notice' ? 2 : 1)
+    expect(report).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        status: 'saved',
+        name: create.mock.calls[0]![0].name,
+      }),
+    )
+    expect(t.publisher.replies.at(-1)?.text).toContain(capped ? RUN_CAP_TEXT : 'answer')
+    expect(await checkpoints.get(group, 'run-s')).toBeUndefined()
+  })
 
   it('captures a one-shot skill on completion after multiple handovers', async () => {
     const t = setup({ ...done, status: 'yielded' }, 1000, null)
