@@ -1,9 +1,25 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gitBytes } from './git-runner.js'
 
 type Run = (args: string[], input?: Buffer) => Promise<Buffer>
+
+/** The container has stopped. Only import a regular file through real directories. */
+async function copyExcludes(workspace: string, dir: string) {
+  const git = join(workspace, '.git')
+  const info = join(git, 'info')
+  const exclude = join(info, 'exclude')
+  if (!(await lstat(git)).isDirectory()) throw new Error('Invalid workspace Git directory')
+  try {
+    if (!(await lstat(info)).isDirectory() || !(await lstat(exclude)).isFile())
+      throw new Error('Invalid workspace Git exclusions')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  await copyFile(exclude, join(dir, 'info/exclude'))
+}
 
 /** Keep the index, config, hooks and new objects outside the sandbox mount. */
 async function privateGit<T>(
@@ -21,6 +37,7 @@ async function privateGit<T>(
   try {
     await gitBytes(['init', '-q', '--bare', '--template='], dir, env)
     await mkdir(join(dir, 'info'), { recursive: true })
+    if (objects) await copyExcludes(workspace, dir)
     // Override workspace attributes. Binary hunks keep arbitrary bytes in a UTF-8 store.
     await writeFile(
       join(dir, 'info/attributes'),

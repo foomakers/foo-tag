@@ -28,6 +28,19 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
 git init -q --bare --template= "$tmp/git"
 export GIT_DIR="$tmp/git" GIT_WORK_TREE="$PWD" GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/.git/objects"
 mkdir -p "$GIT_DIR/info"
+test ! -L .git
+test -d .git
+test -x .git
+test ! -L .git/info
+if test -e .git/info; then
+  test -d .git/info
+  test -x .git/info
+  test ! -L .git/info/exclude
+  if test -e .git/info/exclude; then
+    test -f .git/info/exclude
+    cp .git/info/exclude "$GIT_DIR/info/exclude"
+  fi
+fi
 echo '* -diff -filter -text -ident -working-tree-encoding' > "$GIT_DIR/info/attributes"
 git read-tree ${baseCommit}
 git ls-files -ci -z --exclude-standard | git update-index --skip-worktree -z --stdin
