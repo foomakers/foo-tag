@@ -124,6 +124,37 @@ describe.skipIf(!testEndpoint())('coordinated input claim rollback', () => {
     expect(ordered(await fixture.scan())).toEqual(impossible)
   })
 
+  it.each([
+    ['eventTs', undefined],
+    ['eventTs', 123],
+    ['handled', undefined],
+    ['handled', 'false'],
+  ] as const)('refuses malformed legacy %s (%s) without removing markers', async (field, value) => {
+    await inputs.register(input(1))
+    await inputs.lease(input(1))
+    await inputs.recoverLeased()
+    const row = (await fixture.table.get(P.inputs, inputSk(input(1))))!
+    if (value === undefined) delete row[field]
+    else row[field] = value
+    await fixture.table.put(row)
+    const before = ordered(await fixture.scan())
+    await expect(rollbackInputClaims(fixture.table, confirmed)).rejects.toThrow(
+      /malformed canonical/i,
+    )
+    expect(ordered(await fixture.scan())).toEqual(before)
+  })
+
+  it('accepts a valid empty event timestamp in legacy canonical state', async () => {
+    const event = { ...input(1), eventTs: '' }
+    await inputs.register(event)
+    await inputs.markProcessed(event)
+    expect(await rollbackInputClaims(fixture.table, confirmed)).toEqual({ markers: 1, removed: 1 })
+    expect(await fixture.table.get(P.inputs, inputSk(event))).toMatchObject({
+      eventTs: '',
+      handled: true,
+    })
+  })
+
   it('refuses a changed marker at write time and can resume after an interrupted cleanup', async () => {
     for (let n = 1; n <= 2; n++) {
       await inputs.register(input(n))
