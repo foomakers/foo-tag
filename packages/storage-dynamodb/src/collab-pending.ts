@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   ATOMIC_WRITE_LIMIT,
   StorageError,
@@ -13,6 +14,14 @@ import {
   type ThreadKey,
 } from '@learnn/shared'
 import type { Item, Table, TxOp } from './client.js'
+import {
+  closeClaim,
+  getInput,
+  isPendingInput,
+  leaseOne,
+  releaseLease,
+  type InputRow,
+} from './collab-claims.js'
 import { dropHistory, inputSk, toCandidate } from './collab-inputs.js'
 import { newerEdit } from './edits.js'
 import { P, pad } from './keys.js'
@@ -22,7 +31,7 @@ const S = { '#s': 'state' }
 /** A pending row joined with its registered input (when it has one). */
 interface Row {
   p: Item
-  input: Item | undefined
+  input: InputRow | undefined
 }
 
 const live = (i: Item): boolean => i['revokedAt'] === undefined && i['consumedAt'] === undefined
@@ -30,7 +39,8 @@ const live = (i: Item): boolean => i['revokedAt'] === undefined && i['consumedAt
 async function join(t: Table, p: Item): Promise<Row> {
   const index =
     p['inputId'] === undefined ? undefined : await t.get(P.inputIndex, pad(p['inputId'] as number))
-  return { p, input: index && (await t.get(P.inputs, index['inputSk'] as string)) }
+  const input = index && (await getInput(t, index['inputSk'] as string))
+  return { p, input: input?.['id'] === p['inputId'] ? input : undefined }
 }
 
 /** The job's rows (FIFO by seq) whose input is live and not leased; standalone rows always. */
@@ -38,9 +48,7 @@ async function pendingRows(t: Table, jobId: string): Promise<Row[]> {
   const rows = await Promise.all(
     (await t.query(P.pending)).filter(p => p['jobId'] === jobId).map(p => join(t, p)),
   )
-  return rows.filter(r =>
-    r.p['inputId'] === undefined ? true : r.input && live(r.input) && r.input['state'] !== 'leased',
-  )
+  return rows.filter(r => r.p['inputId'] === undefined || (r.input && isPendingInput(r.input)))
 }
 
 const unset = (v: unknown, expected: unknown): boolean => v === undefined || v === expected
@@ -137,25 +145,20 @@ export class DynamoPendingInputs implements PendingInputs {
     for (const p of await this.t.query(P.pending)) {
       const { input } = await join(this.t, p)
       if (!input || !inConversation(input, conversation)) continue
-      const leased = await this.t.update(input.pk, input.sk, {
-        expr: 'SET #s = :l',
-        cond: '#s = :p',
-        names: S,
-        values: { ':l': 'leased', ':p': 'pending' },
-      })
-      return leased && toCandidate(leased)
+      const token = randomUUID()
+      if (!(await leaseOne(this.t, input, token))) return undefined
+      // An edit can commit after the join. Return the current text only while we own the lease.
+      const current = await getInput(this.t, input.sk)
+      return current?.claim?.['leaseToken'] === token && live(current)
+        ? toCandidate(current)
+        : undefined
     }
     return undefined
   }
 
   async release(input: InputKey): Promise<boolean> {
-    const done = await this.t.update(P.inputs, inputSk(input), {
-      expr: 'SET #s = :p',
-      cond: '#s = :l AND attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)',
-      names: S,
-      values: { ':p': 'pending', ':l': 'leased' },
-    })
-    return done !== undefined
+    const row = await getInput(this.t, inputSk(input))
+    return row ? releaseLease(this.t, row) : false
   }
 
   async edit(
@@ -208,14 +211,16 @@ export class DynamoPendingInputs implements PendingInputs {
   /** Claims and queue-link drops of one batch in ONE write; retried until no row is left to claim. */
   async takePending(jobId: string, prepare: PrepareInput = text => text): Promise<string[]> {
     const texts: string[] = []
-    const batchSize = Math.floor(ATOMIC_WRITE_LIMIT / 3)
-    for (let attempt = 0; attempt < 50; attempt++) {
+    // Discard can touch the link, input, history, index and claim.
+    const batchSize = Math.floor(ATOMIC_WRITE_LIMIT / 5)
+    let conflicts = 0
+    while (conflicts < 50) {
       const rows = (await pendingRows(this.t, jobId)).slice(0, batchSize)
       const batch = this.plan(rows, prepare)
       if (batch.ops.length === 0 || (await this.t.transact(batch.ops))) {
         texts.push(...batch.texts)
         if (rows.length < batchSize) break
-      }
+      } else conflicts++
     }
     await this.dropSettled(jobId)
     return texts
@@ -230,15 +235,17 @@ export class DynamoPendingInputs implements PendingInputs {
         p['botUserId'] as string | undefined,
       )
       const drop: TxOp = { del: { pk: p.pk, sk: p.sk } }
+      if (input) ops.push(closeClaim(input, 'pending'))
       if (text === undefined) {
         ops.push(drop)
         if (input) {
           ops.push({
             del: { pk: input.pk, sk: input.sk },
-            cond: '#s = :p',
+            cond: 'id = :id AND #s = :p',
             names: S,
-            values: { ':p': 'pending' },
+            values: { ':id': input['id'], ':p': 'pending' },
           })
+          ops.push({ del: { pk: P.inputIndex, sk: pad(input['id'] as number) } })
           ops.push(dropHistory(input))
         }
       } else if (!input) {
@@ -255,9 +262,9 @@ export class DynamoPendingInputs implements PendingInputs {
   /** Queue links of this job whose input is no longer live (consumed, revoked or gone). */
   private async dropSettled(jobId: string): Promise<void> {
     for (const p of (await this.t.query(P.pending)).filter(p => p['jobId'] === jobId)) {
+      if (p['inputId'] === undefined) continue
       const { input } = await join(this.t, p)
-      if (p['inputId'] === undefined ? true : !input || !live(input))
-        await this.t.delete(p.pk, p.sk)
+      if (!input || !live(input)) await this.t.delete(p.pk, p.sk)
     }
   }
 
@@ -330,9 +337,14 @@ export class DynamoPendingInputs implements PendingInputs {
 const claim = (input: Item): TxOp => ({
   update: { pk: input.pk, sk: input.sk },
   expr: 'SET #s = :k, consumedAt = :now',
-  cond: '#s = :p AND attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)',
+  cond: 'id = :id AND #s = :p AND attribute_not_exists(revokedAt) AND attribute_not_exists(consumedAt)',
   names: S,
-  values: { ':k': 'consumed', ':p': 'pending', ':now': new Date().toISOString() },
+  values: {
+    ':id': input['id'],
+    ':k': 'consumed',
+    ':p': 'pending',
+    ':now': new Date().toISOString(),
+  },
 })
 
 function editUpdate(row: Item, text: string, prev: string | undefined, change?: MessageKey) {

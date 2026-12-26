@@ -83,16 +83,17 @@ function inputTests(factory: StorageFactory): void {
     expect(await inputs.consumeText(key(1), text => text === 't1')).toBe('t1')
   })
 
-  it('leaseConversation: each pending input is won by exactly one caller, oldest first', async () => {
+  it('leaseConversation: one caller wins the batch in event order and can recover it', async () => {
     const { inputs } = await fresh(factory)
-    for (const n of [3, 1, 2]) await inputs.register(input(n))
+    await inputs.register(input(3, { eventTs: '101.0' }))
+    await inputs.register(input(2, { eventTs: '100.0' }))
+    await inputs.register(input(1, { eventTs: '101.0' }))
     const won = (await many(3, () => inputs.leaseConversation(conv))).map(claims =>
       claims.map(i => i.eventId),
     )
-    expect(won.flat().sort()).toEqual(['E1', 'E2', 'E3'])
-    for (const ids of won) expect(ids).toEqual([...ids].sort())
+    expect(won.filter(ids => ids.length)).toEqual([['E2', 'E1', 'E3']])
     expect(await inputs.recoverLeased()).toBe(3)
-    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
+    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E2', 'E1', 'E3'])
   })
 
   it('edit is a conditional write: an acted-on input keeps its text', async () => {

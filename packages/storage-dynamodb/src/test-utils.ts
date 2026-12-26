@@ -8,6 +8,18 @@ import {
 import { paginateScan, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 import { createDocClient, Table, type DynamoConfig, type Item } from './client.js'
 
+/** Intercept writes while keeping reads and the supplied write operation on the real table. */
+export function interceptWrites(
+  table: Table,
+  write: <T>(apply: () => Promise<T>) => Promise<T>,
+): Table {
+  return Object.assign(new Table(table.doc, table.name), {
+    put: (...args: Parameters<Table['put']>) => write(() => table.put(...args)),
+    update: (...args: Parameters<Table['update']>) => write(() => table.update(...args)),
+    transact: (...args: Parameters<Table['transact']>) => write(() => table.transact(...args)),
+  })
+}
+
 /** Local DynamoDB endpoint for tests; unset ⇒ DynamoDB suites skip (CI always sets it). */
 export const testEndpoint = (): string | undefined => process.env['DYNAMODB_ENDPOINT']
 

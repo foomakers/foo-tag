@@ -365,6 +365,27 @@ node packages/storage-dynamodb/dist/backfill-input-history.js
 
 The command is safe to rerun. Fresh tables index all inputs as they arrive.
 
+#### Changing the DynamoDB input claim protocol
+
+[#181](https://github.com/foomakers/foo-tag/issues/181) requires a maintenance window on upgrade **and** rollback (ADR-010). A pre-#181 worker reads canonical input state only and cannot see claim markers. Never run mixed versions, and never revert the worker alone.
+
+1. Pause ingress, direct producers and DLQ redrives; drain the outgoing matched workers/runners and their queues. Verify visible, delayed and in-flight queue counts are zero, no active runs/checkpoints or unresolved deliveries remain, all in-flight DynamoDB requests/retries have ended, and no writer can restart. Stop all workers/runners, schedulers and other writers before continuing. Retain the secured backup and record the pre-cutover canonical input counts, delivery/history state and pending queue evidence. Keep this maintenance boundary until verification and restart are complete.
+2. For upgrade, deploy the marker-aware version as a matched set and verify state before resuming ingress. Existing inline leases are readable by the new worker, but do not carry an unresolved lease across the maintenance boundary. No claim migration is needed in this direction.
+3. For rollback, resolve any uncertain consumption with delivery/audit evidence. Recover only leases proven safe to retry using the marker-aware worker with ingress paused; then drain and stop it again. Do not retry uncertain work merely to clear a lease. Run the following from the **marker-aware release** against the intended table, using the maintenance identity. The CLI attestation is not a remote process lock: the operator must have already verified the stop/drain boundary in step 1. The dry-run refuses active claims, active inline leases, unresolved consumed inputs and malformed or ambiguous rows without writing. Record its count before applying.
+
+   ```bash
+   pnpm exec turbo run build --filter=@learnn/storage-dynamodb
+   node packages/storage-dynamodb/dist/rollback-input-claims-cli.js --writers-drained --dry-run
+   # Only after the verified dry-run and separately authorized maintenance execution:
+   node packages/storage-dynamodb/dist/rollback-input-claims-cli.js --writers-drained --apply
+   node packages/storage-dynamodb/dist/rollback-input-claims-cli.js --writers-drained --dry-run
+   ```
+
+   The apply step conditionally deletes only #181 released/closed marker items, checking their canonical registration (or absent input index for deleted registrations) and marker version. It verifies the canonical input partition is unchanged and marker-free. It does not automatically recover leases, alter canonical inputs/history/index/queue data, or stop/restart infrastructure. Any conflict or interrupted cleanup: keep writers stopped, investigate, re-run the dry-run and resume only when the boundary is proven safe. A repeated successful dry-run must report zero markers; do not start legacy readers on a partially cleaned database.
+4. Before rollback restart, compare canonical input and history/delivery/queue evidence to step 1 (accounting for the explicitly resolved/recovered work in step 3). Verify no claim markers or unresolved deliveries remain. Deploy the previous matched worker/runner set without reopening ingress, verify legacy-readable state/counts and queued work, then resume traffic. Abort on mismatch. Never start a legacy writer while the marker-aware worker or any unfinished request may still run.
+
+The protocol and marker-only cleanup are covered by disposable DynamoDB Local tests, including 100 large inputs, interrupted cleanup, refusal and canonical/queue/history parity. Real AWS maintenance execution has **not** been exercised or authorized by this change.
+
 ## 6. EC2 host via CDK (`apps/infra`)
 
 One stack per provider: `FooTag-docker-pi`, `FooTag-managed-agents`. No inbound ports, no NAT.

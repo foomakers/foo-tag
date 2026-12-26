@@ -120,7 +120,11 @@ export interface InputStore {
   consumeText(input: InputKey, accept?: (text: string) => boolean): Promise<string | undefined>
   /** Conditional write consumed → completed. */
   complete(input: InputKey): Promise<boolean>
-  /** Idempotent claim per input: lease a conversation's pending inputs, oldest→newest by event ts; returns the ones won (each input won by exactly one caller). */
+  /**
+   * All-or-nothing write: lease a batch of pending inputs, oldest first by event ts and event ID.
+   * One caller wins the batch and other contenders return `[]`. DynamoDB caps each call at
+   * `ATOMIC_WRITE_LIMIT` inputs and leaves any overflow pending.
+   */
   leaseConversation(conv: ThreadKey): Promise<InputCandidate[]>
   /** Recovery: inputs leased but never consumed become pending again; returns how many. */
   recoverLeased(): Promise<number>
