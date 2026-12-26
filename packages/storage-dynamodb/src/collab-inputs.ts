@@ -416,9 +416,9 @@ export class DynamoInputStore implements InputStore {
       const rows = (await this.all()).filter(row => batch.has(row['id']))
       const won = rows.filter(row => row.claim?.['leaseToken'] === leaseToken)
       if (won.length > 0) return won.sort(byEvent).map(toCandidate)
+      if (rows.some(isLeasedInput)) return []
       if (result instanceof StorageError && !validationAfterChange(result, rows, pending))
         throw result
-      if (rows.some(isLeasedInput)) return []
       pending = rows.filter(isPendingInput).sort(byEvent)
       if (pending.length === 0) return []
     }
