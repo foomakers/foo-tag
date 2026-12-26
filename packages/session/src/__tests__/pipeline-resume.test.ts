@@ -329,7 +329,7 @@ describe('commands on an idle sandbox', () => {
 
 it('refreshes a queued prompt after the earlier run finishes, excluding later inputs', async () => {
   const handOff = vi.fn(async (_run: ConversationRun) => true)
-  const { say, deps, provider } = setup('pi', { over: { handOff } })
+  const { say, deps, provider } = setup('pi', { minutes: 0, over: { handOff } })
   await say('fix the login')
   await say('add a test')
   await say('a later request')

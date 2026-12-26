@@ -70,6 +70,7 @@ import {
   handlePassiveReply,
   mayHaveSandbox,
   runConversation,
+  threadContext,
   type ConversationRun,
   resolveModel,
   routeFollowingMessage,
@@ -1067,11 +1068,14 @@ const runHere = (dispatch: () => Dispatch, logger: Logger) => (request: ChannelM
 
 /** Runs a conversation another process planned (the runner), to its end. */
 const converseWith =
-  ({ wiring, stores: { ports }, mentionDeps: { logger, sandboxes } }: Parts, chat: Chat) =>
-  (run: ConversationRun) => {
+  ({ wiring, stores: { ports }, mentionDeps }: Parts, chat: Chat) =>
+  async (run: ConversationRun) => {
+    const { logger, sandboxes } = mentionDeps
     const threads = ports.collaboration.threadSettings
+    // Earlier queued turns may have finished since the worker handed this request over.
+    const context = await threadContext(mentionDeps, run)
     const sandbox = wiring.sandbox({ progress: chat.progress })
-    return runConversation({ sandbox, threads, sandboxes, logger }, run)
+    return runConversation({ sandbox, threads, sandboxes, logger }, { ...run, context })
   }
 
 const threadControls = (parts: Parts, chat: Chat) => ({

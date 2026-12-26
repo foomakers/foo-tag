@@ -1856,15 +1856,16 @@ async function startWork(
   if (typeof plan === 'string') return plan
   const { repo, notice } = work
   if (notice) await deps.publisher.publishInThread({ ...reply(thread), text: notice })
-  const context = await threadContext(deps, event)
-  const run = {
+  const request = {
     thread,
     repo,
     prompt,
     userId: event.userId,
     snapshot: plan?.snapshot,
-    ...(context && { context }),
+    before: { eventId: event.eventId, eventTs: event.ts },
   }
+  const context = await threadContext(deps, request)
+  const run = { ...request, ...(context && { context }) }
   if (plan?.provider === 'docker-pi' && deps.handOff)
     return (await deps.handOff(run)) ? undefined : presentSessionOpenFailed(UNAVAILABLE)
   await runConversation(conversationDeps(deps), run, { reaction, proposeMemory })
@@ -1886,12 +1887,14 @@ const conversationDeps = (deps: SandboxDeps): ConversationDeps => ({
 const THREAD_CONTEXT_CAP = 12_000
 
 /** What a sandbox that replaces the thread's last one is told; nothing for the first. */
-async function threadContext({ sandboxes, inputs }: SandboxDeps, event: ChannelMessage) {
-  const { eventId, userId: authorId, ts: eventTs } = event
-  const thread = threadOf(event)
+export async function threadContext(
+  { sandboxes, inputs }: Pick<MentionPipelineDeps, 'sandboxes' | 'inputs'>,
+  { thread, before, context, userId }: ConversationRun,
+) {
+  if (!before) return context
   const sandbox = await sandboxes?.store.get(jobKey(thread))
   if (!sandbox) return undefined
-  const prior = await precedingInputs(inputs, { ...thread, eventId, authorId, eventTs })
+  const prior = await precedingInputs(inputs, { ...thread, ...before, authorId: userId ?? '' })
   const accepted = prior
     .filter(input => !input.passive && isModelInput(input.text))
     .map(({ eventTs = '0', authorId, text }) => ({ at: sentAtMillis(eventTs), authorId, text }))

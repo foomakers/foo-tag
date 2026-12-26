@@ -88,6 +88,7 @@ export const handoffConversation =
     repo,
     prompt,
     context,
+    before,
     userId,
     snapshot,
     plugins,
@@ -95,7 +96,14 @@ export const handoffConversation =
     const { teamId, channelId, threadTs } = thread
     const { newId = randomUUID } = deps
     const extra = { ...(userId && { userId }), ...(plugins && { plugins }) }
-    const conversation = { channelId, repo, prompt, ...extra, ...(context && { context }) }
+    const conversation = {
+      channelId,
+      repo,
+      prompt,
+      ...extra,
+      ...(context && { context }),
+      ...(before && { before }),
+    }
     return hand(deps, {
       ...{ id: newId(), teamId, threadTs, conversation },
       ...(snapshot && { snapshot }),

@@ -88,6 +88,8 @@ export interface ConversationRun {
   /** The member who asked; absent ⇒ no Connector tools. */
   userId?: string
   snapshot?: SandboxSnapshot | undefined
+  /** Only inputs before this request are eligible when the runner starts. */
+  before?: { eventId: string; eventTs: string }
   /** What the thread said and got before, for a sandbox without memory of it. */
   context?: string | undefined
   /** The channel's plugin skills, when another process resolved them. */

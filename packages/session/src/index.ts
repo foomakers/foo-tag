@@ -50,6 +50,7 @@ export {
 } from './thread-sandbox.js'
 export {
   handleMention,
+  threadContext,
   handleMessageChange,
   handlePassiveReply,
   routeFollowingMessage,

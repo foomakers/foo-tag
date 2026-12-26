@@ -116,6 +116,11 @@ describe('the environment of a handed run', () => {
     expect(decodeRequest(encodeRequest(got!.request)).conversation).toMatchObject({
       ...{ prompt: 'fix it', context: 'earlier', before },
     })
+    const malformed = {
+      ...got!.request,
+      conversation: { ...got!.request.conversation, before: { eventTs: 2 } },
+    }
+    expect(() => decodeRequest(JSON.stringify(malformed))).toThrow('Invalid run request')
     const odd = { ...got!.request, conversation: { ...got!.request.conversation, context: 7 } }
     expect(() => decodeRequest(JSON.stringify(odd))).toThrow('Invalid run request')
   })
