@@ -1,4 +1,5 @@
 import {
+  cloudEnvironmentSchema,
   agentItemSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
@@ -18,6 +19,7 @@ import {
   type ConfigStore,
   type EnvironmentSeed,
   type EnvironmentStore,
+  type CloudEnvironmentStore,
   type MarketplaceStore,
   type PluginEnablement,
 } from '@learnn/shared'
@@ -120,6 +122,15 @@ const environmentStore = (db: Db): EnvironmentStore => ({
       })
       .immediate()
   },
+})
+
+const cloudEnvironmentStore = (db: Db): CloudEnvironmentStore => ({
+  getCloudEnvironment: async environmentId => {
+    const doc = read(db, 'cloud-environment', environmentId)
+    return doc === undefined ? undefined : cloudEnvironmentSchema.parse(doc)
+  },
+  putCloudEnvironment: async (environmentId, cloud) =>
+    upsert(db, 'cloud-environment', environmentId, cloudEnvironmentSchema.parse(cloud)),
 })
 
 const putEnablement = (db: Db, enablement: PluginEnablement): void => {
@@ -232,7 +243,11 @@ const agentStore = (db: Db): AgentStore => ({
 
 type AssistantConfig = Omit<
   ConfigStore,
-  ChatConfig | keyof EnvironmentStore | keyof AgentStore | keyof MarketplaceStore
+  | ChatConfig
+  | keyof EnvironmentStore
+  | keyof CloudEnvironmentStore
+  | keyof AgentStore
+  | keyof MarketplaceStore
 >
 
 const assistantConfig = (db: Db): AssistantConfig => ({
@@ -289,6 +304,7 @@ export const configStore = (db: Db): ConfigStore => ({
   ...chatConfig(db),
   ...assistantConfig(db),
   ...environmentStore(db),
+  ...cloudEnvironmentStore(db),
   ...agentStore(db),
   ...marketplaceStore(db),
 })

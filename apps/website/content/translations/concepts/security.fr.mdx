@@ -1,7 +1,7 @@
 ---
 title: 'Modèle de sécurité'
-description: 'Pas de réseau et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
-sourceRevision: 8d2f5bbccb76
+description: 'Pas de réseau par défaut et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
+sourceRevision: c218d22a3bf7
 ---
 
 Le sandbox est traité comme non fiable : le contenu des outils peut porter des instructions hostiles, donc la conception ne repose jamais sur le bon comportement de l’agent.
@@ -9,9 +9,28 @@ Le sandbox est traité comme non fiable : le contenu des outils peut porter des 
 ## Sandbox fail-closed
 
 - Chaque sandbox de conversation appartient à un seul fil. Seul le service communique avec le démon Docker.
-- **Pas de réseau** : le conteneur n’a que le loopback. Le TCP direct échoue.
+- **Pas de réseau par défaut** : le conteneur n’a que le loopback. Le TCP direct échoue. Un admin de l’organisation peut [l’ouvrir par environnement](#règles-réseau).
 - **Pas de secrets** : les clés API n’existent que dans le processus du service. Rien n’est monté depuis l’environnement de l’hôte.
 - Si le démon est indisponible ou si les contrôles d’isolation échouent au démarrage, aucun job ne démarre.
+
+## Règles réseau
+
+Un admin de l’organisation règle **Rete** (réseau) sur un [environnement](/docs/operations/configuration#règles-réseau). Le changement vaut pour les sandboxes démarrés ensuite. Les règles viennent uniquement de l’environnement : un dépôt, un prompt ou le résultat d’un outil ne les change jamais.
+
+| Niveau | pi | Managed Agents |
+| --- | --- | --- |
+| `Nessuna` (aucun), la valeur par défaut d’un nouvel environnement | Rien | Rien |
+| `Limitata` (limité) | Les domaines listés, adresses publiques, ports 80 et 443 | Les domaines listés |
+| `Completa` (complet) | Toute adresse publique, ports 80 et 443 | Toute destination permise par Anthropic |
+| `Senza regole` (sans règles), les environnements antérieurs aux règles | Rien | L’environnement que vous avez créé chez Anthropic |
+
+- Le modèle et les [Connectors](#proxy-didentifiants) fonctionnent à tous les niveaux.
+- Avec pi, le conteneur n’a toujours pas de réseau. La sortie est un proxy du service, sur un troisième socket Unix ouvert pour le job. Il résout lui-même les noms et refuse toujours les adresses privées, de loopback et de métadonnées.
+- Chaque refus sur pi est enregistré avec le run, l’hôte, le port et le motif, jamais avec le chemin ni le corps. Sur Managed Agents, c’est Anthropic qui bloque l’appel, sans le signaler : le service journalise les règles appliquées à chaque session.
+- Si les règles ne peuvent pas être appliquées, rien ne démarre.
+- Un hôte autorisé peut recevoir ce que le sandbox lit, dépôt compris. N’autorisez que des hôtes de confiance.
+
+![Page « Ambienti » de la console : chaque carte montre son niveau réseau ; « Web app » est sur Limitata avec deux domaines autorisés](/images/console/environments.png)
 
 ## Proxy d’identifiants
 

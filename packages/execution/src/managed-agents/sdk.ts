@@ -8,7 +8,7 @@
  * provider itself exposes the five-operation `SandboxProvider` contract (#53).
  */
 
-import type { Effort } from '@learnn/shared'
+import type { Effort, NetworkRules } from '@learnn/shared'
 import type { SkillFile } from '../repository-workspace/marketplace.js'
 
 /** A tool the session only describes: the service runs it and sends the result back. */
@@ -38,6 +38,8 @@ export interface CloudEnvironmentDefinition {
   readonly repo: string
   /** The recorded commit the repository is mounted at — never a moving ref. */
   readonly commit: string
+  /** Overrides the configured cloud environment. */
+  readonly cloudId?: string
 }
 
 /**
@@ -132,6 +134,12 @@ export interface SkillsApi {
   ): Promise<{ version: string }>
 }
 
+export interface ProvisionEnvironmentRequest {
+  readonly cloudId?: string
+  readonly name: string
+  readonly network: NetworkRules
+}
+
 /**
  * The Managed Agents session API, as the provider consumes it. Exactly the
  * operations a session lifecycle needs: open, feed input, stream events, close.
@@ -139,6 +147,8 @@ export interface SkillsApi {
 export interface ManagedAgentsSdk {
   /** Open a session with the agent + cloud environment definitions, beta pinned. */
   openSession(definition: SessionDefinition): Promise<ManagedAgentsSession>
+  /** Run a separate setup turn and return the id of its confirmed end. */
+  runSetup?(sessionId: string, command: string): Promise<string>
   /** Post a thread message to the session as a session event (AC-2). */
   sendEvent(sessionId: string, text: string): Promise<void>
   sendToolResult(sessionId: string, id: string, text: string, isError?: boolean): Promise<void>
@@ -151,4 +161,9 @@ export interface ManagedAgentsSdk {
    * instead of a live stream: an event id is the cursor, so nothing depends on a connection.
    */
   readHistory?(sessionId: string): Promise<readonly HistoryEntry[]>
+  /**
+   * Creates the cloud environment, or updates `cloudId`, and returns its id. Rejects unless the
+   * API confirms exactly these rules.
+   */
+  provisionEnvironment?(request: ProvisionEnvironmentRequest): Promise<string>
 }

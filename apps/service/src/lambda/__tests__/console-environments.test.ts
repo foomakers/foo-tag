@@ -95,7 +95,7 @@ describe('environments API (AC1)', () => {
     expect([status, saved]).toEqual([200, { status: 'saved', id: expect.any(String) }])
     expect(await admin(DEFAULT, { id: saved.id })).toEqual([200, { status: 'saved', id: saved.id }])
     const answer = {
-      environments: [{ id: saved.id, ...fields, orgDefault: true }],
+      environments: [{ id: saved.id, ...fields, network: { level: 'none' }, orgDefault: true }],
       agents: {
         pi: [
           { provider: 'anthropic', models: ['claude-a'] },
@@ -189,6 +189,11 @@ describe('environments API refusals (AC3, AC4)', () => {
       'an invalid variable name',
       variable('1-A', 'x'),
       [422, { error: 'invalid_field', field: 'variables', index: 0 }],
+    ],
+    [
+      'a refused domain',
+      { ...fields, network: { level: 'allowlist', domains: ['github.com', 'https://x.io'] } },
+      [422, { error: 'invalid_field', field: 'network', index: 1 }],
     ],
     ['a malformed body', '{', [422, { error: 'invalid_field' }]],
   ])('refuses %s, changing nothing', async (_, body, answer) => {

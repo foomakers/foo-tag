@@ -9,6 +9,13 @@ export type ProxyAuditOutcome =
   | 'rejected-no-key'
   | 'upstream-error'
 
+/** Why the egress proxy refused a destination. */
+export type EgressDenialReason =
+  | 'network-none'
+  | 'domain-not-allowed'
+  | 'port-not-allowed'
+  | 'address-not-public'
+
 /** Credential-proxy audit row. Deliberately has no body field: bodies are never recorded. */
 export interface ProxyAuditRecord {
   readonly method: string
@@ -45,6 +52,22 @@ export interface ModelProxyAudit {
   /** Stores only the metadata fields: extra properties (e.g. a body) are never persisted. */
   append(row: ProxyCallMetadata): Promise<void>
   rows(): Promise<ProxyCallMetadata[]>
+}
+
+/** A destination the egress proxy refused. Never a path, header or body. */
+export interface EgressDenial {
+  run: string
+  host: string
+  port: number
+  reason: EgressDenialReason
+  timestamp: number
+}
+
+/** Egress refusals: append-only, read back in append order. */
+export interface EgressDenials {
+  /** Stores only the typed fields: extra properties are never persisted. */
+  append(row: EgressDenial): Promise<void>
+  rows(): Promise<EgressDenial[]>
 }
 
 /** A write of a run whose outcome is unknown; the thread is told when the run ends. */
@@ -130,10 +153,11 @@ export interface ThreadSandboxRepository {
   list(): Promise<ThreadSandbox[]>
 }
 
-/** Execution ports: the proxies' audit logs, the run checkpoints and the thread sandboxes. */
+/** Execution ports: the proxies' audit logs, egress refusals, run checkpoints and the thread sandboxes. */
 export interface ExecutionStore {
   readonly proxyAudit: ProxyAuditSink
   readonly modelAudit: ModelProxyAudit
+  readonly egressDenials: EgressDenials
   readonly runCheckpoints: RunCheckpointRepository
   readonly threadSandboxes: ThreadSandboxRepository
 }

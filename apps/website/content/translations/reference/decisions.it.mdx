@@ -1,14 +1,14 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: 02f34d828b44
+sourceRevision: 2c3338053b85
 ---
 
 | ADR     | Decisione                                                                                                                                                                                                                                                                                                       |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ADR-001 | **Monolite modulare**, un package per bounded context, un processo, SQLite di default (DynamoDB, vedi ADR-010).                                                                                                                                                                                                 |
 | ADR-002 | **POC locale, VPC come obiettivo**: un host (opzione serverless: ADR-011), niente staging, deploy manuale, la CI esegue il quality gate, segreti in un file env ignorato da git e mai montato in un container.                                                                                                  |
-| ADR-003 | **Isolamento Docker (aggiornato da ADR-025)**: solo il servizio parla con Docker, isolamento fail-closed verificato all'avvio.                                                                                                                                                                                                |
+| ADR-003 | **Isolamento Docker (aggiornato da ADR-025, ADR-026)**: solo il servizio parla con Docker, isolamento fail-closed verificato all'avvio.                                                                                                                                                                                                |
 | ADR-004 | **Astrazione del provider di sandbox**: prima Claude Managed Agents, poi Docker + pi; le scritture passano sempre dal credential proxy e sono registrate prima.                                                                                                                                                 |
 | ADR-005 | **Trasporto del modello per pi**: un listener locale al container che inoltra a un socket Unix dedicato con capability a scadenza; il servizio gestisce la allowlist dei modelli.                                                                                                                               |
 | ADR-006 | **Porta del backlog indipendente dal tracker**: le issue hanno un identificatore stringa, GitHub `#123` o Linear `TEAM-123`.                                                                                                                                                                                    |
@@ -31,5 +31,6 @@ sourceRevision: 02f34d828b44
 | ADR-023 | **Plugin, una seconda fonte di skill**: skill da marketplace aggiunti da un admin org, fissati a un commit e attivati per canale; prevale la skill del repository; versioni presso Anthropic per Managed Agents, una copia in sola lettura per pi (modifica ADR-003 e ADR-021).                                 |
 | ADR-024 | **Agent Docker** — pi resta attivo di default. Gli admin org installano una versione fissa di Claude Code. Il titolare accetta il costo delle chiamate API Anthropic degli utenti tramite il proxy del servizio. Modifica ADR-004 e ADR-005. |
 | ADR-025 | **Una sandbox sopravvive alla sua esecuzione**: un container pi aspetta la prossima richiesta del thread per l’auto-stop del suo ambiente, una sessione Managed Agents finché accetta richieste; altrimenti una sandbox nuova riceve il contesto del thread. Nessuna capability valida tra le esecuzioni (modifica ADR-004, ADR-012 e ADR-021). |
+| ADR-026 | **Regole di rete delle sandbox**: ogni ambiente non consente alcuna destinazione, consente i domini elencati o qualsiasi destinazione pubblica; pi esce solo da un egress proxy su un terzo socket per container che registra i rifiuti, Managed Agents da un ambiente cloud creato dal servizio (modifica ADR-003). |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.

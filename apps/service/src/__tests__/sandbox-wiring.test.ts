@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
-import type { DockerPiProviderDeps } from '@learnn/execution'
+import type { DockerPiProviderDeps, SandboxSnapshot } from '@learnn/execution'
 import { recordingLogger } from '@learnn/session/test-utils'
+import type { NetworkRules } from '@learnn/shared'
 import { makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { sandboxStarts } from '../sandbox-wiring.js'
@@ -24,7 +25,10 @@ vi.mock('@learnn/execution', async importOriginal => {
   }
 })
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
 it('mounts a repository other than the local checkout from its own clone, unless unbound', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sw-'))
@@ -69,4 +73,40 @@ it('mounts a repository other than the local checkout from its own clone, unless
   expect(
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace, encoding: 'utf8' }).trim(),
   ).toBe(git('rev-parse', 'HEAD'))
+})
+
+it('applies the network rules of a Managed Agents start, kept in the config store and logged', async () => {
+  const posts: { path: string; body: Record<string, unknown> }[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const { pathname: path } = new URL(url)
+    const body = JSON.parse(String(init.body))
+    posts.push({ path, body })
+    return Response.json(path === '/v1/environments' ? { ...body, id: 'env_rules' } : { id: 's1' })
+  })
+  const { ports } = openSqliteStorage()
+  const { logger, records } = recordingLogger()
+  const { provider } = sandboxStarts(
+    { config: makeTestConfig(), logger },
+    ports,
+    {
+      isAllowed: async () => true,
+      checkout: async () => ({ commit: 'c', skills: { runnable: [], errors: [] } }),
+      cloneUrl: async () => 'unused',
+    },
+    {
+      env: { ANTHROPIC_AGENT_ID: 'agent', ANTHROPIC_ENVIRONMENT_ID: 'env_configured' },
+      githubTokens: new FakeInstallationTokenProvider({ ok: true, value: 'fixture' }),
+      continuation: { shouldYield: () => false, save: async () => {} },
+    },
+  )
+  const network: NetworkRules = { level: 'allowlist', domains: ['github.com'] }
+  const snapshot: SandboxSnapshot = {
+    ...{ environmentId: 'e1', agent: 'managed-agents', provider: 'anthropic', model: 'claude-x' },
+    ...{ setupScript: '', variables: [], network },
+  }
+  const job = { channelId: 'C1', repo: 'org/api', prompt: 'go', snapshot }
+  await provider('C1', 'managed-agents').startJob(job)
+  expect(posts.find(p => p.path === '/v1/sessions')?.body['environment_id']).toBe('env_rules')
+  expect(await ports.config.getCloudEnvironment('e1')).toEqual({ cloudId: 'env_rules', network })
+  expect(records.map(r => r.obj['event'])).toContain('sandbox.network.applied')
 })

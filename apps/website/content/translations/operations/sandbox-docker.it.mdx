@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: Esegui pi o Claude Code in un container Docker isolato.
-sourceRevision: d15e88cd5186
+sourceRevision: ac192c168523
 ---
 
 L’[ambiente](/docs/operations/configuration#ambienti) del thread determina se usare **pi** o **Claude Code**. Ogni sandbox parte da un clone del repository a un commit fisso. Il servizio gira sull’host come processo Node. I passi seguenti preparano l’agent di default, `pi --mode rpc`.
@@ -86,13 +86,37 @@ Il primo test provoca un errore di build, poi riprova con la versione fissata. I
 3. Il bot legge l’ambiente del thread. `model` ed `effort` del thread prevalgono su quelli dell’ambiente.
 4. Il container parte su questo host. Nello stack serverless parte sul runner EC2, mai in Lambda.
 
-Prima gira lo script di setup dell’ambiente, con le sue variabili. Il container non ha rete: uno script che scarica pacchetti fallisce, e con lui l’esecuzione.
+Prima gira lo script di setup dell’ambiente, con le sue variabili. Con regole di rete esplicite, il setup usa Bash con `-e` e `pipefail`. Un errore non gestito ferma l’avvio anche se l’ultimo comando della pipeline riesce. Usa `curl --fail` per trattare un rifiuto HTTP come errore. Per i download facoltativi puoi usare `||` e una copia locale. Vedi [regole di rete](#rete).
 
 Da quel momento il thread mantiene repository e ambiente. Modello ed effort si possono ancora cambiare, per l’esecuzione successiva:
 
 ![Tune di un thread con una sandbox pi: il pannello “Sandbox creata”, con l’etichetta “Bloccato”, mostra Repo example-org/api e Ambiente Web app disabilitati; Modello gpt-example ed Effort high si possono ancora cambiare](/images/console/tune-pi.png)
 
 Prova: chiedi una modifica al codice, invia `tune`, scegli un altro effort e premi **Salva**. La richiesta successiva lo usa. Se l’avvio fallisce, il thread dice che la sandbox non è disponibile e non viene bloccato nulla.
+
+## Rete
+
+Solo pi usa il proxy di uscita. Claude Code e il suo script di setup non hanno accesso alla rete esterna.
+
+Il container non ha rete a nessun livello. Quando il suo ambiente ha [regole di rete](/docs/operations/configuration#regole-di-rete), il servizio apre per il container un terzo socket, `/run/egress-proxy.sock`, e imposta le variabili del proxy (`HTTP_PROXY`, `HTTPS_PROXY`) per lo script di setup e per pi. Senza regole non c’è socket né uscita.
+
+Con `Limitata` e i domini `github.com, *.npmjs.org`:
+
+| Chiamata | Risultato |
+| --- | --- |
+| `https://github.com` | Inoltrata |
+| `https://registry.npmjs.org` | Inoltrata |
+| `https://api.github.com`, `https://npmjs.org` | 403 `domain-not-allowed` |
+| `https://github.com:8443` | 403 `port-not-allowed`: solo 80 e 443 |
+| Un nome consentito che risolve in un indirizzo privato, di loopback o di metadati | 403 `address-not-public` |
+
+`Nessuna` rifiuta ogni chiamata con `network-none`. `Completa` applica solo le ultime due righe. Chi chiama vede 403; il servizio scrive nel log `sandbox.egress.denied` con esecuzione, host, porta e motivo, mai il percorso o il corpo. Il modello e gli strumenti aziendali usano i propri socket e funzionano sempre.
+
+- Usa client HTTP e HTTPS che supportano il proxy. Il container non ha accesso diretto a Internet.
+- Prima di aprire un tunnel `CONNECT`, il proxy verifica il nome host, gli indirizzi IP restituiti dal DNS e la porta (80 o 443). Inoltra il traffico senza esaminare il protocollo usato nel tunnel.
+- Se il socket o la sua verifica falliscono, nessun container esegue pi.
+
+![Pagina “Ambienti” della console: l’ambiente pi “Web app” è su Limitata con i domini github.com e *.npmjs.org](/images/console/environments.png)
 
 ## Tra una richiesta e l’altra
 
@@ -133,7 +157,7 @@ Questi risultati vengono da un replay automatico con un Connector sintetico, non
 
 ## Cosa riceve il container
 
-Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le capability rimosse, `no-new-privileges`, 1 GiB di memoria, 256 processi, il clone del repository e due socket propri, per il modello e per gli strumenti aziendali. Nessuna chiave API, nessun `.env`, nessun socket Docker. Il profilo è verificato alla creazione del container: un container che si discosta è rifiutato.
+Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le capability rimosse, `no-new-privileges`, 1 GiB di memoria, 256 processi, il clone del repository e due socket propri, per il modello e per gli strumenti aziendali, più uno per la [rete](#rete) quando l’ambiente ha regole. Nessuna chiave API, nessun `.env`, nessun socket Docker. Il profilo è verificato alla creazione del container: un container che si discosta è rifiutato.
 
 ## Verifica che funzioni
 
@@ -156,6 +180,7 @@ Nessuna rete, utente non root (10001), filesystem root in sola lettura, tutte le
 | Il servizio non parte e cita `PI_IMAGE` | Vuota, con spazi o che inizia con `-`. Usa un riferimento a immagine semplice. |
 | pi non ha strumenti aziendali | Il canale non ha Connector, o la selezione del thread lo esclude: controlla i canali del Connector e `tune`. Gli strumenti si leggono all'avvio della sandbox. |
 | Uno strumento risponde `connector request refused`, o nella directory temporanea resta una cartella `conn-*` | Il socket rifiuta le chiamate quando la sandbox è inattiva o quando scade il token di 24 ore. Avvia una nuova esecuzione per ottenere un nuovo token. Dopo un crash, elimina le cartelle residue solo quando tutti i container sono fermi, compresi quelli inattivi. |
+| Un download o uno script di setup fallisce con 403 | Le regole dell’ambiente bloccano l’host: cerca `sandbox.egress.denied` nel log del servizio, poi chiedi a un admin org di aggiungere il dominio. |
 | Job rifiutato con messaggio sulle risorse | Disco o memoria liberi sotto `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, oppure 4 esecuzioni attive (il job si accoda). |
 | `unsafe-spec` o rifiuto dell'isolamento | La specifica del container non ha superato il profilo di isolamento (immagine, socket). Ricontrolla `PI_IMAGE`. Se è valida, trattalo come bug e segnalalo. |
 | `checkpoint_failed` | `S3_*` mancanti o bucket inesistente. Vedi [configurazione](/docs/operations/configuration). |

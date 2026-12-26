@@ -1,4 +1,4 @@
-import type { EnvironmentItem, ProviderId, ProviderSettings } from '@learnn/shared'
+import type { EnvironmentItem, NetworkRules, ProviderId, ProviderSettings } from '@learnn/shared'
 import { describe, expect, it } from 'vitest'
 import { planSandboxStart } from './start-plan.js'
 
@@ -50,6 +50,26 @@ describe('planSandboxStart', () => {
       },
     })
     expect(plan({ environment: pi })).toMatchObject({ provider: 'docker-pi' })
+  })
+
+  it('keeps a locked Managed Agents thread restricted after a switch to Claude Code', () => {
+    const environment = { ...managed, agent: 'claude-code' as const }
+    const thread = { lockedAgent: 'managed-agents' as const, model: managed.model }
+    expect(plan({ environment, thread })).toMatchObject({
+      provider: 'managed-agents',
+      snapshot: { agent: 'managed-agents', network: { level: 'none' } },
+    })
+    expect(plan({ environment: managed, thread })).not.toHaveProperty('snapshot.network')
+  })
+
+  it('takes the network rules from the environment alone, no key without them', () => {
+    const network: NetworkRules = { level: 'allowlist', domains: ['github.com'] }
+    const thread = { model: 'claude-y', network: { level: 'open' } }
+    for (const environment of [managed, pi])
+      expect(plan({ environment: { ...environment, network }, thread })).toMatchObject({
+        snapshot: { model: 'claude-y', network },
+      })
+    expect(plan({ thread })).not.toHaveProperty('snapshot.network')
   })
 
   it('takes the auto-stop time of pi, as saved (#165)', () => {

@@ -80,7 +80,7 @@ export async function listenModelSocket(
 export async function openSocketLease(
   socketRoot: string,
   prefix: string,
-  dispatch: Parameters<typeof listenModelSocket>[1],
+  listen: (path: string) => Promise<() => Promise<void>>,
 ) {
   const dir = await mkdtemp(join(socketRoot, prefix))
   const hostPath = join(dir, 's')
@@ -95,7 +95,7 @@ export async function openSocketLease(
       }
     })())
   try {
-    stop = await listenModelSocket(hostPath, dispatch)
+    stop = await listen(hostPath)
     // A private host directory encloses the inode mounted for container uid 10001.
     await chmod(hostPath, 0o666)
   } catch (error) {
@@ -118,8 +118,10 @@ export function socketChannels(root: string, prefix: string, containerPath: stri
 
   async function create() {
     let gate: Dispatch | undefined
-    const { hostPath, close } = await openSocketLease(root, prefix, (request, signal) =>
-      gate ? gate(request, signal) : Promise.resolve(new Response(null, { status: 403 })),
+    const { hostPath, close } = await openSocketLease(root, prefix, path =>
+      listenModelSocket(path, (request, signal) =>
+        gate ? gate(request, signal) : Promise.resolve(new Response(null, { status: 403 })),
+      ),
     )
     const channel = {
       socket: { hostPath, containerPath },

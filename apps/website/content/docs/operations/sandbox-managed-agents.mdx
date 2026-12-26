@@ -46,13 +46,32 @@ For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCK
 1. A member's request needs code, or they send `run <skill>`. A chat answer starts nothing, and so does a request the bot is not sure about.
 2. The thread has a repository: named, confirmed or the channel default. Otherwise the bot asks which one.
 3. The session opens with the environment's model and effort, or the thread's own if it has them. They replace those of the agent you created, for that session only.
-4. The agent runs the environment's setup script, with its variables, as its first step.
+4. The agent runs the environment's setup script, with its variables, as its first step. With network rules, the script runs in a separate turn. The service waits up to 60 seconds for Anthropic to confirm the exact foreground Bash command, its successful result and the end of the turn. A blocked or unconfirmed setup stops the start before the task is sent or the thread is locked.
 
 From then on the thread keeps repository, environment, model and effort. `model`, `effort` and Tune refuse a change and show the fixed values. For others, start a new thread.
 
 ![Tune of a thread with a Managed Agents sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo, Ambiente, Modello claude-example and Effort high disabled; only the Connectors can be changed](/images/console/tune-managed.png)
 
 Try it: ask for a code change, send `tune` and look at the locked panel. Then send `effort low`: the reply names the fixed values and nothing changes. If the start fails, the thread says that the sandbox is unavailable and nothing is locked.
+
+## Network
+
+When the thread's environment has [network rules](/docs/operations/configuration#network-rules), the service creates an Anthropic cloud environment for it, named `foo-tag <environment id>`. If the rules change, the next session uses a new cloud environment. Sessions already starting keep their original rules.
+
+| Rete | Networking of the cloud environment |
+| --- | --- |
+| `Nessuna` | `limited`, no allowed host |
+| `Limitata` | `limited`, the listed domains |
+| `Completa` | `unrestricted` |
+| `Senza regole (come prima)` | The environment of `ANTHROPIC_ENVIRONMENT_ID`, as you configured it |
+
+- With `limited`, package managers get no exception: list their registries. The company tools always work.
+- With explicit network rules, setup runs in Bash with `-e` and `pipefail`. An unhandled error stops startup even if the last command in a pipeline succeeds. Use `curl --fail` so an HTTP refusal counts as an error. Handle optional downloads explicitly, for example with `||` and a local fallback.
+- Anthropic enforces the rules and reports no blocked call. The service logs the rules of each session as `sandbox.network.applied`.
+- If Anthropic does not confirm exactly those rules, no session opens.
+- Delete unused cloud environments in your Anthropic account. If Anthropic returns 404 for the saved ID, the service tries once to create a replacement with the same rules.
+
+![Console page “Ambienti”: the card “Managed Agents” says “Rete: senza regole”, so it uses the environment you created](/images/console/environments.png)
 
 ## Between requests
 
@@ -106,6 +125,7 @@ These results come from an automated replay with a synthetic Connector, not from
 | No session starts in a channel with a Connector named `mcp` or `ant` | Managed Agents reserves tool names that start with `mcp__` or `ant__`. Give the Connector another id. |
 | Repository not available in the session | Run `agent doctor` to check the App installation. In legacy mode, check the private repository's distinct `ANTHROPIC_GITHUB_READ_TOKEN`. |
 | Provider reported unavailable in the thread | Missing or wrong key or IDs, or no beta access. The service stays up; read-only replies still work. |
+| No session starts in an environment with network rules | Anthropic refused or did not confirm the rules. Check that the API key may create environments. |
 | `checkpoint_failed` | `S3_*` missing: the result is archived and verified before it is reported done. |
 | Pre-deploy refusal | `CREDENTIAL_PROXY_SOCKET` does not exist. |
 
@@ -113,7 +133,7 @@ These results come from an automated replay with a synthetic Connector, not from
 
 - **No spend control.** The model loop runs outside the service, so the [budgets](/docs/operations/budgets) cannot meter it. Any run, job or day limit, or a monthly `anthropic` cap, blocks every Managed Agents run, requests and skills alike. Without limits, remote spend is unmetered.
 - Claude only: no multi-model.
-- The sandbox and its network rules are Anthropic's, not yours; the service sends no API key into the session.
+- The sandbox is Anthropic's, not yours, and Anthropic enforces the network rules; the service sends no API key into the session.
 - Beta API: the header is pinned, expect changes.
 
 ## Which one to choose
@@ -124,7 +144,7 @@ These results come from an automated replay with a synthetic Connector, not from
 | Budgets | Enforced per run, job, day | Not supported |
 | Models | Any allowed from Anthropic, OpenAI or OpenRouter | Claude |
 | Model and effort in a thread | Can change, from the next run | Fixed once the sandbox exists |
-| Network | None inside the container | Anthropic's environment |
+| Network | By [environment](/docs/operations/configuration#network-rules), through the service's proxy; refusals recorded | By environment, enforced by Anthropic; refusals not reported |
 | Data location | Your host | Anthropic cloud |
 
 Pick Docker when you need spend caps, isolation you control or data on your host. Pick Managed Agents to start fast with no sandbox infrastructure. You can mix them: choose an environment per channel or thread. See [Sandbox Docker](/docs/operations/sandbox-docker).

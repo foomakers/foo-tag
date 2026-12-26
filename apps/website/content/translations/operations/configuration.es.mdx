@@ -1,7 +1,7 @@
 ---
 title: 'Referencia de configuración'
 description: 'Todas las claves de entorno que leen el servicio, la CLI agent y las herramientas de despliegue, por grupos.'
-sourceRevision: a48c9d071f45
+sourceRevision: db6a6cc733a6
 ---
 
 Toda la configuración son variables de entorno, leídas al arrancar (reinicia tras un cambio). Viven en un `.env` local al host e ignorado por git; cárgalo con `node --env-file=.env …`. Empieza desde [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Paso a paso: [Configuración desde cero](/docs/getting-started/setup).
@@ -300,7 +300,7 @@ Cada job se admite según los recursos: como máximo 4 ejecuciones de skill simu
 
 ### Entornos
 
-Un entorno es aquello con lo que arranca una sandbox: agent, proveedor de IA, modelo, effort, script de preparación y variables que no son secretas. Se gestionan en la página **Ambienti** de la consola, en el stack serverless.
+Un entorno es aquello con lo que arranca una sandbox: agent, proveedor de IA, modelo, effort, script de preparación, variables que no son secretas y reglas de red. Se gestionan en la página **Ambienti** de la consola, en el stack serverless.
 
 **Cada sandbox arranca desde el entorno de su hilo**, con el modelo y el effort del hilo si los tiene. Cuando el sandbox existe, el hilo conserva el entorno: consulta [Docker](/docs/operations/sandbox-docker) y [Managed Agents](/docs/operations/sandbox-managed-agents). `SANDBOX_PROVIDER` y `SANDBOX_CHANNEL_PROVIDERS` solo deciden mientras no haya ningún entorno.
 
@@ -323,7 +323,7 @@ Ocurre una sola vez. Un segundo arranque, u otros valores en estas variables, no
 
 Un administrador de la organización abre **Ambienti**, elige **Nuovo ambiente**, rellena el formulario y pulsa **Salva**. Escribe una variable por línea, por ejemplo `NODE_ENV=test`. Cualquier otra persona con sesión iniciada puede leer los entornos, no cambiarlos. No se pueden eliminar. Un cambio se aplica a las sandboxes que arranquen después.
 
-![Página “Ambienti” de la consola: tres entornos, pi es el de la organización, y el formulario de “Web app” con agent, proveedor, modelo, effort, script de preparación, dos variables y un auto-stop de 60 minutos](/images/console/environments.png)
+![Página “Ambienti” de la consola: tres entornos, pi es el de la organización, y el formulario de “Web app” con agent, proveedor, modelo, effort, red Limitata con dos dominios, script de preparación y dos variables, apagado tras 60 minutos](/images/console/environments.png)
 
 - **Managed Agents solo usa modelos de Anthropic.** pi acepta cualquier proveedor activo. El formulario ofrece solo lo compatible y el servidor rechaza el resto indicando los valores permitidos. [Claude Code](/docs/operations/sandbox-docker) aparece tras su activación y requiere la clave de la API de Anthropic de la organización.
 - **Sin secretos.** Una variable se rechaza por su nombre cuando una parte es `SECRET`, `TOKEN`, `PASSWORD`, `KEY` o `CREDENTIAL`: así, `API_TOKEN=x` y también `PUBLIC_KEY=x`. Se rechaza por su valor cuando parece una clave. El script de preparación también se comprueba. El mensaje nombra la variable y no se guarda nada.
@@ -331,6 +331,26 @@ Un administrador de la organización abre **Ambienti**, elige **Nuovo ambiente**
 - Límites: nombre único, script de hasta 10.000 caracteres, 50 variables.
 
 ![El mismo formulario tras guardar API_TOKEN=x: el campo de variables está marcado y el mensaje dice que el nombre API_TOKEN parece el de un secreto](/images/console/environment-refused.png)
+
+#### Reglas de red
+
+**Rete** decide qué puede alcanzar el sandbox. Un entorno nuevo empieza en `Nessuna`. La configuración de red se aplica a pi y Managed Agents. Claude Code no tiene acceso a la red externa. Una sandbox reutilizada conserva sus reglas iniciales. Para aplicar un cambio de inmediato, detenla antes de iniciar otra.
+
+| Rete | Alcanza |
+| --- | --- |
+| `Nessuna` | Ninguna red externa |
+| `Limitata` | Solo los **Domini consentiti** (dominios permitidos): de 1 a 50, separados por comas, espacios o líneas |
+| `Completa` | Cualquier destino público |
+| `Senza regole (come prima)` | Lo mismo que antes de las reglas: nada en pi, el entorno de `ANTHROPIC_ENVIRONMENT_ID` en Managed Agents |
+
+`github.com` permite solo ese host. `*.github.com` permite sus subdominios, no `github.com`. GitHub y los registros de paquetes no están incluidos: añade los que necesite el script de preparación, por ejemplo `registry.npmjs.org`.
+
+Pruébalo: elige `Limitata`, escribe `github.com, https://npmjs.org` y pulsa **Salva**. El mensaje nombra la segunda entrada y no se guarda nada. Escribe `github.com, *.npmjs.org` y guarda otra vez.
+
+![El mismo formulario tras guardar github.com, https://npmjs.org: el campo de dominios está marcado y el mensaje dice que https://npmjs.org no es un dominio válido](/images/console/environment-network.png)
+
+- Antes de volver a una versión sin reglas de red, elige `Senza regole (come prima)` en cada entorno de pi y Managed Agents. Para Claude Code, abre cada entorno y pulsa **Salva** para eliminar las reglas ocultas.
+- Qué aplica cada agent: [Docker](/docs/operations/sandbox-docker#red), [Managed Agents](/docs/operations/sandbox-managed-agents#red), [Seguridad](/docs/concepts/security#reglas-de-red).
 
 #### Elige el predeterminado
 

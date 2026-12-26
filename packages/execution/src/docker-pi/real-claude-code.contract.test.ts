@@ -116,6 +116,11 @@ it.skipIf(process.env['CLAUDE_CODE_REAL_CONTRACT'] !== '1')(
       modelProxy,
       image: 'pi:1.4.0',
       connectorProxy: createConnectorProxy({ socketRoot, ttlMs }),
+      egressProxy: {
+        open: async () => {
+          throw new Error('Unexpected Claude Code egress')
+        },
+      },
       resolveMount: async () => ({ commit: 'c', skills: [] }),
       prepareWorkspace: async () => workspace,
       settle: async () => ({ verified: false }),

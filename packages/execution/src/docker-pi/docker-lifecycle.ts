@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { egressSocketPath } from '../egress-proxy/socket.js'
 
 /** Line-oriented stdio of the process inside a container (pi `--mode rpc`). */
 export interface RpcStdio {
@@ -37,7 +38,11 @@ export interface DockerRuntime {
   /** Ends every process of the container but its first. */
   quiesce(id: string): Promise<void>
   /** Launch the job in the verified container and attach its stdio. */
-  attach(id: string, command: readonly string[]): Promise<RpcStdio>
+  attach(
+    id: string,
+    command: readonly string[],
+    startup?: ContainerSpec['startup'],
+  ): Promise<RpcStdio>
   /** Force-remove; idempotent. */
   remove(id: string): Promise<void>
 }
@@ -74,10 +79,12 @@ export interface ContainerSpec {
   readonly workspaceDir: string
   /** Host dir with the plugin skills, mounted read-only (ADR-023). */
   readonly pluginsDir?: string | undefined
-  /** Proxy Unix sockets (credential/model proxy) — the only other mounts. */
+  /** Proxy Unix sockets (credential/model, egress under network rules) — the only other mounts. */
   readonly sockets: readonly SocketMount[]
   /** Command run in the container (e.g. `pi --mode rpc …`). */
   readonly command: readonly string[]
+  /** A launcher confirms the job over IPC. Direct executables are ready on spawn. */
+  readonly startup?: 'spawn' | 'ipc'
 }
 
 /** Isolation could not be established; no container is left running (ADR-003). */
@@ -85,6 +92,7 @@ export class FailClosedError extends Error {
   constructor(
     readonly reason:
       | 'docker-unavailable'
+      | 'egress-unavailable'
       | 'create-failed'
       | 'self-test-failed'
       | 'attach-failed'
@@ -127,10 +135,12 @@ function validateSpec(spec: ContainerSpec): void {
     ['/run/cred.sock', '/run/credential-proxy.sock'].includes(path),
   )
   const model = roles.filter(path => ['/run/model.sock', '/run/model-proxy.sock'].includes(path))
+  const egress = roles.filter(path => path === egressSocketPath)
   if (
     invalidPath ||
     new Set(sources).size !== sources.length ||
-    roles.length !== 2 ||
+    egress.length > 1 ||
+    roles.length !== 2 + egress.length ||
     credential.length !== 1 ||
     model.length !== 1 ||
     !spec.image ||
@@ -138,7 +148,7 @@ function validateSpec(spec: ContainerSpec): void {
   ) {
     throw new FailClosedError(
       'unsafe-spec',
-      'expected a job directory, image and distinct credential/model proxy sockets',
+      'expected a job directory, image and distinct credential/model/egress proxy sockets',
     )
   }
 }
@@ -296,7 +306,10 @@ export class DockerLifecycle {
     }
     try {
       beforeAttach?.(id)
-      return { id, stdio: await this.runtime.attach(id, spec.command) }
+      const stdio = spec.startup
+        ? await this.runtime.attach(id, spec.command, spec.startup)
+        : await this.runtime.attach(id, spec.command)
+      return { id, stdio }
     } catch (e) {
       await this.stop(id)
       if (e instanceof FailClosedError) throw e

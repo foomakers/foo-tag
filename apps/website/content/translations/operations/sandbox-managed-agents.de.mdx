@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
-sourceRevision: 350bb4af1013
+sourceRevision: 0114d49a3f03
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **Managed Agents** hat. Jede Sandbox nutzt eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
@@ -44,13 +44,32 @@ Für `pnpm deploy` erwartet der Preflight zusätzlich, dass die Datei unter `CRE
 1. Die Anfrage eines Mitglieds braucht Code, oder es sendet `run <skill>`. Eine Chat-Antwort startet nichts, ebenso wenig eine Anfrage, bei der der Bot unsicher ist.
 2. Der Thread hat ein Repository: genannt, bestätigt oder der Standard des Kanals. Sonst fragt der Bot, welches er nutzen soll.
 3. Die Sitzung öffnet sich mit Modell und Effort der Umgebung oder denen des Threads, wenn er eigene hat. Sie ersetzen die des von dir angelegten Agenten, nur für diese Sitzung.
-4. Als ersten Schritt führt der Agent das Setup-Skript der Umgebung mit ihren Variablen aus.
+4. Als ersten Schritt führt der Agent das Setup-Skript der Umgebung mit ihren Variablen aus. Mit Netzwerkregeln läuft das Skript in einem eigenen Schritt. Der Dienst wartet bis zu 60 Sekunden, bis Anthropic den genauen Bash-Befehl im Vordergrund, seinen Erfolg und das Ende des Schritts bestätigt. Bei blockiertem Setup oder fehlender Bestätigung bricht der Start ab, bevor der Dienst die Aufgabe sendet oder den Thread sperrt.
 
 Von da an behält der Thread Repository, Umgebung, Modell und Effort. `model`, `effort` und Tune lehnen eine Änderung ab und zeigen die festen Werte. Für andere öffne einen neuen Thread.
 
 ![Tune eines Threads mit einer Managed-Agents-Sandbox: Das Feld „Sandbox creata“ mit dem Etikett „Bloccato“ (gesperrt) zeigt Repo, Ambiente, Modello claude-example und Effort high deaktiviert; nur die Connectors lassen sich ändern](/images/console/tune-managed.png)
 
 Probiere es aus: Bitte um eine Codeänderung, sende `tune` und sieh dir das gesperrte Feld an. Sende dann `effort low`: Die Antwort nennt die festen Werte und nichts ändert sich. Scheitert der Start, meldet der Thread, dass die Sandbox nicht verfügbar ist, und nichts wird gesperrt.
+
+## Netzwerk
+
+Hat die Umgebung des Threads [Netzwerkregeln](/docs/operations/configuration#netzwerkregeln), legt der Dienst für sie eine Anthropic-Cloud-Umgebung namens `foo-tag <environment id>`. Ändern sich die Regeln, nutzt die nächste Sitzung eine neue Cloud-Umgebung. Für Sitzungen, die bereits starten, gelten die ursprünglichen Regeln.
+
+| Rete | Netzwerk der Cloud-Umgebung |
+| --- | --- |
+| `Nessuna` | `limited`, kein erlaubter Host |
+| `Limitata` | `limited`, die aufgeführten Domains |
+| `Completa` | `unrestricted` |
+| `Senza regole (come prima)` | Die Umgebung aus `ANTHROPIC_ENVIRONMENT_ID`, wie du sie eingerichtet hast |
+
+- Mit `limited` gibt es keine Ausnahme für Paketmanager: Führe ihre Registries auf. Die Firmen-Tools funktionieren immer.
+- Bei expliziten Netzwerkregeln verwendet das Setup Bash mit `-e` und `pipefail`. Ein unbehandelter Fehler stoppt den Start, selbst wenn der letzte Befehl einer Pipeline erfolgreich ist. Mit `curl --fail` zählt eine HTTP-Ablehnung als Fehler. Bei optionalen Downloads kannst du mit `||` auf eine lokale Kopie zurückgreifen.
+- Anthropic setzt die Regeln durch und meldet keine blockierten Aufrufe. Der Dienst schreibt die Regeln jeder Sitzung als `sandbox.network.applied` ins Log.
+- Bestätigt Anthropic nicht genau diese Regeln, öffnet sich keine Sitzung.
+- Lösche ungenutzte Cloud-Umgebungen in deinem Anthropic-Konto. Wenn Anthropic für die gespeicherte ID den Fehler 404 zurückgibt, versucht der Dienst einmal, eine neue Umgebung mit denselben Regeln zu erstellen.
+
+![Konsolenseite „Ambienti“: Die Karte „Managed Agents“ zeigt „Rete: senza regole“ und nutzt daher die Umgebung, die du angelegt hast](/images/console/environments.png)
 
 ## Zwischen zwei Anfragen
 
@@ -104,6 +123,7 @@ Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetisc
 | In einem Kanal mit einem Connector namens `mcp` oder `ant` startet keine Sitzung | Managed Agents reserviert Tool-Namen, die mit `mcp__` oder `ant__` beginnen. Gib dem Connector eine andere ID. |
 | Repository in der Sitzung nicht verfügbar | Prüfe die App-Installation mit `agent doctor`. Prüfe im Legacy-Modus das separate Token `ANTHROPIC_GITHUB_READ_TOKEN` für das private Repository. |
 | Provider im Thread als nicht verfügbar gemeldet | Fehlender oder falscher Schlüssel bzw. falsche IDs, oder kein Beta-Zugang. Der Dienst bleibt oben; schreibgeschützte Antworten funktionieren weiterhin. |
+| In einer Umgebung mit Netzwerkregeln startet keine Sitzung | Anthropic hat die Regeln abgelehnt oder nicht bestätigt. Prüfe, ob der API-Schlüssel Umgebungen anlegen darf. |
 | `checkpoint_failed` | `S3_*` fehlt: Das Ergebnis wird archiviert und geprüft, bevor es als abgeschlossen gemeldet wird. |
 | Ablehnung vor dem Deployment | `CREDENTIAL_PROXY_SOCKET` existiert nicht. |
 
@@ -111,7 +131,7 @@ Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetisc
 
 - **Keine Ausgabenkontrolle.** Die Modellschleife läuft außerhalb des Dienstes, daher können die [Budgets](/docs/operations/budgets) sie nicht messen. Jedes Lauf-, Job- oder Tageslimit und jede Monatsobergrenze für `anthropic` blockiert jeden Managed-Agents-Lauf, Anfragen wie Skills. Ohne Limits sind die Ausgaben auf der Gegenseite nicht gemessen.
 - Nur Claude: kein Multi-Modell.
-- Die Sandbox und ihre Netzwerkregeln gehören Anthropic, nicht dir; der Dienst sendet keinen API-Schlüssel in die Sitzung.
+- Die Sandbox gehört Anthropic, nicht dir, und Anthropic setzt die Netzwerkregeln durch; der Dienst sendet keinen API-Schlüssel in die Sitzung.
 - Beta-API: Der Header ist fest eingestellt, rechne mit Änderungen.
 
 ## Welche Variante wählen
@@ -122,7 +142,7 @@ Diese Ergebnisse stammen aus einer automatischen Wiedergabe mit einem synthetisc
 | Budgets | Durchgesetzt pro Lauf, Job, Tag | Nicht unterstützt |
 | Modelle | Alle erlaubten von Anthropic, OpenAI oder OpenRouter | Claude |
 | Modell und Effort in einem Thread | Änderbar, ab dem nächsten Lauf | Fest, sobald die Sandbox existiert |
-| Netzwerk | Keines im Container | Anthropic-Umgebung |
+| Netzwerk | Pro [Umgebung](/docs/operations/configuration#netzwerkregeln), über den Proxy des Dienstes; Ablehnungen protokolliert | Pro Umgebung, von Anthropic durchgesetzt; Ablehnungen nicht gemeldet |
 | Speicherort der Daten | Dein Host | Anthropic-Cloud |
 
 Wähle Docker, wenn du Ausgabenobergrenzen, selbst kontrollierte Isolation oder Daten auf deinem Host brauchst. Wähle Managed Agents, um schnell und ohne Sandbox-Infrastruktur zu starten. Du kannst beide mischen: Wähle eine Umgebung pro Kanal oder Thread. Siehe [Sandbox Docker](/docs/operations/sandbox-docker).
