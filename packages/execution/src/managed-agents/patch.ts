@@ -1,18 +1,31 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { PATCH_ATTRIBUTES } from '../repository-workspace/patch.js'
 import { hashOf } from '../repository-workspace/save-patch.js'
 import type { FetchLike } from './anthropic-managed-agents.js'
 import { ManagedAgentsSessionError } from './sdk.js'
 
 export const PATCH_MOUNT = '/changes.patch'
 
+const privateGit = `cd "$(git rev-parse --show-toplevel)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
+git init -q --bare --template= "$tmp/git"
+export GIT_DIR="$tmp/git" GIT_WORK_TREE="$PWD"
+mkdir -p "$GIT_DIR/info"
+echo '${PATCH_ATTRIBUTES}' > "$GIT_DIR/info/attributes"`
+
 /** Only service-generated constants and a validated GitHub SHA enter the command. */
 export function restoreCommand(baseCommit: string, patch: string) {
   return [
     'set -eo pipefail',
+    '(',
     `test "$(git rev-parse HEAD)" = ${baseCommit}`,
     `patch=/mnt/session/uploads${PATCH_MOUNT}`,
     `test "$(sha256sum < "$patch" | cut -c1-64)" = ${hashOf(patch)}`,
+    privateGit,
     'git apply --binary --whitespace=nowarn "$patch"',
+    ')',
   ].join('\n')
 }
 
@@ -21,13 +34,8 @@ export function restoreCommand(baseCommit: string, patch: string) {
 export function captureCommand(baseCommit: string, file: string, maxBytes: number) {
   if (!/^[0-9a-f]{40}$/.test(baseCommit) || !Number.isSafeInteger(maxBytes)) throw invalid()
   return `set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ATTR_NOSYSTEM=1
-git init -q --bare --template= "$tmp/git"
-export GIT_DIR="$tmp/git" GIT_WORK_TREE="$PWD" GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/.git/objects"
-mkdir -p "$GIT_DIR/info"
+${privateGit}
+export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/.git/objects"
 test ! -L .git
 test -d .git
 test -x .git
@@ -41,7 +49,6 @@ if test -e .git/info; then
     cp .git/info/exclude "$GIT_DIR/info/exclude"
   fi
 fi
-echo '* -diff -filter -text -ident -working-tree-encoding' > "$GIT_DIR/info/attributes"
 git read-tree ${baseCommit}
 git ls-files -ci -z --exclude-standard | git update-index --skip-worktree -z --stdin
 git add --all -- . ':(exclude,glob)**/.env*' ':(exclude,glob)**/.env*/**'

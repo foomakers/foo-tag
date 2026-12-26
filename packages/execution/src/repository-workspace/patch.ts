@@ -5,6 +5,9 @@ import { gitBytes } from './git-runner.js'
 
 type Run = (args: string[], input?: Buffer) => Promise<Buffer>
 
+// Keep Git's text/eol normalization, force binary hunks and disable external filters.
+export const PATCH_ATTRIBUTES = '* -diff -filter -ident -working-tree-encoding'
+
 /** The container has stopped. Only import a regular file through real directories. */
 async function copyExcludes(workspace: string, dir: string) {
   const git = join(workspace, '.git')
@@ -38,11 +41,7 @@ async function privateGit<T>(
     await gitBytes(['init', '-q', '--bare', '--template='], dir, env)
     await mkdir(join(dir, 'info'), { recursive: true })
     if (objects) await copyExcludes(workspace, dir)
-    // Override workspace attributes. Binary hunks keep arbitrary bytes in a UTF-8 store.
-    await writeFile(
-      join(dir, 'info/attributes'),
-      '* -diff -filter -text -ident -working-tree-encoding\n',
-    )
+    await writeFile(join(dir, 'info/attributes'), PATCH_ATTRIBUTES + '\n')
     const isolated = {
       ...env,
       GIT_DIR: dir,

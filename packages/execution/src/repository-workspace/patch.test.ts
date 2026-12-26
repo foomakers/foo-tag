@@ -113,7 +113,12 @@ it.each(['docker', 'managed'])(
       await applyPatch(restored, patch)
     } else {
       const command = restoreCommand(baseCommit, patch).replace('/mnt/session/uploads', root)
-      execFileSync('/bin/bash', ['-c', command], { cwd: restored })
+      // A setup script can follow the restore in this same shell.
+      const head = execFileSync('/bin/bash', ['-c', command + '\ngit rev-parse HEAD'], {
+        cwd: restored,
+        encoding: 'utf8',
+      })
+      expect(head.trim()).toBe(baseCommit)
     }
     expect(readFileSync(join(restored, 'a.txt'), 'utf8')).toBe('edited\r\n')
   },
