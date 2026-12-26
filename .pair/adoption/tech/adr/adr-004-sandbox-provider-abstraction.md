@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (amended 2026-12-24 — the environment's agent selects the provider, [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md); a sandbox outlives its run, [ADR-022](./adr-022-sandbox-outlives-its-run.md))
+Accepted (amended 2026-12-24 — the environment's agent selects the provider, [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md); a sandbox outlives its run, [ADR-024](./adr-024-sandbox-outlives-its-run.md))
 
 ## Date
 

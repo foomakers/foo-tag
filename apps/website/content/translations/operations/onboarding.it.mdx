@@ -24,7 +24,7 @@ Imposta `LINEAR_API_TOKEN` e `LINEAR_TEAM_KEY` quando un collegamento usa Linear
 
 ### Scegli i repository
 
-`repo` è il primo repository del canale: ammesso, e predefinito. Nello stack serverless un admin del canale o un admin org gestisce poi l’elenco nella pagina **Canali** della [console](/docs/operations/configuration#web-console). Chiunque altro abbia fatto l’accesso lo legge.
+`repo` è il primo repository del canale: ammesso, e predefinito. Nello stack serverless un admin del canale o un admin org gestisce poi l’elenco nella pagina **Canali** della [console](/docs/operations/configuration#console-web). Chiunque altro abbia fatto l’accesso lo legge.
 
 1. Apri il canale con **Modifica** e scrivi i **Repo ammessi**, un `owner/name` per riga.
 2. Scegli un **Repo di default**, o lascia **Nessuno**: il default è facoltativo.
@@ -105,8 +105,8 @@ Genera una chiave privata e imposta `GITHUB_APP_ID` e `GITHUB_APP_PRIVATE_KEY` n
 ## 4. Verifica
 
 ```bash
-agent init     # config, slack, binding, connectors, storage, sandbox
-agent doctor   # config, database, migrations, binding, slack, connectors, storage
+agent init     # config, slack, binding, connettori, storage, sandbox
+agent doctor   # config, database, migrazioni, binding, slack, connettori, storage
 ```
 
 Entrambi escono con 0 quando ogni riga è OK e indicano la parte che fallisce altrimenti. Sono idempotenti.

@@ -1,8 +1,8 @@
-# ADR-022 — A sandbox outlives its run
+# ADR-024 — A sandbox outlives its run
 
 ## Status
 
-Accepted in story [#165](https://github.com/foomakers/foo-tag/issues/165). Amends [ADR-004](./adr-004-sandbox-provider-abstraction.md) (what a start and a result carry), [ADR-005](./adr-005-pi-model-transport.md) (one model socket serves the runs of a container, one at a time), [ADR-012](./adr-012-ec2-runner-docker-pi.md) (when the runner powers off) and [ADR-021](./adr-021-sandbox-start-from-environment.md) (later runs of a thread).
+Accepted in story [#165](https://github.com/foomakers/foo-tag/issues/165). Amends [ADR-003](./adr-003-sandbox-isolation.md) (one container per sandbox), [ADR-004](./adr-004-sandbox-provider-abstraction.md) (what a start and a result carry), [ADR-005](./adr-005-pi-model-transport.md) (one model socket serves the runs of a container, one at a time), [ADR-012](./adr-012-ec2-runner-docker-pi.md) (when the runner powers off), [ADR-021](./adr-021-sandbox-start-from-environment.md) (later runs of a thread), [ADR-022](./adr-022-connectors-in-sandboxes.md) (socket lifetime) and [ADR-023](./adr-023-plugins-second-skill-source.md) (refreshing the read-only mount).
 
 ## Date
 
@@ -23,7 +23,8 @@ Each run got a new sandbox. A second request in a thread lost the files of the f
 
 - **Record**: one `ThreadSandbox` per thread in the execution store: container or session, state, times, start snapshot, cursor, latest results. It says `active` from the start of a run until its end is recorded. A run that never ends therefore leaves nothing to continue.
 - **pi**: after a completed or failed run the container waits for the environment's `autoStopMinutes`: 0–240, 30 when unset, read at the start of the sandbox. 0 or no environment ends it with its run. Every process but the container's first is killed when the run ends. The next run gets a new pi in the same container, under the isolation checks of a first start. The setup script does not run again: an edited script or variable reaches the thread's next sandbox, a changed model or effort its next run.
-- **No capability while idle**: the run capability and the model lease end with the run. The container's mounts are fixed, so its model socket stays open and refuses every request until the next run brings a new token.
+- **No capability while idle**: the run capability and the model lease end with the run. The container's mounts are fixed, so its model and Connector sockets stay open and refuse every request until the next run brings new tokens. Each run binds the Connector grant to its requester and records writes under its own run ID, including after a Lambda handover.
+- **Plugins**: after pi stops, the host clears the read-only plugin mount. Before restarting pi it copies the current selection at the requested pins. The workspace and its repository skills stay in place. Managed Agents keeps the skill versions of the session.
 - **Cap**: at most four containers, waiting ones included. A start at the cap stops the one idle for longest. A running one is never stopped for a start.
 - **Power-off**: a waiting container counts as live. `idleStopMinutes` starts when the last one stops, and keeps its value.
 - **Managed Agents**: the next request goes to the same session, read from the stored cursor, as a run with its own id. A session that refuses it (400, 404, 409, 410), is older than 30 days, or whose last run failed or was stopped is replaced. Other errors keep the "sandbox unavailable" reply and the session.

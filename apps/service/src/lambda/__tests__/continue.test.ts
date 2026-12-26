@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
-import type { RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
+import { plainText, type RunCheckpoint, type RunCheckpointRepository } from '@learnn/shared'
 import type { ResumeOutcome, ResumeRequest } from '@learnn/execution'
 import type { ThreadSandbox } from '@learnn/shared'
 import { jobKey } from '@learnn/session'
@@ -78,6 +78,13 @@ function setup(outcome: ResumeOutcome, now = 1000, cp: RunCheckpoint | null = ch
 const done: ResumeOutcome = { status: 'completed', output: 'answer', answeredToolIds: [] }
 
 describe('continueRun', () => {
+  it('keeps calling Connectors for the thread and the member who asked', async () => {
+    const t = setup(done)
+    await continueRun(t.deps, q(1), 5000)
+    const { teamId, channelId, userId } = message
+    expect(t.requests[0]?.requester).toEqual({ teamId, channelId, threadTs: '1.1', userId })
+  })
+
   it('replies once with the result in the progress message and clears the checkpoint (AC2)', async () => {
     const t = setup(done, 1000, checkpoint({ progressTs: 'p1' }))
     await continueRun(t.deps, q(1), 5000)
@@ -222,7 +229,12 @@ describe('a run that continued an earlier session (#165)', () => {
     }
     const t = setup(yielded, 1000, later())
     await continueRun(t.deps, next, 5000)
-    expect(t.requests[0]).toMatchObject({ sessionId: 's', from: 'e0', cursor: 'e1' })
+    expect(t.requests[0]).toMatchObject({
+      runId: 'run-s-2',
+      sessionId: 's',
+      from: 'e0',
+      cursor: 'e1',
+    })
     expect([...t.checkpoints.items.values()]).toMatchObject([
       { runId: 'run-s-2', from: 'e0', cursor: 'e2', continuation: 2 },
     ])
@@ -308,4 +320,58 @@ it.each<[string, Partial<RunCheckpoint> | null, boolean]>([
   const { teamId, channelId } = message
   const thread = { teamId, channelId, threadTs: '1.1' }
   expect(await deps.control.isBusy(thread, 10_000)).toBe(busy)
+})
+
+describe('writes left uncertain', () => {
+  const write = { id: 7, type: 'crm.create', keyed: false }
+  const uncertain = [write]
+  const texts = (t: ReturnType<typeof setup>) => t.publisher.replies.map(r => plainText(r.text))
+  const notice = expect.stringContaining('#7 `crm.create`')
+
+  it.each(['completed', 'failed'] as const)('are stated once the run %s', async status => {
+    const t = setup({ status, output: 'All done.', answeredToolIds: ['t1'], uncertain })
+    await continueRun(t.deps, q(1), 5000)
+    expect(texts(t)).toEqual([expect.any(String), notice])
+    expect(t.checkpoints.items.size).toBe(0)
+  })
+
+  it('are carried over a hand-over, not stated yet', async () => {
+    const yielded = { status: 'yielded', output: '', answeredToolIds: ['t1'], uncertain } as const
+    const t = setup(yielded, 1000, checkpoint({ uncertain: [{ ...write, id: 6 }] }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(t.requests[0]?.uncertain).toEqual([{ ...write, id: 6 }])
+    expect(t.checkpoints.items.get(`${group}#run-s`)?.uncertain).toEqual(uncertain)
+    expect(texts(t)).toEqual([])
+  })
+
+  it('are kept by a mid-run checkpoint', async () => {
+    const t = setup(done)
+    t.deps.resume.resume = async (_, r) => {
+      await r.onCheckpoint?.({ cursor: 'e2', answeredToolIds: ['t1'], uncertain })
+      throw new Error('boom')
+    }
+    await continueRun(t.deps, q(1), 5000).catch(() => {})
+    expect(t.checkpoints.items.get(`${group}#run-s`)?.uncertain).toEqual(uncertain)
+  })
+
+  it('are stated when the run is over its cap', async () => {
+    const t = setup(done, 20_000, checkpoint({ uncertain }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(texts(t)).toEqual([RUN_CAP_TEXT, notice])
+  })
+
+  it('are stated by a redelivery that finds only the result posted', async () => {
+    const t = setup(done, 1000, checkpoint({ posted: true, uncertain }))
+    await continueRun(t.deps, q(1), 5000)
+    expect(texts(t)).toEqual([notice])
+  })
+
+  it('are stated on a stop, unless the run never left its first invocation', async () => {
+    const t = setup(done, 1000, checkpoint({ uncertain }))
+    await stopCheckpointed(t.deps, message)
+    expect(texts(t)).toEqual([notice])
+    const ended = setup(done, 1000, checkpoint({ uncertain, continuation: 0 }))
+    await stopCheckpointed(ended.deps, message)
+    expect(texts(ended)).toEqual([])
+  })
 })

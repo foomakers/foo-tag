@@ -14,7 +14,7 @@ Owns the agent's work: triage (answer directly with read-only tools, or open a j
 
 Also plans every sandbox start from the thread's environment, or refuses it with the valid values, and locks the thread once the sandbox exists ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
-Decides where each later run of a thread works: in the sandbox that waits for it, or in a new one that is told the thread context ([ADR-022](../adr/adr-022-sandbox-outlives-its-run.md)).
+Decides where each later run of a thread works: in the sandbox that waits for it, or in a new one that is told the thread context ([ADR-024](../adr/adr-024-sandbox-outlives-its-run.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
 

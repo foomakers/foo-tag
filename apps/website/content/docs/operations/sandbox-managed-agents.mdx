@@ -3,7 +3,7 @@ title: Sandbox Managed Agents
 description: Run each job in an Anthropic-managed cloud session, with no sandbox infrastructure on your side.
 ---
 
-A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **Managed Agents**. Each job is a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
+A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **Managed Agents**. Each sandbox uses a Claude Managed Agents session (beta, header `managed-agents-2026-04-01`) in an Anthropic cloud environment, with the repository mounted at a fixed commit. The **service itself still runs on your host** as a plain Node process: there is no Dockerfile or image for it, and you need no Docker.
 
 ## Requirements
 
@@ -70,6 +70,25 @@ It opens at the repository's current commit and is told the thread's earlier req
 
 If the request cannot reach Anthropic, the thread says that the sandbox is unavailable. Send it again: the session is still there. `run <skill>` always opens a session of its own.
 
+## Company tools
+
+The agent can call the [Connectors](/docs/operations/configuration#connectors) of the thread's channel, with the rules of the chat: same tools, same enabled writes, same audit. There is nothing to add to the agent you created.
+
+1. An admin grants a tool to the channel, here `get_account` of the Connector `crm` to channel C1.
+2. The session opens with the granted tools as custom tools. There is no tunnel and no public endpoint.
+3. The service answers every call: it checks the grant again, adds the key and sends the result back. The key never enters the session. A run that continues in a later invocation answers each call once, and an `uncertain` write is not sent again.
+
+![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
+
+If the admin takes C1 off `crm` during the run, the next call is refused and the run goes on:
+
+| Call | Result | Audit |
+| --- | --- | --- |
+| `crm__get_account` with `{"id":"acme"}` | `Acme, active` | `ok` |
+| the same, after the change | error: `tool crm__get_account is not available` | `rejected-grant`, key not read |
+
+These results come from an automated replay with a synthetic Connector, not from a live tool. A tool added during the run is offered from the next sandbox start. To stop all company tools, take the channel off its Connectors. Repository files can carry hostile instructions, and enabled writes run without confirmation: see [Security](/docs/concepts/security#credential-proxy).
+
 ## Verify it works
 
 1. `agent init`: the `sandbox` row reads `provider managed-agents` (configuration only).
@@ -83,6 +102,8 @@ If the request cannot reach Anthropic, the thread says that the sandbox is unava
 | `Managed Agents requires an agent and environment ID` | `ANTHROPIC_AGENT_ID` or `ANTHROPIC_ENVIRONMENT_ID` is empty. |
 | `The provider … is not available in environment …`, or the same for `model` or `agent` | Nothing started. The reply lists the valid values. Pick one with `tune`, or ask an org admin to fix the environment. |
 | Run blocked: `Managed Agents cannot enforce the <scope> budget limit` | A run, job or day limit is configured (`<scope>`). Remove it, see Limits. |
+| The agent has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
+| No session starts in a channel with a Connector named `mcp` or `ant` | Managed Agents reserves tool names that start with `mcp__` or `ant__`. Give the Connector another id. |
 | Repository not available in the session | Run `agent doctor` to check the App installation. In legacy mode, check the private repository's distinct `ANTHROPIC_GITHUB_READ_TOKEN`. |
 | Provider reported unavailable in the thread | Missing or wrong key or IDs, or no beta access. The service stays up; read-only replies still work. |
 | `checkpoint_failed` | `S3_*` missing: the result is archived and verified before it is reported done. |

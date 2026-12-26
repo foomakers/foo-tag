@@ -1,7 +1,7 @@
 ---
 title: 'Modèle de sécurité'
 description: 'Pas de réseau et pas de secrets dans le sandbox, écritures enregistrées avant d’avoir lieu.'
-sourceRevision: 000de266e1c0
+sourceRevision: 7dce73bc1115
 ---
 
 Le sandbox est traité comme non fiable : le contenu des outils peut porter des instructions hostiles, donc la conception ne repose jamais sur le bon comportement de l’agent.
@@ -15,16 +15,17 @@ Le sandbox est traité comme non fiable : le contenu des outils peut porter des 
 
 ## Proxy d’identifiants
 
-Les outils de l’entreprise ne sont accessibles que via le proxy d’identifiants, par un socket Unix monté en lecture seule dans le conteneur. Le proxy détient les clés, applique les autorisations par skill et par utilisateur et ne transmet que les appels permis. Seul le connecteur du gestionnaire de tickets résolu du dépôt reçoit l’autorisation d’écrire des issues.
+Les outils de l’entreprise ne sont accessibles que par le service, qui détient les clés et ne transmet que les appels permis. Seul le connecteur du gestionnaire de tickets résolu du dépôt reçoit l’autorisation d’écrire des issues.
 
-Hors de la sandbox, le coordinator lit les [Connectors](/docs/operations/configuration#connectors) via un gateway :
+Le chat et les deux sandboxes appellent les [Connectors](/docs/operations/configuration#connectors) par un seul gateway. pi l’atteint par un socket Unix ouvert pour son job et monté en lecture seule : la capability d’un autre job, ou d’un run terminé, est refusée. Sur Managed Agents, les outils sont des custom tools de la session auxquels le service répond, sans tunnel ni endpoint public.
 
+- **L’autorisation est celle du canal** : la configuration du canal décide des outils, écritures activées comprises. La déclaration d’un skill ou le contenu d’un dépôt ne les change jamais. Un sandbox les liste au démarrage et est revérifié à chaque appel : un outil désactivé pendant le run est refusé.
 - **Accès partagé** : chaque membre autorisé dans le canal lit ce que la clé de service partagée peut lire.
 - **L’autorisation avant la clé** : un outil absent de la liste de lecture du canal est refusé avant toute recherche de la clé. Le modèle ne voit jamais la clé et un résultat qui la contient est écarté.
 - **Audit sans contenu** : chaque appel enregistre le canal, le fil, l’utilisateur, le Connector, l’outil et l’issue de l’appel ; jamais les arguments ni les résultats.
-- **Limites** : 10 secondes par appel, 16 Ko par résultat, cinq tours d’outils par réponse. Les budgets s’appliquent à chaque tour.
-- **Révocation** : un HTTP 401 de l’outil marque le Connector comme révoqué et arrête ses appels jusqu’à ce qu’une nouvelle clé soit acceptée au démarrage. Ce n’est pas un refus, qui concerne l’autorisation d’un seul canal.
-- **Désactivation** : retirez l’id du Connector de l’entrée du canal.
+- **Limites** : 10 secondes par appel, 16 Ko par résultat. Dans le chat, cinq tours d’outils par réponse, et les budgets s’appliquent à chaque tour. Un run en sandbox n’a pas de plafond sur le nombre d’appels.
+- **Révocation** : un HTTP 401 de l’outil marque le Connector comme révoqué et arrête ses appels jusqu’à ce qu’une nouvelle clé soit acceptée, au démarrage ou sur la page **Connectors** de la console. Ce n’est pas un refus, qui concerne l’autorisation d’un seul canal.
+- **Désactivation** : retirez l’id du Connector de l’entrée du canal, ou désactivez-le [dans la console](/docs/operations/configuration#connectors-dans-la-console).
 
 ![Enregistrements d’audit d’une relecture synthétique : ok, rejected-grant pour un outil non accordé, upstream-error au HTTP 401, puis rejected-no-key tant qu’il est révoqué](/images/connectors/audit-replay.png)
 
@@ -38,14 +39,14 @@ Chaque écriture externe est enregistrée dans la table `operations` **avant** l
 
 Les écritures des Connectors suivent la même règle :
 
-- **Désactivées par défaut** : un admin active des outils de création ou de modification un par un avec [`enabledWrites`](/docs/operations/configuration#connectors). Le catalogue ne contient aucune suppression.
+- **Désactivées par défaut** : un admin active des outils de création ou de modification un par un avec [`enabledWrites`](/docs/operations/configuration#connectors) ou [dans la console](/docs/operations/configuration#connectors-dans-la-console). Un outil non activé est [refusé](/docs/getting-started/walkthrough#3-constater-une-écriture-refusée) et rien n’est envoyé. Le catalogue ne contient aucune suppression.
 - **Sans confirmation** : une écriture activée s’exécute pour chaque membre autorisé d’un canal qui a le Connector. Un texte hostile peut en demander une : n’activez que ce que vous acceptez sans surveillance.
 - **Résultat** : un refus de l’outil est `failed`. Un délai dépassé, une erreur du serveur ou une réponse perdue est `uncertain` : la réponse et `agent status` l’indiquent.
-- **Pas de second envoi** : tant qu’un appel est `uncertain`, le même appel n’est pas renvoyé par le modèle, un message redistribué ou une demande ultérieure, sauf si l’outil est idempotent. Seule une entrée identique compte comme le même appel.
+- **Pas de second envoi** : tant qu’un appel est `uncertain`, le même appel n’est pas renvoyé par le modèle, un message redistribué, un run poursuivi ou une demande ultérieure, sauf si l’outil est idempotent. Seule une entrée identique compte comme le même appel.
 - **Réconciliation** : `agent op <id> link <ref>` clôt l’écriture si la recherche de l’outil renvoie la référence ; sans recherche, la commande est refusée. `agent op <id> retry` est réservé aux outils idempotents.
 
 ![Relecture synthétique : la réponse et agent status listent l’opération 1 comme uncertain ; link est refusé tant que la recherche ne confirme pas la référence, puis la clôt ; retry est refusé pour un outil non idempotent](/images/connectors/uncertain-write.png)
 
 ## Accès et budgets
 
-Les canaux ont des admins et une allowlist ; un canal vide refuse tout le monde. La dépense en modèle est plafonnée par run, job et jour via le proxy de modèle. Voir [Budgets du modèle](/docs/operations/budgets).
+Les canaux ont des admins et une allowlist ; un canal vide refuse tout le monde. La dépense en modèle est plafonnée par run, job et jour, ainsi que par fournisseur et par mois. Voir [Budgets du modèle](/docs/operations/budgets).

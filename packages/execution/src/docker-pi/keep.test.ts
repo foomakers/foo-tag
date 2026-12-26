@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SandboxSnapshot } from '@learnn/shared'
+import { piModel } from '../model-proxy/pi-model.js'
 import type { ModelLease, RunModelProxy } from '../model-proxy/run.js'
 import type { StartJobRequest } from '../sandbox-provider.js'
 import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
@@ -28,6 +29,7 @@ function recordingProxy() {
       const token = `token-${++n}`
       const lease: ModelLease = {
         model: requested?.model ?? 'claude',
+        pi: piModel(),
         token,
         socket: socket ?? { hostPath: `/host/${n}`, containerPath: '/run/model-proxy.sock' },
         activate: job => void calls.push(`activate ${token} ${job}`),
@@ -45,7 +47,8 @@ async function setup(over: Partial<DockerPiProviderDeps> = {}) {
   const dirs: string[] = []
   const stopped: string[] = []
   const provider = new DockerPiSandboxProvider({
-    ...{ sockets: fakeProviderProxies().sockets, modelProxy },
+    ...fakeProviderProxies(),
+    modelProxy,
     lifecycle: new DockerLifecycle(runtime),
     resolveMount: async () => ({ commit: 'c0ffee', skills: ['.pi/skills/a'] }),
     prepareWorkspace: async () => {

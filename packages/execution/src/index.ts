@@ -40,7 +40,15 @@ export {
   type Restored,
   type SandboxResult,
   type StartJobRequest,
+  type RunRequester,
 } from './sandbox-provider.js'
+export {
+  sandboxConnectors,
+  type SandboxConnectors,
+  type SandboxConnectorsDeps,
+  type ConnectorsFor,
+} from './sandbox-connectors/bridge.js'
+export { createConnectorProxy, type RunConnectorProxy } from './sandbox-connectors/socket.js'
 export { RunTracker, type RunKind, type RunCounts as ActiveRunCounts } from './run-tracker.js'
 export {
   createProviderResolver,
@@ -58,6 +66,8 @@ export {
 export { MANAGED_AGENTS_BETA_HEADER, ANTHROPIC_BETA_HEADER_NAME } from './managed-agents/beta.js'
 export {
   ManagedAgentsSessionError,
+  SkillRefusedError,
+  type SkillsApi,
   type HistoryEntry,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
@@ -101,6 +111,8 @@ export {
   declaredLinearTeam,
   loadSkills,
   validateSkills,
+  type ExcludedSkill,
+  type PluginSkill,
   type Skill,
   type SkillFrontmatter,
   type SkillError,
@@ -187,6 +199,7 @@ export {
   type DockerPiProviderDeps,
   type PrepareWorkspace,
 } from './docker-pi/provider.js'
+export { pluginCopy, type CopyPlugins } from './docker-pi/plugin-copy.js'
 export { createDockerPiFactory } from './docker-pi/factory.js'
 export { gitWorkspace, type GitWorkspaceOptions } from './docker-pi/workspace.js'
 export {
@@ -202,6 +215,19 @@ export {
   type GitHubFetch,
   type GitHubSkillSource,
 } from './repository-workspace/skill-github.js'
+export { AnthropicSkillsApi } from './managed-agents/anthropic-skills.js'
+export { syncPluginSkills } from './managed-agents/skill-sync.js'
+export type { ReportLeftOut } from './repository-workspace/plugin-skills.js'
+export { resolveChannelSkills } from './repository-workspace/channel-skills.js'
+export {
+  diffMarketplace,
+  loadMarketplace,
+  skillFilesAt,
+  type LoadedMarketplace,
+  type MarketplaceDiff,
+  type MarketplaceFailure,
+  type SkillFile,
+} from './repository-workspace/marketplace.js'
 export {
   MemoryProposals,
   memoryTool,

@@ -4,6 +4,8 @@
 
 Accepted (amended 2026-12-24 — chat answers can use other providers, [ADR-017](./adr-017-multi-provider-model-access.md); pi reaches Anthropic, OpenAI or OpenRouter, [ADR-021](./adr-021-sandbox-start-from-environment.md))
 
+Amended by [ADR-024](./adr-024-sandbox-outlives-its-run.md) for sandbox reuse across runs.
+
 ## Date
 
 2026-12-11 (amended 2026-12-24)

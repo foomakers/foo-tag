@@ -1,4 +1,4 @@
-import type { SandboxSnapshot } from '@learnn/execution'
+import type { PluginSkill, SandboxSnapshot } from '@learnn/execution'
 import type { SkillRunInvocation } from '@learnn/session'
 
 /**
@@ -27,6 +27,9 @@ export interface ConversationRequest extends RequestBase {
     prompt: string
     /** What a new sandbox is told of the thread. */
     context?: string
+    userId?: string
+    /** The channel's plugin skills; those of a skill request are in its invocation. */
+    plugins?: readonly PluginSkill[] | undefined
   }
   readonly invocation?: never
 }

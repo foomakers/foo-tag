@@ -1,16 +1,15 @@
 ---
 title: 'Sandbox Docker'
 description: 'Ejecuta cada job en un contenedor Docker restringido con pi, en tu propio host.'
-sourceRevision: 15b0c4e9cf79
+sourceRevision: de40f9e28462
 ---
 
-Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#environments) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en su propio contenedor, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
+Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **pi**. Cada job ejecuta `pi --mode rpc` en el contenedor del sandbox, sobre un clon del repositorio en un commit fijo. El **servicio en sí se ejecuta en el host** como un proceso Node normal: no hay Dockerfile ni imagen para él. Docker solo ejecuta los sandboxes.
 
 ## Requisitos
 
 - Docker Engine (u OrbStack, Docker Desktop) en ejecución en el mismo host que el servicio, y `git` para el clon del repositorio.
 - Una imagen de contenedor con `pi@1.4.0` en su PATH (más abajo).
-- Un socket Unix en el host para el credential proxy, referenciado por `PI_CREDENTIAL_PROXY_SOCKET` y montado en `/run/credential-proxy.sock`. Aún no se distribuye ningún credential proxy para Docker (pi no recibe herramientas de empresa): sirve cualquier socket Unix, incluso uno que no responda nada, para cumplir el perfil de aislamiento.
 - La clave del proveedor de IA del entorno: Anthropic, OpenAI u OpenRouter. Se queda en el servicio; el contenedor nunca la ve.
 
 ## Pasos
@@ -32,19 +31,17 @@ docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` debe ser una referencia de imagen sin espacios; `PI_CREDENTIAL_PROXY_SOCKET`, una ruta absoluta a un socket **existente**, no `docker.sock`. El servicio valida ambas al arrancar y, si no, se niega a iniciar la ruta de Docker. Para un canal o un hilo, elige otro entorno.
+`PI_IMAGE` debe ser una referencia de imagen sin espacios. El servicio la valida al arrancar y, si no es válida, se niega a iniciar la ruta de Docker. Para un canal o un hilo, elige otro entorno.
 
-**3. Crea el socket de credenciales y arranca el servicio.**
+**3. Arranca el servicio.**
 
 ```bash
-python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 pnpm --filter @learnn/service start
 ```
 
-El servicio es el proxy de modelos: cada job recibe su propio socket de modelo privado en `/run/model-proxy.sock` y una capability con caducidad ligada al job, la ejecución y la generación. El servicio autoriza cada petición, acepta solo el proveedor, el modelo y el effort de la ejecución, aplica los [presupuestos](/docs/operations/budgets) y después llama a ese proveedor. Nunca prueba con otro.
+El servicio es el proxy de modelos: cada contenedor recibe su propio socket de modelo privado en `/run/model-proxy.sock` y una capability con caducidad ligada al job, la ejecución y la generación. El servicio autoriza cada petición, acepta solo el proveedor, el modelo y el effort de la ejecución, aplica los [presupuestos](/docs/operations/budgets) y después llama a ese proveedor. Nunca prueba con otro. También abre un segundo socket privado por contenedor, `/run/credential-proxy.sock`, para las [herramientas de empresa](#herramientas-de-empresa). No hay que crear ningún socket.
 
 ## Cuándo arranca un sandbox
 
@@ -72,14 +69,33 @@ Tras una ejecución, el contenedor y sus archivos esperan la siguiente petición
 | Dentro de los minutos | El mismo contenedor, con los cambios sin guardar. pi se reinicia y recibe las peticiones y los resultados anteriores del hilo |
 | Más tarde, o tras `stop`, `close`, `redo` o una caída | Un contenedor nuevo en el commit actual del repositorio, con la misma información. El mensaje de progreso empieza por `New sandbox at commit …`. Los cambios anteriores sin guardar no están |
 
-- Mientras espera, el contenedor no tiene procesos en marcha ni un acceso válido al modelo. Cada ejecución recibe uno nuevo.
+- Mientras espera, el contenedor no ejecuta ningún agente. Ambos sockets rechazan peticiones. Cada ejecución recibe credenciales nuevas y las skills actuales de los plugins.
 - Existen como máximo 4 contenedores, incluidos los que esperan. En el límite, un nuevo arranque detiene el que lleva más tiempo inactivo.
 - `run <skill>` recibe siempre un contenedor propio, que termina con la ejecución.
 - El runner EC2 del stack serverless tiene su propio temporizador. Se apaga `idleStopMinutes` (5 por defecto) después de que se detenga su último contenedor: con los valores por defecto, unos 35 minutos después de la última ejecución.
 
+## Herramientas de empresa
+
+pi puede llamar a los [Connectors](/docs/operations/configuration#connectors) del canal del hilo, con las reglas del chat: las mismas herramientas, las mismas escrituras habilitadas, la misma auditoría. No hay nada que configurar en el host.
+
+1. Un admin concede una herramienta al canal, aquí `get_account` del Connector `crm` al canal C1.
+2. En cada ejecución pi registra las herramientas concedidas y usa el socket del contenedor con un token válido solo para esa ejecución.
+3. En cada llamada el servicio vuelve a comprobar el permiso, añade la clave y devuelve el resultado. La clave nunca entra en el contenedor.
+
+![Panel de la consola del Connector sintético crm: clave mostrada por sus 4 últimos caracteres, get_account marcada como lectura y activada, dos herramientas de escritura desactivadas, canal C1 elegido](/images/console/connector.png)
+
+Si el admin quita C1 de `crm` durante la ejecución, la siguiente llamada se rechaza y la ejecución sigue:
+
+| Llamada | Resultado | Auditoría |
+| --- | --- | --- |
+| `crm__get_account` con `{"id":"acme"}` | `Acme, active` | `ok` |
+| la misma, tras el cambio | error: `tool crm__get_account is not available` | `rejected-grant`, clave no leída |
+
+Estos resultados proceden de una reproducción automática con un Connector sintético, no de una herramienta real. Una herramienta añadida durante la ejecución se ofrece desde la siguiente ejecución. Para detener todas las herramientas de empresa, quita el canal de sus Connectors. Los archivos de un repositorio pueden contener instrucciones hostiles y las escrituras habilitadas se ejecutan sin confirmación: consulta [Seguridad](/docs/concepts/security#credential-proxy).
+
 ## Qué recibe el contenedor
 
-Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, todas las capabilities eliminadas, `no-new-privileges`, 1 GiB de memoria, 256 procesos, el clon del repositorio y los sockets de los proxies. Sin clave de API, sin `.env`, sin socket de Docker. El perfil se verifica al crear el contenedor: un contenedor que se desvía se rechaza.
+Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, todas las capabilities eliminadas, `no-new-privileges`, 1 GiB de memoria, 256 procesos, el clon del repositorio y dos sockets propios, para el modelo y para las herramientas de empresa. Sin clave de API, sin `.env`, sin socket de Docker. El perfil se verifica al crear el contenedor: un contenedor que se desvía se rechaza.
 
 ## Comprueba que funciona
 
@@ -100,9 +116,10 @@ Sin red, usuario no root (10001), sistema de archivos raíz de solo lectura, tod
 | Síntoma | Causa y solución |
 | --- | --- |
 | El servicio falla al arrancar nombrando `PI_IMAGE` | Vacía, con espacios o que empieza por `-`. Usa una referencia de imagen simple. |
-| El arranque falla nombrando `PI_CREDENTIAL_PROXY_SOCKET` | No es absoluta, no existe, no es un socket, contiene `:` o apunta a `docker.sock`. Crea antes el socket. |
+| El agente no tiene herramientas de empresa | El canal no tiene ningún Connector, o la selección del hilo lo excluye: revisa los canales del Connector y `tune`. Las herramientas se leen al arrancar el sandbox. |
+| Una herramienta responde `connector request refused`, o queda una carpeta `conn-*` en el directorio temporal | El socket es de una ejecución terminada, o su capability de 24 horas ha caducado: inicia una nueva ejecución. Un fallo del servicio puede dejar la carpeta: bórrala cuando no haya ejecuciones activas. |
 | Job rechazado con un mensaje de recursos | El disco o la memoria libres están por debajo de `ADMISSION_MIN_DISK_BYTES` o `ADMISSION_MIN_MEMORY_BYTES`, o hay 4 ejecuciones activas (queda en cola). |
-| `unsafe-spec` o rechazo por aislamiento | La especificación del contenedor no pasó el perfil de aislamiento (imagen, rutas de sockets). Revisa ambas claves. Si las dos son válidas, trátalo como un bug e infórmalo. |
+| `unsafe-spec` o rechazo por aislamiento | La especificación del contenedor no pasó el perfil de aislamiento (imagen, sockets). Revisa `PI_IMAGE`. Si es válida, trátalo como un bug e infórmalo. |
 | `checkpoint_failed` | Faltan `S3_*` o el bucket no existe. Consulta la [configuración](/docs/operations/configuration). |
 | `The provider … is not available in environment …`, o lo mismo para `model` o `agent` | No arrancó nada. La respuesta enumera los valores válidos. Elige uno con `tune`, o pide a un administrador de la organización que corrija el entorno. |
 | Generación bloqueada | Falta una tarifa o se alcanzó un límite de presupuesto: `agent budget show`. |

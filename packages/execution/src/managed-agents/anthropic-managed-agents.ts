@@ -8,6 +8,7 @@ import {
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
   type SessionDefinition,
+  type ToolCall,
 } from './sdk.js'
 
 /** The minimal response shape the wrapper consumes — satisfied by the global `fetch`. */
@@ -22,7 +23,7 @@ export interface FetchInit {
   readonly signal?: AbortSignal
   readonly method?: string
   readonly headers?: Record<string, string>
-  readonly body?: string
+  readonly body?: string | FormData
 }
 
 /** The injectable transport (default: global `fetch`); tests pass a fake to capture requests. */
@@ -42,10 +43,10 @@ export interface AnthropicManagedAgentsOptions {
   readonly fetch?: FetchLike
 }
 
-const DEFAULT_BASE_URL = 'https://api.anthropic.com'
+export const DEFAULT_BASE_URL = 'https://api.anthropic.com'
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01'
 
-const defaultFetch: FetchLike = (url, init) => {
+export const defaultFetch: FetchLike = (url, init) => {
   const globalFetch = (globalThis as { fetch?: FetchLike }).fetch
   if (globalFetch === undefined) {
     throw new ManagedAgentsSessionError('no fetch transport available')
@@ -53,13 +54,11 @@ const defaultFetch: FetchLike = (url, init) => {
   return globalFetch(url, init)
 }
 
-function field(value: unknown, key: string): unknown {
+export function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)[key]
     : undefined
 }
-
-type ProposalEvent = Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>
 
 function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
@@ -74,22 +73,18 @@ function requiredCalls(record: Record<string, unknown>): string[] {
     : []
 }
 
-function memoryCall(record: Record<string, unknown>): ProposalEvent | null {
-  return record['name'] === memoryTool.name &&
-    typeof record['id'] === 'string' &&
-    record['id'] !== ''
-    ? { type: 'memory-proposal', id: record['id'], input: record['input'] }
-    : null
+function toolCall({ id, name, input }: Record<string, unknown>): ToolCall | null {
+  if (typeof id !== 'string' || !id || typeof name !== 'string' || !name) return null
+  return name === memoryTool.name
+    ? { type: 'memory-proposal', id, input }
+    : { type: 'connector-call', id, name, input }
 }
 
 /** Older events omit permission. Dispatch those only when the session requests their results. */
-function* pendingCalls(
-  raw: unknown,
-  pending: Map<string, ProposalEvent>,
-): Generator<ProposalEvent> {
+function* pendingCalls(raw: unknown, pending: Map<string, ToolCall>): Generator<ToolCall> {
   const record = recordOf(raw)
   if (record['type'] === 'agent.custom_tool_use') {
-    const call = memoryCall(record)
+    const call = toolCall(record)
     if (call) {
       if (record['evaluated_permission'] === undefined) pending.set(call.id, call)
       else pending.delete(call.id)
@@ -170,7 +165,7 @@ function sessionEvent(raw: unknown, type: unknown): ManagedAgentsEvent | null {
     case 'session.status_terminated':
       return { type: 'failed', reason: type }
     case 'agent.custom_tool_use':
-      return field(raw, 'evaluated_permission') === 'allow' ? memoryCall(recordOf(raw)) : null
+      return field(raw, 'evaluated_permission') === 'allow' ? toolCall(recordOf(raw)) : null
     case 'session.error':
       return sessionError(field(raw, 'error'))
     default:
@@ -224,13 +219,16 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
     const { repo, commit } = definition.environment
-    const { tools, model } = definition.agent
+    const { tools, model, pluginSkills } = definition.agent
+    const skills = pluginSkills?.map(({ skillId, version }) => ({
+      ...{ type: 'custom', skill_id: skillId, version },
+    }))
     const grant = this.options.githubReadToken
     const token = typeof grant === 'function' ? await grant(repo) : grant
     const response = await this.post('/v1/sessions', {
       agent:
-        tools || model
-          ? { type: 'agent_with_overrides', id: this.options.agentId, tools, model }
+        tools || model || skills
+          ? { type: 'agent_with_overrides', id: this.options.agentId, tools, model, skills }
           : this.options.agentId,
       environment_id: this.options.environmentId,
       resources: [
@@ -408,7 +406,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
  * requests their results, and a requires_action with no tool call at all is a failure.
  */
 function rawDecoder(): (raw: unknown) => ManagedAgentsEvent[] {
-  const pending = new Map<string, ProposalEvent>()
+  const pending = new Map<string, ToolCall>()
   let sawCall = false
   return raw => {
     sawCall ||= field(raw, 'type') === 'agent.custom_tool_use'

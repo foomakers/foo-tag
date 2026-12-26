@@ -26,6 +26,7 @@ import { currentState, endSandbox, jobKey, type ThreadSandboxes } from '@learnn/
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
+import { pluginSyncer } from '../plugin-sync.js'
 import { routeChat, telegramChat, type Chat } from '../chat.js'
 import { currentSlack, withSlack, type SlackAccess } from '../slack-access.js'
 import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
@@ -56,6 +57,8 @@ export interface WorkerCore {
   canStop?: (message: ChannelMessage) => Promise<boolean>
   /** Applies a Tune save and notes it in its thread. */
   tune: (save: TuneSave) => ReturnType<typeof applyTune>
+  /** Registers the plugin skills of a marketplace with Managed Agents. */
+  syncPlugins?: (repo: string) => Promise<void>
   rawEvents: RawEventStore
   chat: Chat
   logger?: Logger
@@ -86,10 +89,10 @@ async function acknowledge(core: WorkerCore, m: ChannelMessage): Promise<void> {
 async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
   if (parseThreadCommand(message.text) !== 'stop' || !(await core.canStop?.(message))) return false
   if (await recordRunnerStop(core, message)) return true
-  const { continuation, resume, sandboxes } = core
+  const { continuation, resume, sandboxes, chat } = core
   if (continuation && resume)
     await stopCheckpointed(
-      { control: continuation.control, resume: resume.resume, sandboxes },
+      { control: continuation.control, resume: resume.resume, sandboxes, chat },
       message,
     )
   return false
@@ -195,6 +198,11 @@ async function scheduleIfYielded(c: WorkerCore['continuation'], message: Channel
   if (c && handedOver) await scheduleContinuation(c.queue, message, handedOver)
 }
 
+async function applyTuneSave(core: WorkerCore, save: TuneSave) {
+  const outcome = await core.tune(save)
+  core.logger?.info({ event: `tune.${outcome}` }, 'Tune save handled')
+}
+
 async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerContext) {
   if (q.kind === 'message') return runMessage(core, q, context)
   if (q.kind === 'change') return core.hooks.processChange(q.change)
@@ -211,11 +219,8 @@ async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerConte
     await core.hooks.questionActions.raise(linkQuestion(q.confirmation))
     return
   }
-  if (q.kind === 'tune') {
-    const outcome = await core.tune(q.save)
-    core.logger?.info({ event: `tune.${outcome}` }, 'Tune save handled')
-    return
-  }
+  if (q.kind === 'tune') return applyTuneSave(core, q.save)
+  if (q.kind === 'plugin-sync') return core.syncPlugins?.(q.repo)
   return receiveBlockAction(core.hooks.questionActions, q.answer, async () => {})
 }
 
@@ -320,6 +325,7 @@ async function buildWorker({ config, ports, env, logger, queueUrl, keys }: Worke
     chat,
     logger,
     continuation: { control, queue },
+    syncPlugins: pluginSyncer(config, ports.config, { source: githubTokens, env }),
     resume: { resume: core.resume, maxRunMs: maxRunMs() },
     ...(stops && {
       runner: {

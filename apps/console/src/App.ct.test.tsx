@@ -707,3 +707,97 @@ test('an expired session leads to sign-in', async ({ mount, page }) => {
   await mount(<ConsoleApp path='/canali' theme='light' />)
   await expect(page).toHaveTitle('/sign-in?return=%2Fcanali')
 })
+
+const pin = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
+const nextPin = 'b2c3d4e5f60718293a4b5c6d7e8f901234567890'
+const skillsOf = (...names: string[]) => names.map(name => ({ name }))
+const marketplaces = {
+  marketplaces: [
+    {
+      repo: 'officina-demo/skills',
+      commit: pin,
+      plugins: [
+        { name: 'planning', scope: 'all', skills: skillsOf('plan', 'refine', 'next'), errors: [] },
+        { name: 'release-notes', scope: ['C1'], skills: skillsOf('notes'), errors: [] },
+        {
+          name: 'data-analyst',
+          scope: 'off',
+          skills: [{ name: 'Query', refused: 'HTTP 400: name must be lowercase' }],
+          errors: [{ skill: 'report', reason: 'missing SKILL.md manifest' }],
+        },
+        {
+          ...{ name: 'external', scope: 'off', skills: [], errors: [] },
+          unsupported: 'external-source',
+        },
+      ],
+    },
+  ],
+  channels: [
+    { id: 'C1', name: 'product', platform: 'Slack' },
+    { id: 'C2', name: 'eng', platform: 'Slack' },
+  ],
+}
+const update = {
+  ...{ from: pin, commit: nextPin, added: ['onboarding'] },
+  dropped: [{ plugin: 'release-notes', on: true }],
+  changed: [{ plugin: 'planning', added: ['retro'], changed: ['plan'], dropped: [] }],
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Plugins passes axe through its dialogs in ${theme}`, async ({ mount, page }) => {
+    const accessible = async () => {
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/marketplaces', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 422,
+            json: { error: 'app_missing', cause: 'not-installed', installUrl },
+          })
+        : route.fulfill({ json: marketplaces }),
+    )
+    await page.route('**/api/marketplaces/preview', route => route.fulfill({ json: update }))
+    await page.route('**/api/marketplaces/plugins', route =>
+      route.fulfill({ status: 422, json: { error: 'unknown_channel' } }),
+    )
+    const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
+    await expect(app.getByRole('table', { name: 'Marketplace' })).toContainText('a1b2c3d')
+    await expect(page.locator('html')).toHaveClass(theme)
+    await accessible()
+
+    await app.getByRole('button', { name: '+ Marketplace git' }).press('Enter')
+    const add = page.getByRole('dialog', { name: 'Aggiungi marketplace' })
+    await add.getByLabel('Repository GitHub').fill('officina-demo/altro')
+    await add.getByRole('button', { name: 'Aggiungi' }).press('Enter')
+    await expect(add.getByRole('link')).toHaveAttribute('href', installUrl)
+    await accessible()
+    await page.keyboard.press('Escape')
+
+    const edit = app.getByRole('button', { name: 'Modifica release-notes' })
+    await edit.press('Enter')
+    const scope = page.getByRole('dialog', { name: 'release-notes' })
+    await expect(scope.getByRole('checkbox', { name: '#product' })).toBeChecked()
+    await scope.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(scope.getByRole('alert')).toContainText('non è più collegato')
+    await accessible()
+    await page.keyboard.press('Escape')
+    await expect(edit).toBeFocused()
+
+    await app.getByRole('button', { name: /^Aggiorna/ }).press('Enter')
+    const compare = page.getByRole('dialog', { name: /^Aggiorna/ })
+    await expect(compare.getByRole('button', { name: 'Fissa b2c3d4e' })).toBeVisible()
+    await accessible()
+  })
+
+  test(`Plugins refused to another role passes axe in ${theme}`, async ({ mount, page }) => {
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/marketplaces', route => route.fulfill({ status: 403, json: {} }))
+    const app = await mount(<ConsoleApp path='/plugins' theme={theme} />)
+    await expect(app.getByRole('alert')).toContainText('Solo un admin org')
+    await expect(page.locator('html')).toHaveClass(theme)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  })
+}

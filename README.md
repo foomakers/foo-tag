@@ -16,7 +16,7 @@ In a configured Slack or Telegram channel, FooTag can answer in a thread without
 - **Configured channels** can allow GitHub repositories, with an optional default; each thread works on one ([guide](docs/runbook-onboarding.md#several-repositories-in-one-channel)). The bot stays silent in unknown channels.
 - **Mention + triage** — a direct mention starts normal handling. Simple requests get an answer in the thread without a sandbox. Repository work can open a job when a repository is bound.
 - **Slack thread following** — in a repository-bound channel, an allowlisted member’s mention starts or renews a 24-hour window. Any allowlisted member’s ordinary replies can be checked against up to ten earlier eligible inputs. The bot posts once in the thread when it can add a useful answer, correction, or suggestion. Chatter, `//` notes, and failed checks get no feedback. Set `SLACK_THREAD_FOLLOW_HOURS` to change the window or `off` to restore author-specific routing.
-- **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through a credential proxy.
+- **Sandbox per job** — two providers: Claude Managed Agents, or Docker + pi (one container per job with a clone of the repository at a fixed commit, no network, no secrets); the agent reaches company tools only through the service, with the Connectors of its channel.
 - **Repository skills** — skills are loaded from the cloned repository (e.g. `.claude/skills`, `.agents/skills`).
 - **Storage** — SQLite (default, Litestream replica) or DynamoDB (`STORAGE=dynamodb`); **hosting** — one host or serverless on AWS Lambda.
 - **Connectors** — Linear and GitHub (issues, comments) in the POC; the issue tracker is the one the thread's repository declares, else the bot asks.
@@ -276,6 +276,8 @@ The page **Canali** also sets the default model, effort, Connectors and environm
 
 The page **Ambienti** holds the environments: agent, AI provider, model, effort, setup script and non-secret variables. Org admins edit them and pick the org default, a channel admin picks one on **Canali**, an allowed member one per thread in Tune. Thread wins over channel, channel over org. At the first start they are created once from `SANDBOX_PROVIDER`, `SANDBOX_CHANNEL_PROVIDERS` and `ANTHROPIC_MODEL`; later changes to those variables leave them alone. A sandbox starts from its thread's environment and fixes it for that thread; on Managed Agents model and effort too. Without any environment, runs read those variables. See [environments](https://tag.foomakers.com/docs/operations/configuration#environments).
 
+The page **Plugins e Agents** adds shared skills: an org admin pins a GitHub marketplace to a commit and switches its plugins on for all channels or chosen ones. Nothing changes until an admin moves the pin, and a repository skill wins over a plugin skill with the same name. See [skills from plugins](https://tag.foomakers.com/docs/concepts/how-it-works#skills-from-plugins).
+
 The **Dashboard** shows service status, running threads, the month spend per provider and alerts. Org admins see every thread, everyone else the threads they started or wrote to the bot in. See [the dashboard](https://tag.foomakers.com/docs/operations/budgets#dashboard).
 
 A change, revocation included, applies from that person's next request. Channel admin needs a chat user linked on that channel's client. The last org admin cannot be removed, so hand the role over first. Channel admins changed from the console are ordinary grants: they stay valid for chat and CLI if the page is removed.
@@ -300,7 +302,7 @@ Org admins only, on the serverless stack. **Provider AI** sets keys, allowed mod
 
 - A key is checked before it is stored. If it is refused or the service does not answer, nothing changes and the previous key stays in use.
 - A stored key is never readable again: the page shows its last 4 characters. Workers use a replaced key within 60 seconds.
-- Write tools are off until ticked. Nothing can be deleted, only switched off.
+- Write tools are off until ticked: see [a denied write](https://tag.foomakers.com/docs/getting-started/walkthrough#3-see-a-write-denied). Nothing can be deleted, only switched off.
 - What the console saved wins over the environment.
 
 Details: [configuration](https://tag.foomakers.com/docs/operations/configuration#providers-in-the-console), [runbook](docs/runbook-deploy.md#75-providers-and-connectors-from-the-console-adr-018), [ADR-018](.pair/adoption/tech/adr/adr-018-console-managed-secrets.md).

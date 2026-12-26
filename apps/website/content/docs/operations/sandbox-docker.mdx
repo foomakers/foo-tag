@@ -3,13 +3,12 @@ title: Sandbox Docker
 description: Run each job in a locked-down Docker container with pi, on your own host.
 ---
 
-A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **pi**. Each job runs `pi --mode rpc` in its own container, on a clone of the repository at a fixed commit. The **service itself runs on the host** as a plain Node process: there is no Dockerfile or image for it. Docker only runs the sandboxes.
+A sandbox runs here when its thread's [environment](/docs/operations/configuration#environments) has the agent **pi**. Each job runs `pi --mode rpc` in the sandbox container, on a clone of the repository at a fixed commit. The **service itself runs on the host** as a plain Node process: there is no Dockerfile or image for it. Docker only runs the sandboxes.
 
 ## Requirements
 
 - Docker Engine (or OrbStack, Docker Desktop) running on the same host as the service, and `git` for the repository clone.
 - A container image with `pi@1.4.0` on its PATH (below).
-- A Unix socket on the host for the credential proxy, referenced by `PI_CREDENTIAL_PROXY_SOCKET` and mounted at `/run/credential-proxy.sock`. No Docker credential proxy ships yet (pi gets no company tools): any Unix socket, even one that answers nothing, satisfies the isolation profile.
 - The key of the environment's AI provider: Anthropic, OpenAI or OpenRouter. It stays in the service; the container never sees it.
 
 ## Steps
@@ -31,19 +30,17 @@ docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` must be an image reference without spaces; `PI_CREDENTIAL_PROXY_SOCKET` an absolute path to an **existing** socket, not `docker.sock`. The service validates both at start and refuses to start the Docker route otherwise. Per channel or thread, choose another environment.
+`PI_IMAGE` must be an image reference without spaces. The service validates it at start and refuses to start the Docker route otherwise. Per channel or thread, choose another environment.
 
-**3. Create the credential socket, then start the service.**
+**3. Start the service.**
 
 ```bash
-python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 pnpm --filter @learnn/service start
 ```
 
-The service is the model proxy: each job gets its own private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, accepts only the run's provider, model and effort, applies the [budgets](/docs/operations/budgets), then calls that provider. It never tries another one.
+The service is the model proxy: each container gets a private model socket at `/run/model-proxy.sock` and an expiring capability bound to the job, run and generation. The service authorizes every request, accepts only the run's provider, model and effort, applies the [budgets](/docs/operations/budgets), then calls that provider. It never tries another one. It opens a second private socket per container, `/run/credential-proxy.sock`, for [company tools](#company-tools). There is no socket to create.
 
 ## When a sandbox starts
 
@@ -71,14 +68,33 @@ After a run, the container and its files wait for the thread's next request that
 | Within the minutes | The same container, unsaved changes included. pi restarts and is told the thread's earlier requests and results |
 | Later, or after `stop`, `close`, `redo` or a crash | A new container at the repository's current commit, told the same. The progress message starts with `New sandbox at commit …`. Earlier unsaved changes are not in it |
 
-- While it waits, the container has no running process and no valid access to the model. Each run gets a new one.
+- While it waits, the container runs no agent. Both sockets refuse requests. Each run gets fresh credentials and the current plugin skills.
 - At most 4 containers exist, waiting ones included. At the limit, a new start stops the one idle for longest.
 - `run <skill>` always gets a container of its own, which ends with the run.
 - The EC2 runner of the serverless stack has a timer of its own. It powers off `idleStopMinutes` (5 by default) after its last container stopped: with the defaults, about 35 minutes after the last run.
 
+## Company tools
+
+pi can call the [Connectors](/docs/operations/configuration#connectors) of the thread's channel, with the rules of the chat: same tools, same enabled writes, same audit. There is nothing to set up on the host.
+
+1. An admin grants a tool to the channel, here `get_account` of the Connector `crm` to channel C1.
+2. At each run, pi registers the granted tools and uses the container’s socket with a token for this run only.
+3. At every call the service checks the grant again, adds the key and returns the result. The key never enters the container.
+
+![Console panel of the synthetic Connector crm: key shown by its last 4 characters, get_account marked read and enabled, two write tools off, channel C1 chosen](/images/console/connector.png)
+
+If the admin takes C1 off `crm` during the run, the next call is refused and the run goes on:
+
+| Call | Result | Audit |
+| --- | --- | --- |
+| `crm__get_account` with `{"id":"acme"}` | `Acme, active` | `ok` |
+| the same, after the change | error: `tool crm__get_account is not available` | `rejected-grant`, key not read |
+
+These results come from an automated replay with a synthetic Connector, not from a live tool. A tool added during the run is offered from the next run. To stop all company tools, take the channel off its Connectors. Repository files can carry hostile instructions, and enabled writes run without confirmation: see [Security](/docs/concepts/security#credential-proxy).
+
 ## What the container gets
 
-No network, a non-root user (10001), read-only root filesystem, all capabilities dropped, `no-new-privileges`, 1 GiB memory, 256 processes, the repository clone and the proxy sockets. No API key, no `.env`, no Docker socket. The profile is verified when the container is created: a drifting container is refused.
+No network, a non-root user (10001), read-only root filesystem, all capabilities dropped, `no-new-privileges`, 1 GiB memory, 256 processes, the repository clone and two sockets of its own, for the model and for company tools. No API key, no `.env`, no Docker socket. The profile is verified when the container is created: a drifting container is refused.
 
 ## Verify it works
 
@@ -99,9 +115,10 @@ No network, a non-root user (10001), read-only root filesystem, all capabilities
 | Symptom | Cause and fix |
 | --- | --- |
 | Service fails at start naming `PI_IMAGE` | Empty, with spaces or starting with `-`. Use a plain image reference. |
-| Start fails naming `PI_CREDENTIAL_PROXY_SOCKET` | Not absolute, missing, not a socket, contains `:` or points at `docker.sock`. Create the socket first. |
+| The agent has no company tools | The channel has no Connector, or the thread's selection leaves it out: check the Connector's channels and `tune`. The tools are read when the sandbox starts. |
+| A tool answers `connector request refused`, or a stale `conn-*` folder is left in the temporary directory | The socket belongs to a run that ended, or its 24-hour capability expired: start a new run. A service crash can leave the folder behind: delete it when no run is active. |
 | Job refused with a resource message | Free disk or memory is below `ADMISSION_MIN_DISK_BYTES` or `ADMISSION_MIN_MEMORY_BYTES`, or 4 runs are active (it queues). |
-| `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, socket paths). Re-check both keys. If both are valid, treat it as a bug and report it. |
+| `unsafe-spec` or isolation refusal | The container spec failed the isolation profile (image, sockets). Re-check `PI_IMAGE`. If it is valid, treat it as a bug and report it. |
 | `checkpoint_failed` | `S3_*` missing or the bucket does not exist. See [configuration](/docs/operations/configuration). |
 | `The provider … is not available in environment …`, or the same for `model` or `agent` | Nothing started. The reply lists the valid values. Pick one with `tune`, or ask an org admin to fix the environment. |
 | Generation blocked | Missing tariff or a budget limit reached: `agent budget show`. |

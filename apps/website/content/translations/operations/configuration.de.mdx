@@ -1,7 +1,7 @@
 ---
 title: 'Konfigurationsreferenz'
 description: 'Jeder Umgebungsschlüssel, den der Dienst, die agent-CLI und das Deployment-Tooling lesen, nach Gruppen.'
-sourceRevision: cc9145bd929e
+sourceRevision: f50e96f8cf47
 ---
 
 Die gesamte Konfiguration besteht aus Umgebungsvariablen, die beim Start gelesen werden (nach einer Änderung neu starten). Sie liegen in einer hostlokalen, von git ignorierten `.env`; lade sie mit `node --env-file=.env …`. Beginne mit [`.env.example`](https://github.com/foomakers/foo-tag/blob/main/.env.example). Schritt für Schritt: [Setup von Grund auf](/docs/getting-started/setup).
@@ -85,7 +85,7 @@ Slack ist ein Kanal-Adapter und startet, sobald seine Schlüssel gesetzt sind. `
 
 ### Slack in der Konsole
 
-Im Serverless-Stack verbindet ein [Org-Admin](/docs/getting-started/setup#organization-administrators) Slack im [geführten Setup](/docs/getting-started/setup#geführtes-setup) und ersetzt dort später die Tokens. Die fünf Pflichtschlüssel oben können dann entfallen.
+Im Serverless-Stack verbindet ein [Org-Admin](/docs/getting-started/setup#organisationsadmins) Slack im [geführten Setup](/docs/getting-started/setup#geführtes-setup) und ersetzt dort später die Tokens. Die fünf Pflichtschlüssel oben können dann entfallen.
 
 - Das Bot-Token wird bei Slack geprüft, Berechtigungen eingeschlossen; ID und Name des Bots kommen von Slack. Das Signing Secret wird am Format geprüft, dann durch die erste signierte Anfrage.
 - Lehnt Slack das Token ab, antwortet nicht oder fehlt eine Berechtigung, wird nichts gespeichert und die bisherige Verbindung bleibt in Gebrauch.
@@ -107,7 +107,7 @@ Setze beide App-Variablen gemeinsam. Im App-Modus ignoriert der Dienst die drei 
 
 ### GitHub App in der Konsole
 
-Im Serverless-Stack legt ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die App auf der Konsolenseite **Connectors → GitHub App** fest, rotiert und entfernt sie, ohne Deploy oder Neustart.
+Im Serverless-Stack legt ein [Organisationsadmin](/docs/getting-started/setup#organisationsadmins) die App auf der Konsolenseite **Connectors → GitHub App** fest, rotiert und entfernt sie, ohne Deploy oder Neustart.
 
 ![Konsolenseite GitHub App mit fiktiven Daten: ein Repository verifiziert, eines blockiert, eines unbekannt, daneben die Installationsanleitung](/images/console/github-app.png)
 
@@ -134,7 +134,7 @@ Der tatsächlich genutzte Tracker ergibt sich aus der Festlegung des Repositorys
 | `FOO_TAG_CONNECTORS` | nein | JSON-Array von Definitionen `{id, preset, keyRef, allowTools?, enabledWrites?}` oder `{id, url, readTools, keyRef, allowTools?, writeTools?, enabledWrites?}` für einen anderen MCP-Server. Unbekannte Felder werden abgelehnt. |
 | die in `keyRef` genannte Variable | pro Connector | Dienstschlüssel des Tools. Bleibt im Dienst. |
 
-Mit einem Connector kann der Coordinator ein Firmen-Tool lesen. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Ein Kanal aktiviert Connectors per ID; eine unbekannte ID verhindert den Start.
+Mit einem Connector können der Chat und die [Sandboxes](/docs/concepts/security#credential-proxy) ein Firmen-Tool nutzen. Presets: `linear`, `github`, `notion`, `posthog`, `stripe`. Ein Kanal aktiviert Connectors per ID; eine unbekannte ID verhindert den Start.
 
 ```dotenv
 FOO_TAG_CONNECTORS='[{"id":"linear","preset":"linear","keyRef":"LINEAR_MCP_KEY","allowTools":["ListIssues","SearchEntities"]}]'
@@ -142,7 +142,7 @@ LINEAR_MCP_KEY=<read-only Linear API key>
 FOO_TAG_CHANNELS='[{"channelId":"<chat channel id>","admins":["<admin member id>"],"allowlist":["<member id>"],"connectors":["linear"]}]'
 ```
 
-`allowTools` schränkt die Leseliste ein; einen Schreibzugriff aktiviert es nie. Connector-Tools funktionieren nur, wenn ein Anthropic-Modell im Thread antwortet; andere Modelle antworten ohne sie. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund.
+`allowTools` schränkt die Leseliste ein; einen Schreibzugriff aktiviert es nie. Im Chat funktionieren Connector-Tools nur, wenn ein Anthropic-Modell im Thread antwortet; andere Modelle antworten ohne sie. In einer Sandbox funktionieren sie mit jedem Modell. Beim Start wird jeder aktivierte Connector mit seinem Schlüssel geprüft; schlägt das fehl, nennt das Log den Grund.
 
 Ergebnis der Prüfung mit dem echten Server je Preset, Stand 2026-12-24 (verfolgt in [#180](https://github.com/foomakers/foo-tag/issues/180)):
 
@@ -170,11 +170,11 @@ Eine Ablehnung (`rejected-grant`) bedeutet, dass dieses Tool für den Kanal nie 
 
 ### Connectors in der Konsole
 
-Im Serverless-Stack verwaltet ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die Connectors auf der Konsolenseite **Connectors**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
+Im Serverless-Stack verwaltet ein [Organisationsadmin](/docs/getting-started/setup#organisationsadmins) die Connectors auf der Konsolenseite **Connectors**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
 
 1. Wähle **Attiva** bei einem Connector aus dem Katalog oder **+ Server MCP** für einen anderen HTTPS-Server und füge den Dienstschlüssel ein. Lehnt der Server den Schlüssel ab oder antwortet er nicht, wird nichts gespeichert.
 2. Hake die Tools und die Kanäle an und wähle **Salva**.
-3. Ab dem nächsten Turn erhalten die gewählten Kanäle genau diese Tools, die anderen Kanäle keine.
+3. Ab dem nächsten Turn erhalten die gewählten Kanäle genau diese Tools, die anderen Kanäle keine. Einer laufenden Sandbox wird ein entferntes Tool beim nächsten Aufruf verweigert.
 
 ![Konsolenbereich des synthetischen Connectors crm: Schlüssel mit den letzten 4 Zeichen angezeigt, get_account als Lesezugriff markiert und aktiviert, zwei Schreib-Tools aus, Kanal C1 gewählt](/images/console/connector.png)
 
@@ -223,7 +223,7 @@ Tarife und Limits sind keine Env-Schlüssel: Setze sie mit `agent budget`, siehe
 
 ### Anbieter in der Konsole
 
-Im Serverless-Stack ändert ein [Organisationsadmin](/docs/getting-started/setup#organization-administrators) die Anbieter auf der Konsolenseite **Provider AI**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
+Im Serverless-Stack ändert ein [Organisationsadmin](/docs/getting-started/setup#organisationsadmins) die Anbieter auf der Konsolenseite **Provider AI**, ohne Deployment oder Neustart. Allen anderen wird der Zugriff verweigert.
 
 1. Wähle **Modifica** oder für einen Anbieter ohne Schlüssel **+ Aggiungi provider**.
 2. Füge den Schlüssel ein, liste die erlaubten Modelle auf und lege die monatliche Obergrenze in US-Dollar fest. Ein leeres Feld bedeutet keine Obergrenze.
@@ -364,7 +364,8 @@ Es gilt die erste Ebene mit einer Wahl: Thread, dann Kanal, dann Org.
 | Schlüssel | Pflicht | Bedeutung |
 | --- | --- | --- |
 | `PI_IMAGE` | ja | Docker-Image-Referenz mit `pi@1.4.0` im PATH. Wird beim Start geprüft. |
-| `PI_CREDENTIAL_PROXY_SOCKET` | ja | Absoluter Pfad eines vorhandenen Unix-Sockets auf dem Host (nicht `docker.sock`, kein `:`). Schreibgeschützt unter `/run/credential-proxy.sock` eingebunden. Wird beim Start geprüft. Der Modell-Socket gilt pro Job und wird vom Dienst angelegt. |
+
+Frühere Versionen verlangten auch `PI_CREDENTIAL_PROXY_SOCKET`. Der Wert wird jetzt ignoriert: Entferne ihn. Der Dienst öffnet die Sockets jedes Jobs selbst.
 
 Wird nur für Kanäle validiert, deren wirksamer Provider `docker-pi` ist. Anleitung: [Sandbox Docker](/docs/operations/sandbox-docker).
 

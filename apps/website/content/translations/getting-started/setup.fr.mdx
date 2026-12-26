@@ -1,7 +1,7 @@
 ---
 title: 'Installation de zéro'
 description: 'Checklist de bout en bout pour faire tourner FooTag sur un hôte, avec Docker ou Claude Managed Agents.'
-sourceRevision: 8c1fdfcb091b
+sourceRevision: d74b633c661e
 ---
 
 Cette page met en place le **mode hôte** avec Slack. Pour Telegram, DynamoDB ou la pile serverless sur AWS Lambda, voir [Infrastructure](/docs/operations/infrastructure) et la [référence de configuration](/docs/operations/configuration). Le service est un processus Node qui tourne **sur votre hôte**. Il n’existe ni Dockerfile ni image pour le service. Docker ne sert qu’au fournisseur `docker-pi`, pour les conteneurs sandbox de chaque job. Toutes les clés sont listées dans la [référence de configuration](/docs/operations/configuration).
@@ -71,7 +71,7 @@ Le dépôt déclare où vont les résultats, dans son `.pair/adoption/tech/way-o
 - GitHub Issues is adopted for project management
 ```
 
-ou `- Linear is adopted for project management, team \`KEY\``. Sans déclaration, le bot pose la question dans le fil. Pour Linear, définissez `LINEAR_API_TOKEN` et `LINEAR_TEAM_KEY` (et `LINEAR_ISSUES_WRITE_TOKEN` pour écrire les issues). Voir [Lier un dépôt](/docs/operations/onboarding).
+ou `- Linear is adopted for project management, team \`KEY\``. Sans déclaration, le bot pose la question dans le fil. Pour Linear, définissez `LINEAR_API_TOKEN`et`LINEAR_TEAM_KEY`(et`LINEAR_ISSUES_WRITE_TOKEN` pour écrire les issues). Voir [Lier un dépôt](/docs/operations/onboarding).
 
 ## 5. Clé du modèle
 
@@ -98,11 +98,11 @@ ANTHROPIC_MODEL=replace-with-a-model-id
 DB_PATH=./data/foo-tag.db
 GITHUB_APP_ID=<app-id>
 GITHUB_APP_PRIVATE_KEY='<PEM>'
-SANDBOX_PROVIDER=docker-pi   # or managed-agents
+SANDBOX_PROVIDER=docker-pi   # ou managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Ajoutez ensuite le bloc du fournisseur : `PI_IMAGE` et `PI_CREDENTIAL_PROXY_SOCKET` pour Docker, `ANTHROPIC_AGENT_ID` et `ANTHROPIC_ENVIRONMENT_ID` pour Managed Agents.
+Ajoutez ensuite le bloc du fournisseur : `PI_IMAGE` pour Docker, `ANTHROPIC_AGENT_ID` et `ANTHROPIC_ENVIRONMENT_ID` pour Managed Agents.
 
 ## 7. Initialiser les accès au canal
 
@@ -114,7 +114,7 @@ Les accès sont initialisés à partir de la liaison, une seule fois, au premier
 pnpm install
 pnpm build
 alias agent='node --env-file=.env apps/admin-cli/dist/bin.js'
-agent init      # config, slack, binding, connectors, storage, sandbox
+agent init      # config, slack, binding, connecteurs, stockage, sandbox
 ```
 
 Chaque ligne est `PASS nom: détail` ou `FAIL nom: détail` ; le code de sortie vaut 0 uniquement si tout passe. La ligne `storage` interroge `STORAGE_ENDPOINT` (une URL de health MinIO), clé distincte de `S3_ENDPOINT`. La ligne `sandbox` valide uniquement `SANDBOX_PROVIDER`.
@@ -144,7 +144,7 @@ Dans le canal lié, en tant qu’admin :
 
 ## 11. Console web et connexion avec Google (pile serverless uniquement)
 
-La console web fait partie de la [pile serverless](/docs/operations/infrastructure) ; le mode hôte ne l’inclut pas. Les membres de l’entreprise se connectent avec Google. Elle offre la connexion, les [valeurs par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal), les utilisateurs et rôles, et un tableau de bord vide. AWS réel et une vraie connexion Google **ne sont pas vérifiés**.
+La console web fait partie de la [pile serverless](/docs/operations/infrastructure) ; le mode hôte ne l’inclut pas. Les membres de l’entreprise se connectent avec Google. Elle offre la [configuration guidée](#configuration-guidée), les fournisseurs d’IA et leurs plafonds, les environnements, les Connectors, les canaux avec leurs [valeurs par défaut](/docs/operations/configuration#valeurs-par-défaut-du-canal), les utilisateurs et rôles, et un [tableau de bord](/docs/operations/budgets#dashboard). AWS réel et une vraie connexion Google **ne sont pas vérifiés**.
 
 1. Déployez `FooTag-serverless` et relevez la sortie `ConsoleUrl`.
 2. Dans Google Cloud, réglez l’écran de consentement OAuth sur **Interne** et créez un ID client OAuth de type **Application Web**.
@@ -160,7 +160,7 @@ Seuls les comptes vérifiés du domaine de l’entreprise entrent. Tout autre co
 
 Après la connexion, la console affiche la navigation, le nom de la personne, le changement de thème et **Esci** (se déconnecter) :
 
-![Structure de la console avec les entrées Setup, Dashboard, Provider AI, Ambienti, Connectors, Canali et Utenti e ruoli dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
+![Structure de la console avec les entrées Setup, Dashboard, Provider AI, Ambienti, Connectors, Plugins e Agents, Canali et Utenti e ruoli dans la barre latérale, l’utilisateur fictif Ada Rossi et le bouton « Esci »](/images/console/shell.png)
 
 **Esci** ferme la session sur cet appareil, pas celle de Google. Sinon, une session dure 8 heures. Sans session valide, une page ouvre la connexion puis revient au lien demandé, tandis que l’API répond 401. Si une connexion échoue, réessayer est sans risque. Retirer la console de la pile ne touche pas au chat.
 
@@ -190,7 +190,7 @@ Tant qu’il manque une étape, la console s’ouvre sur **Setup** pour les admi
 
 1. **Slack, l’app.** Choisissez **Crea l’app su Slack**. Slack s’ouvre avec les permissions (`app_mentions:read`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `chat:write`, `reactions:write`, `files:write`), les événements (`app_mention`, `message.channels`, `message.groups`) et la Request URL déjà remplis. Choisissez le workspace, créez l’app et installez-la.
 2. **Slack, les tokens.** Collez le **Bot User OAuth Token** et le **Signing Secret**, puis choisissez **Verifica e salva**. Aucun token d’app n’est nécessaire.
-3. **Request URL.** Slack ne peut la vérifier qu’une fois les tokens enregistrés. Si elle apparaît comme non vérifiée, ouvrez **Event Subscriptions** dans Slack et cliquez sur **Retry**.
+3. **Request URL.** Slack ne peut la vérifier qu’une fois les tokens enregistrés pris en compte, ce qui prend jusqu’à 60 secondes. Si elle apparaît comme non vérifiée, ouvrez **Event Subscriptions** dans Slack et cliquez sur **Retry**.
 4. **Fournisseur.** Collez la clé du premier fournisseur, listez ses modèles, fixez un plafond mensuel si vous le souhaitez et choisissez **Verifica e salva**. Un nouveau modèle répond dès que l’opérateur a défini son [tarif](/docs/operations/budgets#stack-serverless).
 5. Le récapitulatif montre ce qui est connecté. Ensuite, [reliez un canal](/docs/operations/onboarding#lier-un-canal-depuis-la-console).
 
@@ -206,9 +206,10 @@ Tant qu’il manque une étape, la console s’ouvre sur **Setup** pour les admi
 ![L’étape Slack après un token sans deux permissions : le message les nomme et dit que rien n’a été enregistré](/images/console/setup-slack-refused.png)
 
 - **Telegram seul** : l’étape du chat est déjà terminée ; Telegram reste dans l’[environnement](/docs/operations/configuration#telegram).
+- **Les sandboxes** ont toujours besoin de `ANTHROPIC_API_KEY` et `ANTHROPIC_MODEL` dans l’environnement, quoi que vous enregistriez dans la console.
 - **Déjà configuré par l’environnement** : la configuration s’ouvre comme terminée. Ce que vous enregistrez dans la console l’emporte.
 - Les tokens et les clés se remplacent, ils ne se relisent jamais. Toute personne qui n’est pas admin de l’organisation est refusée :
 
 ![Setup ouvert par un membre : « Serve un admin org » (il faut un admin de l’organisation), avec un lien vers le tableau de bord](/images/console/setup-denied.png)
 
-Ensuite : [Référence de configuration](/docs/operations/configuration), [Budgets du modèle](/docs/operations/budgets), [Déploiement et reprise](/docs/operations/deploy).
+Ensuite : [Premier parcours complet](/docs/getting-started/walkthrough), [Référence de configuration](/docs/operations/configuration), [Budgets du modèle](/docs/operations/budgets), [Déploiement et reprise](/docs/operations/deploy).

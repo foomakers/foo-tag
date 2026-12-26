@@ -42,7 +42,8 @@ export function createLogger(
         // Also cover interpolated messages, serialized errors and nested records.
         streamWrite: line =>
           line
-            .replace(/ghs_[\w.-]+/g, '[redacted]')
+            .replace(/(?:gh[oprsu]|github_pat)_[\w.-]+/g, '[redacted]')
+            .replace(/(x-access-token:)[^@\s"\\]+/g, '$1[redacted]')
             .replace(/ftl1\.[\w.-]+/g, '[redacted]')
             .replace(
               /-----BEGIN (?:RSA )?PRIVATE KEY-----[^"]*?-----END (?:RSA )?PRIVATE KEY-----/g,

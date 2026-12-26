@@ -1,4 +1,4 @@
-import { App } from 'aws-cdk-lib'
+import { withTestAssembly } from './__tests__/test-assembly.js'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { describe, expect, it } from 'vitest'
 import { readConfig } from './config.js'
@@ -7,8 +7,9 @@ import { TagStack } from './stack.js'
 
 /** Bundling is skipped: these assertions are about the template, the bundle test builds for real. */
 const synth = (context: Record<string, unknown> = {}) => {
-  const app = new App({ context: { 'aws:cdk:bundling-stacks': [], ...context } })
-  return Template.fromStack(new ServerlessStack(app, 'Serverless'))
+  return withTestAssembly({ context: { 'aws:cdk:bundling-stacks': [], ...context } }, app =>
+    Template.fromStack(new ServerlessStack(app, 'Serverless')),
+  )
 }
 
 const statements = (template: Template) =>
@@ -306,7 +307,14 @@ describe('web console (ADR-015)', () => {
       ['ssm:GetParameter', ['serverless/keys/slack/signing-secret']],
     ])
     expect(reads(/^RunnerRole/)).toEqual([
-      ['ssm:GetParameter', ['serverless/keys/github-app/*', 'serverless/keys/provider/*']],
+      [
+        'ssm:GetParameter',
+        [
+          'serverless/keys/github-app/*',
+          'serverless/keys/provider/*',
+          'serverless/keys/connector/*',
+        ],
+      ],
       ['ssm:GetParameter', ['serverless/keys/slack/bot-token']],
     ])
     const [, ingress] = handlers(template).find(([id]) => /^Ingress/.test(id)) ?? []
@@ -481,12 +489,13 @@ describe('docker-pi runner (ADR-012)', () => {
       expect(data).not.toContain(word)
   })
 
-  it('limits runner access to console keys to the GitHub App and model providers (#177, #163)', () => {
+  it('limits runner access to console keys to the GitHub App, model providers and Connectors (#177, #163, #164)', () => {
     const [instance] = Object.values(template.findResources('AWS::EC2::Instance'))
     expect(flat(instance?.Properties.UserData)).toContain('KEYS_PATH=/foo-tag/serverless/keys')
     const role = flat(policyOf(template, /RunnerRole/))
     expect(role).toContain('parameter/foo-tag/serverless/keys/github-app/*')
     expect(role).toContain('parameter/foo-tag/serverless/keys/provider/*')
+    expect(role).toContain('parameter/foo-tag/serverless/keys/connector/*')
     expect(role).not.toContain('parameter/foo-tag/serverless/keys/*')
     expect(role).not.toMatch(/ssm:(Put|Delete)/)
   })
@@ -501,9 +510,8 @@ describe('docker-pi runner (ADR-012)', () => {
 
 describe('EC2 stacks stay as they are', () => {
   it('synthesizes TagStack without any serverless resource', () => {
-    const app = new App()
-    const t = Template.fromStack(
-      new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') }),
+    const t = withTestAssembly({}, app =>
+      Template.fromStack(new TagStack(app, 'Host', { config: readConfig(app.node, 'docker-pi') })),
     )
     t.resourceCountIs('AWS::Lambda::Function', 0)
     t.resourceCountIs('AWS::DynamoDB::Table', 0)

@@ -1,6 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { ModelProxyAudit } from '@learnn/shared'
 import { anthropicForwarder } from './anthropic-forwarder.js'
 import type { ModelApi, ModelRoute, Upstream } from './api.js'
@@ -8,7 +6,7 @@ import { issueCapability } from './capability.js'
 import { piModel, type PiModel } from './pi-model.js'
 import { openRoute, type Routes } from './routes.js'
 import { modelGate, type BudgetContract } from './gate.js'
-import { listenModelSocket } from './server.js'
+import { socketChannels, type ProxySocket } from './server.js'
 import { createUsageSettlements } from './settlements.js'
 
 export const modelSocketPath = '/run/model-proxy.sock'
@@ -69,7 +67,7 @@ export function createModelProxy({
   }
   const { countTokens, inputBound } = forward
   const byDefault = gateFor({ model, provider, forward, countTokens, inputBound })
-  const channelFor = modelChannels(socketRoot)
+  const channelFor = socketChannels(socketRoot, 'model-', modelSocketPath)
   return {
     /**
      * `requested` is the environment's route; without one the run uses the configured model.
@@ -88,66 +86,8 @@ export function createModelProxy({
 }
 
 type Gate = ReturnType<typeof modelGate>
-export interface ModelSocket {
-  readonly hostPath: string
-  readonly containerPath: string
-}
-interface ModelChannel {
-  readonly socket: ModelSocket
-  serve(gate: Gate | undefined): void
-  close(): Promise<void>
-}
-
-/** A new channel, or the open one of a socket. */
-function modelChannels(socketRoot: string) {
-  const channels = new Map<string, ModelChannel>()
-  return async (socket?: ModelSocket): Promise<ModelChannel> => {
-    if (!socket) return openChannel(socketRoot, channels)
-    const channel = channels.get(socket.hostPath)
-    if (!channel) throw new Error('model proxy socket is closed')
-    return channel
-  }
-}
-
-/** One socket, serving the gate of one lease at a time. */
-async function openChannel(
-  socketRoot: string,
-  channels: Map<string, ModelChannel>,
-): Promise<ModelChannel> {
-  const dir = await mkdtemp(join(socketRoot, 'model-'))
-  const hostPath = join(dir, 's')
-  let gate: Gate | undefined
-  let closing: Promise<void> | undefined
-  let stop: (() => Promise<void>) | undefined
-  const close = () => {
-    gate = undefined
-    channels.delete(hostPath)
-    return (closing ??= (async () => {
-      try {
-        await stop?.()
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
-    })())
-  }
-  try {
-    stop = await listenModelSocket(hostPath, (req, signal) =>
-      gate ? gate(req, signal) : Promise.resolve(new Response(null, { status: 403 })),
-    )
-    // A private host directory encloses the inode mounted for container uid 10001.
-    await chmod(hostPath, 0o666)
-  } catch (error) {
-    await close()
-    throw error
-  }
-  const channel: ModelChannel = {
-    socket: { hostPath, containerPath: modelSocketPath },
-    serve: next => void (gate = next),
-    close,
-  }
-  channels.set(hostPath, channel)
-  return channel
-}
+export type ModelSocket = ProxySocket
+type ModelChannel = Awaited<ReturnType<ReturnType<typeof socketChannels>>>
 
 /** The right of one run to use the socket. */
 function leaseOn(
@@ -164,8 +104,7 @@ function leaseOn(
     /** Ends the capability, and the socket too unless the container stays for another run. */
     close: async (keepSocket = false) => {
       used = true
-      if (keepSocket) serve(undefined)
-      else await close()
+      await close(keepSocket)
     },
     activate(job: string, run: RunGeneration = { id: randomUUID(), generation: 1 }) {
       if (used) throw new Error('model proxy lease already activated or closed')

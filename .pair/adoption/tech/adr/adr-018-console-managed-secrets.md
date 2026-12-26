@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (decision taken in story #157; human approval at PR review, risk:red). Amends [ADR-010](./adr-010-dynamodb-storage-adapter.md) (the store keeps a key hint), [ADR-016](./adr-016-connector-gateway.md) and [ADR-017](./adr-017-multi-provider-model-access.md) (keys and settings change without a restart). Amended by [ADR-020](./adr-020-console-managed-github-app.md): the console also reads and deletes the GitHub App key, and only that one.
+Accepted (decision taken in story #157; human approval at PR review, risk:red). Amends [ADR-010](./adr-010-dynamodb-storage-adapter.md) (the store keeps a key hint), [ADR-016](./adr-016-connector-gateway.md) and [ADR-017](./adr-017-multi-provider-model-access.md) (keys and settings change without a restart). Amended by [ADR-020](./adr-020-console-managed-github-app.md): the console also reads and deletes the GitHub App key, and only that one. Amended by [ADR-022](./adr-022-connectors-in-sandboxes.md): the runner also reads Connector keys.
 
 ## Date
 
@@ -23,7 +23,7 @@ Provider and Connector keys lived in one SSM parameter read once per container, 
 - **Port** `SecretStore` (`put`, `get`) in `packages/shared/src/storage/secrets.ts`; SSM adapter in `apps/service/src/lambda/ssm-secrets.ts`, in-memory adapter for tests.
 - **Location**: `/foo-tag/serverless/keys/provider/<id>` and `/foo-tag/serverless/keys/connector/<id>`.
 - **Reference**: `put` returns `<name>:<parameter version>`. The settings item stores that reference and the last 4 characters. A new version is not used until its reference is saved, so a failed save keeps the previous key, and a write-only role needs no read to restore it.
-- **Roles**: the console writes keys and can read or delete the GitHub App key ([ADR-020](./adr-020-console-managed-github-app.md)). The worker reads managed keys. The EC2 runner reads only GitHub App and model provider keys ([ADR-021](./adr-021-sandbox-start-from-environment.md)). The console checks a key while it holds it: one authenticated model list for a provider, the enabling check for a Connector. A refused key is not stored.
+- **Roles**: the console writes keys and can read or delete the GitHub App key ([ADR-020](./adr-020-console-managed-github-app.md)). The worker reads managed keys. The EC2 runner reads only GitHub App, model provider ([ADR-021](./adr-021-sandbox-start-from-environment.md)) and Connector keys ([ADR-022](./adr-022-connectors-in-sandboxes.md)). The console checks a key while it holds it: one authenticated model list for a provider, the enabling check for a Connector. A refused key is not stored.
 - **Reads**: the worker resolves the key per call, cached for at most 60 seconds. Settings are read from the store on each request.
 - **One write per save**: a provider's settings and cap, and a Connector's definition and availability, are each one all-or-nothing `ConfigStore` method.
 - **Environment seed**: the environment still seeds settings at start, and never overwrites an item saved in the console (`access` on provider settings, `channels` on a Connector).

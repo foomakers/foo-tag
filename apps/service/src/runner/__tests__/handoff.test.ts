@@ -82,7 +82,7 @@ describe('the environment of a handed run', () => {
     variables: [{ name: 'NODE_ENV', value: 'test' }],
   } as const
   const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
-  const conversation = { thread, repo: 'o/r', prompt: 'fix it', snapshot }
+  const conversation = { thread, repo: 'o/r', prompt: 'fix it', userId: 'U1', snapshot }
 
   it('travels with a skill request', async () => {
     const { queue, executor } = setup()
@@ -101,7 +101,7 @@ describe('the environment of a handed run', () => {
     const [got] = await queue.receive(10, 0)
     const request = {
       ...{ id: 'id-1', teamId: 'T1', threadTs: '1.1', snapshot },
-      conversation: { channelId: 'C1', repo: 'o/r', prompt: 'fix it' },
+      conversation: { channelId: 'C1', repo: 'o/r', prompt: 'fix it', userId: 'U1' },
     }
     expect(got?.request).toEqual(request)
     expect(decodeRequest(encodeRequest(got!.request))).toEqual(request)
@@ -218,4 +218,23 @@ describe('ec2Starter', () => {
     await ec2Starter('i-1', client as never, async () => {}, new InMemoryDrainMarker()).start()
     expect(calls).toBe(1)
   })
+})
+
+it('the plugin skills of a run cross the queue, for a skill and for a conversation', async () => {
+  const { queue, executor, deps } = setup()
+  const plugins = [
+    {
+      ...{ repo: 'acme/skills', commit: 'a'.repeat(40), plugin: 'flow' },
+      ...{ name: 'notes', dir: 'p/skills/notes' },
+    },
+  ]
+  await executor.run({ ...invocation, plugin: 'flow', plugins }, { threadTs: '1.1' })
+  const thread = { teamId: 'T1', channelId: 'C1', threadTs: '1.1' }
+  await handoffConversation(deps)({ thread, repo: 'o/r', prompt: 'fix it', plugins })
+  const queued = await queue.receive(10, 0)
+  const crossed = queued.map(q => decodeRequest(encodeRequest(q.request)))
+  expect(crossed.map(r => r.invocation?.plugins ?? r.conversation?.plugins)).toEqual([
+    plugins,
+    plugins,
+  ])
 })

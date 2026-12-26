@@ -1857,7 +1857,14 @@ async function startWork(
   const { repo, notice } = work
   if (notice) await deps.publisher.publishInThread({ ...reply(thread), text: notice })
   const context = await threadContext(deps, event)
-  const run = { thread, repo, prompt, snapshot: plan?.snapshot, ...(context && { context }) }
+  const run = {
+    thread,
+    repo,
+    prompt,
+    userId: event.userId,
+    snapshot: plan?.snapshot,
+    ...(context && { context }),
+  }
   if (plan?.provider === 'docker-pi' && deps.handOff)
     return (await deps.handOff(run)) ? undefined : presentSessionOpenFailed(UNAVAILABLE)
   await runConversation(conversationDeps(deps), run, { reaction, proposeMemory })

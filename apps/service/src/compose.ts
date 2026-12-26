@@ -16,6 +16,7 @@ import {
   loadSandboxConfig,
   type ProviderId,
   type ProviderSettings,
+  type ThreadReply,
 } from '@learnn/shared'
 import type { Selected } from './storage-select.js'
 import { routedBacklogApi } from './backlog-selection.js'
@@ -754,7 +755,8 @@ function wireJobControl(
     checkout: (repo: string) => checkoutOf(repo)(),
     cloneUrl,
   }
-  const starts = sandboxStarts({ config, logger }, ports, source, o)
+  const tell = (reply: ThreadReply) => publisher().publishInThread(reply)
+  const starts = sandboxStarts({ config, logger }, ports, source, { ...o, tell })
   const execution = new InMemoryRunCapabilityStore()
   const jobs = new InMemoryJobStore()
   const pending = ports.collaboration.pendingInputs
@@ -918,19 +920,20 @@ async function pipelineParts(
   const refs: Refs = {}
   const trackers = threadTrackers(ports, chat)
   const stores = { ports, trackers, dataDir }
-  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, o)
-  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
-  const strictApi = strictBacklog(config, o.githubTokens)
-  const apiFor = trackerApis(config, o.githubTokens)
-  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
-  const pilot = await pilotState(ports, config, logger)
-  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const connectorTools = connectorToolsFor(
     config,
     ports,
     connectorKeys(o.secrets, o.connectorKey ?? (ref => process.env[ref])),
     logger,
   )
+  const options = { ...o, connectors: connectorTools.sandbox }
+  const wiring = jobWiring({ config, logger }, stores, () => chat.publisher, options)
+  const { runtimeFor, declaration, ...jobControl } = wiring.jobControl
+  const strictApi = strictBacklog(config, o.githubTokens)
+  const apiFor = trackerApis(config, o.githubTokens)
+  const backlogDeps = { strictApi, apiFor, connectors, refs, trackerOf: trackerFor(config) }
+  const pilot = await pilotState(ports, config, logger)
+  const base = await mentionBase(ports, config, logger, { connectors, ...pilot })
   const repositories = repositoryDeps(config, ports, o.githubTokens)
   const sandboxes = threadSandboxes(ports, o)
   const mentionDeps = { ...base, modelSettings, ...repositories, connectorTools, sandboxes }

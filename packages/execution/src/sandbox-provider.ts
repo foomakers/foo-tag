@@ -14,8 +14,18 @@
  *    the agent.
  */
 
+import type { UncertainWrite } from '@learnn/shared'
 import type { SandboxSnapshot } from './environment/start-plan.js'
 import type { ProposeMemory } from './propose-memory.js'
+import type { PluginSkill } from './repository-workspace/skill-validator.js'
+
+/** The thread a run serves and the member who asked for it. */
+export interface RunRequester {
+  readonly teamId: string
+  readonly channelId: string
+  readonly threadTs: string
+  readonly userId: string
+}
 
 /** Keeps the thread's sandbox after the run, so that the thread's next run can continue it. */
 export interface KeepSandbox {
@@ -40,6 +50,8 @@ export interface StartJobRequest {
   readonly run?: { readonly id: string; readonly generation: number }
   /** `<team>/<channel>/<thread>` the job serves: prefixes the ids its model spend is billed to. */
   readonly thread?: string
+  /** Whose Connectors the run may call; absent ⇒ no Connector tools. */
+  readonly requester?: RunRequester
   /** Channel the job originates from; drives per-channel provider choice. */
   readonly channelId: string
   /** Repository the job operates on (e.g. `owner/name`). */
@@ -48,6 +60,10 @@ export interface StartJobRequest {
   readonly snapshot?: SandboxSnapshot | undefined
   /** The instruction the agent runs. */
   readonly prompt: string
+  /** The plugin skill it was started for: without it nothing starts. */
+  readonly pluginSkill?: string
+  /** The channel's plugin skills, when another process resolved them. */
+  readonly plugins?: readonly PluginSkill[] | undefined
   /** A provider that can start a single turn with input acknowledges it on the handle. */
   readonly initialInput?: string
   readonly keep?: KeepSandbox
@@ -83,6 +99,8 @@ export interface SandboxResult {
   readonly kept?: { readonly cursor?: string }
   /** The run goes on in a later invocation: this is not its end. */
   readonly yielded?: true
+  /** Writes whose outcome is unknown; absent without any, or when a later invocation reports them. */
+  readonly uncertain?: readonly UncertainWrite[]
 }
 
 /**

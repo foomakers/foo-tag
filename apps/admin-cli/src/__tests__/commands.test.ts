@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
+import { testTempDir } from './temp-dir.js'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Admission } from '@learnn/session'
@@ -21,13 +21,16 @@ const okFetch: Fetch = async url => ({
 })
 
 const tmpDb = (setup?: (db: ReturnType<typeof openDb>) => void): string => {
-  const path = join(mkdtempSync(join(tmpdir(), 'agent-')), 'app.db')
+  const path = join(testTempDir('agent-'), 'app.db')
   const db = openDb(path)
-  runAllowlistMigration(db)
-  new SqliteInputStore(db)
-  runIntegrityMigrations(db)
-  setup?.(db)
-  db.close()
+  try {
+    runAllowlistMigration(db)
+    new SqliteInputStore(db)
+    runIntegrityMigrations(db)
+    setup?.(db)
+  } finally {
+    db.close()
+  }
   return path
 }
 
@@ -84,8 +87,7 @@ describe('agent budget', () => {
     const options = deps(envFor(path))
     expect((await run(['budget', 'set-limit', 'job', '2500'], options)).code).toBe(0)
     const db = openDb(path)
-    const limits = await getLimits(sessionStore(db))
-    db.close()
+    const limits = await getLimits(sessionStore(db)).finally(() => db.close())
     expect(limits).toEqual({ job: 2500 })
     const shown = await run(['budget', 'show'], options)
     expect(shown.code).toBe(0)
@@ -100,8 +102,7 @@ describe('agent budget', () => {
     expect(invalid.code).not.toBe(0)
     expect(invalid.output).not.toContain('secret')
     const db = openDb(path)
-    const tariff = await getTariff(sessionStore(db), 'm')
-    db.close()
+    const tariff = await getTariff(sessionStore(db), 'm').finally(() => db.close())
     expect(tariff).toEqual({ inputMicroPerToken: 3, outputMicroPerToken: 15 })
     const shown = await run(['budget', 'show', 'm'], options)
     expect(shown.code).toBe(0)
@@ -371,10 +372,14 @@ describe('agent doctor', () => {
   })
   it('migrationsCurrent is read-only and detects a current schema', () => {
     const db = openDb(':memory:')
-    runAllowlistMigration(db)
-    new SqliteInputStore(db)
-    runMigrations(db)
-    expect(migrationsCurrent(db).ok).toBe(true)
+    try {
+      runAllowlistMigration(db)
+      new SqliteInputStore(db)
+      runMigrations(db)
+      expect(migrationsCurrent(db).ok).toBe(true)
+    } finally {
+      db.close()
+    }
   })
 })
 
@@ -421,20 +426,23 @@ describe('agent status', () => {
     const path = tmpDb()
     {
       const db = openDb(path)
-      const store = sessionStore(db)
-      const budget = createBudget({ store, now: () => now })
-      await setTariff(store, 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
-      await setLimit(store, 'run', 15)
-      await setLimit(store, 'job', 40)
-      await setLimit(store, 'day', 60)
-      await store.setProviderCap('anthropic', 90)
-      const scope = { runId: 'r1', jobId: 'j1', model: 'm', provider: 'anthropic' }
-      await budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
-      await budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
-      await budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
-      await budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
-      await budget.record({ ...scope, provider: 'openai', inputTokens: 0, outputTokens: 0 })
-      db.close()
+      try {
+        const store = sessionStore(db)
+        const budget = createBudget({ store, now: () => now })
+        await setTariff(store, 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
+        await setLimit(store, 'run', 15)
+        await setLimit(store, 'job', 40)
+        await setLimit(store, 'day', 60)
+        await store.setProviderCap('anthropic', 90)
+        const scope = { runId: 'r1', jobId: 'j1', model: 'm', provider: 'anthropic' }
+        await budget.record({ ...scope, inputTokens: 13, outputTokens: 0 })
+        await budget.record({ ...scope, runId: 'r2', inputTokens: 7, outputTokens: 0 })
+        await budget.record({ ...scope, runId: 'r3', jobId: 'j2', inputTokens: 9, outputTokens: 0 })
+        await budget.check({ ...scope, promptTokens: 3, maxOutputTokens: 0 })
+        await budget.record({ ...scope, provider: 'openai', inputTokens: 0, outputTokens: 0 })
+      } finally {
+        db.close()
+      }
     }
     const before = readFileSync(path)
     const options = deps(envFor(path))
@@ -467,19 +475,22 @@ describe('agent status', () => {
   it('lists App refusals whose delivery is unconfirmed', async () => {
     const path = tmpDb()
     const db = openDb(path)
-    const inputs = new SqliteInputStore(db)
-    const key = { teamId: 'T', channelId: 'C', eventId: 'e1' }
-    await inputs.register({
-      ...key,
-      threadTs: '1.0',
-      text: 'private request',
-      authorId: 'U',
-      eventTs: '1.0',
-      messageTs: '1.0',
-    })
-    await inputs.rejectWithRepositoryNotice(key, 'denied')
-    await inputs.claimRepositoryNotice(key, 'claim')
-    db.close()
+    try {
+      const inputs = new SqliteInputStore(db)
+      const key = { teamId: 'T', channelId: 'C', eventId: 'e1' }
+      await inputs.register({
+        ...key,
+        threadTs: '1.0',
+        text: 'private request',
+        authorId: 'U',
+        eventTs: '1.0',
+        messageTs: '1.0',
+      })
+      await inputs.rejectWithRepositoryNotice(key, 'denied')
+      await inputs.claimRepositoryNotice(key, 'claim')
+    } finally {
+      db.close()
+    }
     const { output, code } = await run(['status'], deps(envFor(path), okFetch))
     expect(code).toBe(0)
     expect(output).toContain('uncertain App refusals: 1')

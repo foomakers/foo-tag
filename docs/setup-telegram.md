@@ -10,7 +10,7 @@ Telegram runs next to Slack or instead of it: each adapter starts when its confi
 
 ## 2. Configure the service
 
-Set in the service env file (on the host: the SSM SecureString `/foo-tag/<provider>/env`):
+Set in the service env file (on the host: the SSM SecureString `/foo-tag/<provider>/env`; on the serverless stack: `/foo-tag/serverless/env`, also with the [guided setup](./runbook-deploy.md#712-guided-setup-from-the-console-adl), which connects Slack only):
 
 ```text
 TELEGRAM_BOT_TOKEN=<token from BotFather>

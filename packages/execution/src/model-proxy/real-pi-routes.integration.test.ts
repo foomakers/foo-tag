@@ -1,23 +1,14 @@
-import { execFile } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { ModelProxyAudit } from '@learnn/shared'
 import { expect, it, onTestFinished } from 'vitest'
 import type { SandboxSnapshot } from '../environment/start-plan.js'
 import { anthropicTurn, responsesTurn } from '../test-utils/index.js'
+import { piHost, runPi } from './__tests__/real-pi.js'
 import { modelCommand } from './command.js'
 import { createModelProxy } from './run.js'
 
-// The pinned pi (root devDependency), outside Docker: its real requests through the real socket.
-const cli = fileURLToPath(
-  new URL(
-    '../../../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
-    import.meta.url,
-  ),
-)
-
+// The pinned pi: its real requests through the real socket.
 const setup = { environmentId: 'e1', agent: 'pi', setupScript: '', variables: [] } as const
 const cases: [string, SandboxSnapshot, string, typeof responsesTurn][] = [
   [
@@ -40,30 +31,10 @@ const cases: [string, SandboxSnapshot, string, typeof responsesTurn][] = [
   ],
 ]
 
-/** Runs pi until its turn settles; the records of its stdout. */
-function runPi(args: string[], env: Record<string, string>, cwd: string) {
-  return new Promise<string>((resolve, reject) => {
-    let out = ''
-    const child = execFile(process.execPath, args, { env, cwd, timeout: 40_000 }, error =>
-      out.includes('"agent_settled"') ? resolve(out) : reject(error ?? new Error(out)),
-    )
-    child.stdout?.on('data', chunk => {
-      out += chunk
-      if (out.includes('"agent_settled"')) child.stdin?.end()
-    })
-    child.stdin?.write(JSON.stringify({ type: 'prompt', message: 'Go.' }) + '\n')
-  })
-}
-
 it.each(cases)(
   'pi uses a tool and answers through the proxy on %s',
   async (_name, snapshot, url, turn) => {
-    const root = await mkdtemp(join(tmpdir(), 'rp-'))
-    onTestFinished(() => rm(root, { recursive: true, force: true }))
-    const [home, bin] = [join(root, 'home'), join(root, 'bin')]
-    await Promise.all([mkdir(home), mkdir(bin)])
-    await writeFile(join(bin, 'pi'), `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`)
-    await chmod(join(bin, 'pi'), 0o755)
+    const { root, home, env } = await piHost()
 
     const apiKey = 'service-fixture-only'
     const requests: { url: string; auth: string | null; body: string }[] = []
@@ -104,7 +75,6 @@ it.each(cases)(
       setupScript: 'printf "$GREETING" > made; echo noise',
       variables: [{ name: 'GREETING', value: 'hello' }],
     }).slice(1)
-    const env = { HOME: home, PATH: `${bin}:${process.env['PATH']}`, PI_OFFLINE: '1' }
     const out = await runPi(args, env, home)
 
     expect(out).toContain('all done')

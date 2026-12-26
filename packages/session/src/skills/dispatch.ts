@@ -27,7 +27,13 @@ import { Admission, hostResources, type Resources } from '../admission.js'
 import { refinementTarget } from './refinement.js'
 import type { PilotActivity } from '../metrics/activity.js'
 import type { SessionTimings } from '../metrics/latency.js'
-import { canStartRun, startSandboxRun, watchSandboxRun, type RunContext } from '../sandbox-run.js'
+import {
+  canStartRun,
+  startSandboxRun,
+  uncertainWrites,
+  watchSandboxRun,
+  type RunContext,
+} from '../sandbox-run.js'
 import { legacyThreadQueue, previousQueueId, queueKey } from '../next-run-input.js'
 import { beginStart, commandPending, endStart, waitForCommands } from '../stop-resume.js'
 import { jobKey } from '../job-key.js'
@@ -46,6 +52,7 @@ import {
   presentError,
   presentSkillList,
   presentStatus,
+  presentUncertainOperations,
   type UncertainOperationView,
   type BudgetView,
   type InputStore,
@@ -59,7 +66,7 @@ import {
   type AllowlistStore,
   type ChannelRepositories,
 } from '@learnn/collaboration'
-import { type ConversationPublisher, type ThreadReply } from '@learnn/shared'
+import { type ConversationPublisher, type ThreadReply, type UncertainWrite } from '@learnn/shared'
 
 /** The declared grants bounding a run (enforced by #55, not here). */
 export interface SkillGrants {
@@ -75,6 +82,8 @@ export interface SkillRunInvocation {
   readonly userId?: string
   readonly repo: string
   readonly skill: string
+  /** The plugin it comes from; absent for a repository skill. */
+  readonly plugin?: string
   readonly manifestPath?: string
   readonly input: string
   /** Claim the current argument at handoff. False withdraws the invocation. */
@@ -82,6 +91,8 @@ export interface SkillRunInvocation {
   readonly grants: SkillGrants
   /** What its sandbox starts with, when already planned; read when the run starts, never queued. */
   readonly start?: Extract<StartPlan, { ok: true }>
+  /** The channel's plugin skills, when another process resolved them; never queued. */
+  readonly plugins?: StartJobRequest['plugins']
 }
 
 /** Run scope plus the pilot KPI producers; every field is optional for a bare executor call. */
@@ -95,6 +106,8 @@ export interface SkillRunResult {
   readonly reason?: 'open_failed'
   /** Why nothing was started, as the thread is told. */
   readonly notice?: string
+  /** Writes whose outcome is unknown, stated in the thread whatever the status. */
+  readonly uncertain?: readonly UncertainWrite[]
 }
 
 /**
@@ -111,7 +124,10 @@ export interface SkillExecutor {
 }
 
 /** What the admission queue persists: a run bound to its thread, minus live callbacks. */
-export type SkillJob = Omit<SkillRunInvocation, 'proposeMemory' | 'consumeInput' | 'start'> & {
+export type SkillJob = Omit<
+  SkillRunInvocation,
+  'proposeMemory' | 'consumeInput' | 'start' | 'plugins'
+> & {
   readonly teamId?: string
   readonly threadTs: string
 }
@@ -217,7 +233,8 @@ async function queuedRefusal(deps: SkillAdmissionDeps, job: SkillJob): Promise<s
   const skill = resolveRun(skills.runnable, job.skill)
   if (!skill) return presentSkillUnavailable(job.skill)
   const { connectors, levels } = skill.frontmatter
-  if (!isDeepStrictEqual(job.grants, { connectors, levels })) {
+  const sameSource = job.plugin === skill.plugin?.plugin
+  if (!sameSource || !isDeepStrictEqual(job.grants, { connectors, levels })) {
     return 'This skill is blocked because its permissions changed. Please submit it again.'
   }
   return await connectorBlock(deps, skill)
@@ -435,6 +452,7 @@ function runRequest(
     name: string
     path: string
     frontmatter: { connectors: readonly string[]; levels: readonly string[] }
+    plugin?: { plugin: string }
   },
   input: string,
 ): SkillRunInvocation {
@@ -444,6 +462,7 @@ function runRequest(
     ...(ctx.proposeMemory ? { proposeMemory: ctx.proposeMemory } : {}),
     repo: ctx.repo,
     skill: skill.name,
+    ...(skill.plugin && { plugin: skill.plugin.plugin }),
     manifestPath: skill.path,
     input,
     ...(ctx.consumeInput && { consumeInput: ctx.consumeInput }),
@@ -477,12 +496,13 @@ async function submitSkillJob(
   ctx: SkillCommandContext,
   request: SkillRunInvocation,
 ): Promise<void> {
-  const { channelId, userId, repo, skill, input, grants } = request
+  const { channelId, userId, repo, skill, plugin, input, grants } = request
   const job: SkillJob = {
     channelId,
     ...(userId && { userId }),
     repo,
     skill,
+    ...(plugin && { plugin }),
     input,
     grants,
     ...(ctx.teamId && { teamId: ctx.teamId }),
@@ -538,8 +558,21 @@ export async function runSkillJob(
     deps.logger?.warn({ err: notice.reason, threadTs }, 'queued start notice failed')
   }
   if (result.status === 'rejected') return post(out, ctx, presentError(deps.botName))
-  await postResult(out, ctx, invocation, result.value)
+  try {
+    await postResult(out, ctx, invocation, result.value)
+  } finally {
+    await postUncertain(out, ctx, result.value)
+  }
 }
+
+async function postUncertain(
+  deps: SkillRunner,
+  ctx: SkillCommandContext,
+  { uncertain }: SkillRunResult,
+): Promise<void> {
+  if (uncertain) await post(deps, ctx, presentUncertainOperations(uncertain))
+}
+
 async function postResult(
   deps: SkillRunner,
   ctx: SkillCommandContext,
@@ -672,6 +705,7 @@ function listText(skills: SkillSet): string {
       name: skill.name,
       connectors: skill.frontmatter.connectors,
     })),
+    skills.excluded,
   )
 }
 
@@ -704,7 +738,9 @@ async function post(
 
 /** Default skill-invocation prompt handed to the executor. */
 function defaultSkillPrompt(invocation: SkillRunInvocation): string {
-  const task = `Run the repository skill "${invocation.skill}".`
+  const { skill, plugin } = invocation
+  if (plugin) return `Run the skill "${skill}" of the plugin "${plugin}".`
+  const task = `Run the repository skill "${skill}".`
   if (!refinementTarget(invocation)) return task
   return (
     task +
@@ -724,6 +760,11 @@ function runContext(invocation: SkillRunInvocation, ctx?: SkillRunContext): RunC
   }
 }
 
+interface Tracked {
+  jobId?: string
+  stopFailed: boolean
+}
+
 /**
  * A `SkillExecutor` over the five-operation `SandboxProvider` (ADR-004): start a
  * job, feed the initial input (skipped when empty — the empty-input edge runs
@@ -741,14 +782,25 @@ export class SandboxSkillExecutor implements SkillExecutor {
     ctx?: SkillRunContext,
     started?: () => Promise<void>,
   ): Promise<SkillRunResult> {
+    const tracked: Tracked = { stopFailed: false }
+    const result = await this.runJob(tracked, invocation, ctx, started)
+    const uncertain = tracked.jobId && (await uncertainWrites(this.provider, tracked.jobId))
+    return uncertain ? { ...result, uncertain } : result
+  }
+
+  private async runJob(
+    tracked: Tracked,
+    invocation: SkillRunInvocation,
+    ctx?: SkillRunContext,
+    started?: () => Promise<void>,
+  ): Promise<SkillRunResult> {
     const context = runContext(invocation, ctx)
     if (!canStartRun(context)) return { status: 'failed', output: '' }
     const grants = invocation.grants.connectors.flatMap(connector =>
       invocation.grants.levels.map(level => `${connector}:${level}`),
     )
-    const tracked: { jobId?: string; stopFailed: boolean } = { stopFailed: false }
     const provider = this.track(tracked)
-    const job = await startSandboxRun(provider, this.request(invocation), context, {
+    const job = await startSandboxRun(provider, this.request(invocation, context), context, {
       grants,
       input: invocation.input,
       consumeInput: invocation.consumeInput,
@@ -767,19 +819,23 @@ export class SandboxSkillExecutor implements SkillExecutor {
     return { jobId: job.jobId, status: result.status, output: result.output }
   }
 
-  private request(invocation: SkillRunInvocation): StartJobRequest {
-    const { channelId, repo, start, proposeMemory } = invocation
+  private request(invocation: SkillRunInvocation, ctx: RunContext): StartJobRequest {
+    const { channelId, repo, userId, skill, plugin, plugins, start, proposeMemory } = invocation
+    const { teamId = '', threadTs } = ctx
     return {
       channelId,
+      ...(userId && { requester: { teamId, channelId, threadTs, userId } }),
       repo,
       prompt: this.buildPrompt(invocation),
+      ...(plugin && { pluginSkill: skill }),
+      ...(plugins && { plugins }),
       ...(start?.snapshot && { snapshot: start.snapshot }),
       ...(proposeMemory && { proposeMemory }),
     }
   }
 
   /** The provider, recording the opened job and whether its last stop failed. */
-  private track(state: { jobId?: string; stopFailed: boolean }): SandboxProvider {
+  private track(state: Tracked): SandboxProvider {
     const { provider } = this
     return {
       startJob: async request => {

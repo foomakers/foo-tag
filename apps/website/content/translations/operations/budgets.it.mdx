@@ -1,7 +1,7 @@
 ---
 title: 'Budget del modello'
 description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
-sourceRevision: 65fbfe2bd637
+sourceRevision: 5d35754578ea
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
@@ -15,7 +15,7 @@ Che cosa fa un limite a una sandbox:
 
 Per pi su OpenAI o OpenRouter ogni richiesta è controllata sull’intero `inputLimit` del modello più l’output richiesto, quindi un’esecuzione può fermarsi prima di raggiungere il limite. Il costo registrato è l’uso dichiarato dal provider. Una risposta interrotta prima di dichiararlo è addebitata per quanto inviato e per l’output richiesto. Nessun altro provider o modello subentra.
 
-Imposta una tariffa per ogni modello prima di usarlo: senza prezzi la generazione è bloccata. Gli importi sono micro-dollari interi (un dollaro è 1.000.000).
+Imposta una tariffa per ogni modello prima di usarlo: senza prezzi la generazione è bloccata. Gli importi sono micro-dollari interi (un dollaro è 1.000.000). Ogni limite o tetto deve coprire l’intera finestra di input del modello più l’output richiesto, anche per un prompt breve.
 
 ```sh
 agent budget set-tariff "$ANTHROPIC_MODEL" 3 15
@@ -39,7 +39,7 @@ STORAGE=dynamodb DYNAMODB_TABLE=<table> AWS_REGION=<region> agent budget set-tar
 
 ## Tetto mensile per provider
 
-Un tetto limita quanto un provider (`anthropic`, `openai` o `openrouter`) può spendere in un mese di calendario, in micro-dollari interi. Senza tetto, per quel provider non cambia nulla.
+Un tetto limita quanto un provider (`anthropic`, `openai` o `openrouter`) può spendere in un mese di calendario, in micro-dollari interi. Senza tetto, per quel provider non cambia nulla. Sullo stack serverless un admin org può impostarlo anche in dollari USA nella pagina **Provider AI** della console.
 
 ```sh
 agent budget set-cap anthropic 50000000
@@ -60,7 +60,7 @@ agent budget unset-cap anthropic
 
 ## Dashboard
 
-La home della [console web](/docs/getting-started/setup) mostra che cosa sta facendo e spendendo l'assistente. Legge soltanto, una volta per caricamento: ricarica la pagina per aggiornarla.
+La pagina **Dashboard** della [console web](/docs/getting-started/setup), la sua home a setup completato, mostra che cosa sta facendo e spendendo l'assistente. Legge soltanto, una volta per caricamento: ricarica la pagina per aggiornarla.
 
 ![Dashboard della console di un admin org: servizio operativo, tre thread in corso, in coda e bloccato, spesa del mese per provider e avvisi](/images/console/dashboard.png)
 

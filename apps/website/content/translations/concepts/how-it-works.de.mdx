@@ -1,7 +1,7 @@
 ---
 title: 'So funktioniert es'
 description: 'Kanal-Adapter, Triage, eine Sandbox pro Job, Repository-Skills, austauschbarer Storage.'
-sourceRevision: 05b5c5addbbe
+sourceRevision: 32a2ac20358e
 ---
 
 ## Systemüberblick
@@ -10,20 +10,20 @@ Ein Kern, drei austauschbare Ränder: der **Chat-Kanal** (Slack oder Telegram), 
 
 <Mermaid
   chart={`flowchart LR
-  team([Team in a configured channel]) --> slack[Slack adapter]
-  team --> telegram[Telegram adapter]
+  team([Team in einem konfigurierten Kanal]) --> slack[Slack-Adapter]
+  team --> telegram[Telegram-Adapter]
   slack --> core
   telegram --> core
-  subgraph service[FooTag service]
-    core[Core: triage, jobs, budgets, skills]
-    proxy[Model and credential proxies]
+  subgraph service[FooTag-Dienst]
+    core[Core: Triage, Jobs, Budgets, Skills]
+    proxy[Modell- und Credential-Proxy]
     core --> proxy
   end
-  core --> storage[(Storage<br/>SQLite or DynamoDB)]
-  core --> sandbox{Sandbox provider}
+  core --> storage[(Storage<br/>SQLite oder DynamoDB)]
+  core --> sandbox{Sandbox-Anbieter}
   sandbox --> managed[Claude Managed Agents]
   sandbox --> docker[Docker + pi]
-  proxy --> trackers[Linear and GitHub]`}
+  proxy --> trackers[Linear und GitHub]`}
 />
 
 ## Konfigurierte Kanäle
@@ -43,24 +43,24 @@ Eine Konversation wird durch Workspace, Kanal und Thread identifiziert, sodass d
 
 <Mermaid
   chart={`sequenceDiagram
-  participant U as User
-  participant C as Chat adapter
+  participant U as Benutzer
+  participant C as Chat-Adapter
   participant K as Core
-  participant S as Storage
+  participant S as Speicher
   participant B as Sandbox
-  U->>C: mention or thread reply
+  U->>C: Erwähnung oder Antwort im Thread
   C->>K: ChannelMessage
-  K->>S: persist the conversation
-  K->>K: triage (coordinator)
-  alt simple question
-    K-->>C: answer
-  else run a skill
-    K->>B: job with a clone at a fixed commit
-    B-->>K: result and output
-    K->>S: record run, budget, log
-    K-->>C: reply in the thread
+  K->>S: Unterhaltung speichern
+  K->>K: Triage (Koordinator)
+  alt einfache Frage
+    K-->>C: Antwort
+  else Skill ausführen
+    K->>B: Job mit einem Klon auf festem Commit
+    B-->>K: Ergebnis und Ausgabe
+    K->>S: Lauf, Budget, Log erfassen
+    K-->>C: Antwort im Thread
   end
-  C-->>U: message`}
+  C-->>U: Nachricht`}
 />
 
 Auf AWS teilt sich der erste Schritt: Die Ingress-Lambda prüft die Slack-Signatur und stellt das Event in SQS FIFO ein, und eine Worker-Lambda führt den Kern aus. Ein langer Managed-Agents-Lauf speichert einen Checkpoint in DynamoDB und läuft über die Queue weiter, begrenzt durch `maxRunMinutes`. Siehe [Infrastruktur](/docs/operations/infrastructure).
@@ -82,7 +82,35 @@ Jeder Job bekommt eine eigene Sandbox mit einem Klon des Repositorys des Threads
 
 ## Skills aus dem Repository
 
-Skills werden ausschließlich aus dem geklonten Repository geladen (zum Beispiel `.claude/skills` oder `.agents/skills`) und validiert. Die deklarierten Konnektoren und Stufen einer Skill begrenzen, was sie tun kann.
+Skills stammen aus dem geklonten Repository (zum Beispiel `.claude/skills` oder `.agents/skills`) und werden validiert. Die deklarierten Konnektoren und Stufen einer Skill begrenzen, was sie tun kann.
+
+### Skills aus Plugins
+
+Gemeinsame Skills können auch aus einem **Marketplace** kommen: einem GitHub-Repository mit einer Datei `.claude-plugin/marketplace.json`, dessen Plugins jeweils einen Ordner `skills/` haben. Im Serverless-Stack verwaltet sie ein Org-Admin auf der Konsolenseite **Plugins e Agents**.
+
+![Konsolenseite „Plugins e Agents“: ein auf a1b2c3d fixierter Marketplace mit der Schaltfläche Aggiorna, ein in allen Kanälen aktives Plugin, eines in #product aktiv, eines aus mit zwei Skill-Problemen und eines nicht unterstützt](/images/console/plugins.png)
+
+1. **Zugriff geben.** Installiere die GitHub App auf dem Marketplace-Repository. Sie muss nur dessen Inhalte lesen.
+2. **Hinzufügen.** Wähle **+ Marketplace git** und gib `owner/name` ein. Ohne Zugriff der App oder ohne gültiges Manifest wird er abgelehnt. Danach ist er auf seinen aktuellen Commit fixiert und alle Plugins sind aus.
+3. **Plugin einschalten.** **Attiva** bietet alle oder ausgewählte Kanäle an. In diesen Kanälen listet `skills` seine Skills auf und `run <skill>:` startet sie, auf jedem Repository des Kanals.
+4. **Aktualisieren.** Ein neuer Commit ändert von sich aus nichts. **Aggiorna** vergleicht den fixierten Commit mit dem neuesten des Standard-Branches oder mit einem eingegebenen, und **Fissa** verschiebt ihn. Spätere Sandboxes verwenden ihn.
+5. **Zurückgehen.** Stelle jedes Plugin auf **Spento**: Es bleiben nur die Skills des Repositorys. Nichts wird gelöscht.
+
+![Aktualisierungsdialog von a1b2c3d auf b2c3d4e: release-notes entfällt und wird ausgeschaltet, onboarding ist neu und aus, planning hat eine neue und eine geänderte Skill](/images/console/plugins-update.png)
+
+- **Gleicher Name.** Die Skill des Repositorys gewinnt. Haben zwei Plugins eine Skill mit demselben Namen, liefert sie keines von beiden. `skills` nennt, was fehlt und warum.
+- **Entfallene Plugins.** Der Vergleich zeigt sie zuerst. Sie werden mit der Aktualisierung ausgeschaltet und bleiben aus, wenn sie zurückkommen.
+- **Gleiche Grenzen.** Nur `skills/` wird übernommen: keine Hooks, Befehle oder MCP-Server. Ein Plugin gewährt nichts, der Kanal behält also seine Connectors. Eine Plugin-Skill kann diese Connectors nutzen, aktivierte Schreibzugriffe eingeschlossen. Nur die automatische Aktualisierung der Verfeinerung ist den Skills des Repositorys vorbehalten.
+- **Nicht unterstützt.** Ein Plugin, dessen Quelle in einem anderen Repository liegt, wird aufgeführt, lässt sich aber nicht einschalten: Der fixierte Commit deckt es nicht ab.
+
+Wie die Skills in die Sandbox gelangen, hängt von ihrem Agent ab:
+
+| Agent | Bereitstellung | Wenn es scheitert |
+| --- | --- | --- |
+| Managed Agents | Eine eigene Skill bei Anthropic mit einer Version pro fixiertem Commit. Die Sitzung nennt diese Version und behält sie. | Eine abgelehnte Skill ist auf der Seite markiert. Die Sandbox startet ohne sie, und der Thread wird informiert. |
+| pi | Eine schreibgeschützte Kopie außerhalb des Klons, bei jedem Lauf am fixierten Commit gelesen. | Ist der Commit nicht lesbar, startet die Sandbox ohne diese Skills, und der Thread wird informiert. |
+
+Nach einer Aktualisierung müssen die neuen Versionen erst bei Anthropic registriert werden. Eine vorher gestartete Managed-Agents-Sitzung läuft ohne sie.
 
 ## Konnektoren
 

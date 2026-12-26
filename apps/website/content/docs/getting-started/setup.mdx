@@ -101,7 +101,7 @@ SANDBOX_PROVIDER=docker-pi   # or managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Then add the provider block: `PI_IMAGE` and `PI_CREDENTIAL_PROXY_SOCKET` for Docker, `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` for Managed Agents.
+Then add the provider block: `PI_IMAGE` for Docker, `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` for Managed Agents.
 
 ## 7. Seed channel access
 
@@ -143,7 +143,7 @@ In the bound channel, as an admin:
 
 ## 11. Web console and Google sign-in (serverless stack only)
 
-The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. It offers sign-in, [channel defaults](/docs/operations/configuration#channel-defaults), users and roles, and an empty dashboard. Real AWS and a live Google sign-in are **unverified**.
+The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. It offers the [guided setup](#guided-setup), AI providers and caps, environments, Connectors, channels with their [defaults](/docs/operations/configuration#channel-defaults), users and roles, and a [dashboard](/docs/operations/budgets#dashboard). Real AWS and a live Google sign-in are **unverified**.
 
 1. Deploy `FooTag-serverless` and read the `ConsoleUrl` output.
 2. In Google Cloud, set the OAuth consent screen to **Internal** and create an OAuth client ID of type **Web application**.
@@ -159,7 +159,7 @@ Only verified accounts of the company domain enter. Any other account is refused
 
 After sign-in the console shows the navigation, the person’s name, the theme switch and **Esci** (sign out):
 
-![Console shell with the Setup, Dashboard, Provider AI, Ambienti, Connectors, Canali and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
+![Console shell with the Setup, Dashboard, Provider AI, Ambienti, Connectors, Plugins e Agents, Canali and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
 
 **Esci** ends the session on this device, not the Google session. Otherwise a session lasts 8 hours. Without a valid session a page opens the sign-in and then returns to the requested link, while the API answers 401. If a sign-in fails, retrying is safe. Removing the console from the stack does not touch chat.
 
@@ -189,7 +189,7 @@ While a step is missing the console opens on **Setup** for org admins; the other
 
 1. **Slack, the app.** Choose **Crea l’app su Slack**. Slack opens with permissions (`app_mentions:read`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `chat:write`, `reactions:write`, `files:write`), events (`app_mention`, `message.channels`, `message.groups`) and Request URL already filled in. Pick the workspace, create the app and install it.
 2. **Slack, the tokens.** Paste the **Bot User OAuth Token** and the **Signing Secret**, then choose **Verifica e salva**. No app-level token is needed.
-3. **Request URL.** Slack can verify it only once the tokens are saved. If it is marked as not verified, open **Event Subscriptions** in Slack and choose **Retry**.
+3. **Request URL.** Slack can verify it only once the tokens are saved and in use, which takes up to 60 seconds. If it is marked as not verified, open **Event Subscriptions** in Slack and choose **Retry**.
 4. **Provider.** Paste the key of the first provider, list its models, set a monthly cap if you want one and choose **Verifica e salva**. A new model answers once the operator has set its [tariff](/docs/operations/budgets#serverless-stack).
 5. The summary shows what is connected. Next, [link a channel](/docs/operations/onboarding#link-a-channel-from-the-console).
 
@@ -205,9 +205,10 @@ While a step is missing the console opens on **Setup** for org admins; the other
 ![The Slack step after a token without two permissions: the message names them and says that nothing was saved](/images/console/setup-slack-refused.png)
 
 - **Telegram only**: the chat step is already complete; Telegram stays in the [environment](/docs/operations/configuration#telegram).
+- **Sandboxes** still need `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in the environment, whatever you save in the console.
 - **Already configured by environment**: setup opens as complete. What you save in the console wins.
 - Tokens and keys can be replaced, never read back. Anyone who is not an org admin is refused:
 
 ![Setup opened by a member: “Serve un admin org” (an org admin is needed), with a link to the dashboard](/images/console/setup-denied.png)
 
-Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).
+Next: [First walkthrough](/docs/getting-started/walkthrough), [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).

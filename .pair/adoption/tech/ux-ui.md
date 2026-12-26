@@ -46,6 +46,17 @@ The page **Connectors → GitHub App** (`/connectors/github-app`), org admins on
 
 ![GitHub App page with synthetic data: one repository verified, one blocked and one unknown, beside the installation guide](../../../apps/website/public/images/console/github-app.png)
 
+## Plugins
+
+The page **Plugins e Agents** (`/plugins`), org admins only, follows the [approved frame](../../../docs/mockups/plugins.png); its Agents section belongs to #169. Rules: [ADR-023](./adr/adr-023-plugins-second-skill-source.md).
+
+- The table shows source and pinned commit. One card per plugin: state, number of skills, channels. Skills left out and unsupported plugins are said on their card.
+- Three dialogs, states of the page: add, activation (off, all, chosen channels), update.
+- **Aggiorna** only compares. Plugins that go off come first, and **Fissa** names the commit it pins. Editing the commit hides **Fissa** until the next comparison.
+- Any other role reads who can use the page.
+
+![Plugins e Agents with synthetic data: one marketplace and four plugins, one of them not supported](../../../apps/website/public/images/console/plugins.png)
+
 ## Dashboard
 
 The console home (`/`, and `/dashboard` while [setup](#setup) takes its place). Read-only: no control changes anything. It loads once; reload the page to refresh.
@@ -90,7 +101,7 @@ Rules: [ADR-021](./adr/adr-021-sandbox-start-from-environment.md). Primitives: C
 
 ## Sandbox between requests
 
-Rules: [ADR-022](./adr/adr-022-sandbox-outlives-its-run.md). Primitives: TextField (numeric), Card.
+Rules: [ADR-024](./adr/adr-024-sandbox-outlives-its-run.md). Primitives: TextField (numeric), Card.
 
 - **Ambienti**: each card says when its sandbox stops: `Spegnimento dopo 30 minuti`, `Spegnimento a fine run` for 0, `Spegnimento automatico` for Managed Agents. The form has **Auto-stop (minuti)** for pi, 0–240; for Managed Agents **Auto-stop** is disabled and says `automatico`. A refused value stays in the field with the allowed range.
 - **Thread**: the progress message of a run starts with `Session resumed, with its files and history.` or ``New sandbox at commit `<sha>`. Earlier changes that were not saved are not in it.`` The line stays above output and result. A thread's first sandbox and a pi sandbox that is still there show none. An automatic stop posts nothing.
@@ -103,8 +114,8 @@ Commands are deterministic, handled by code (never by the model), and in **Engli
 
 | Command | Effect |
 | ------- | ------ |
-| `run <skill>: <request>` | Start a job with that repository skill, skipping triage |
-| `skills` | List the skills available in the thread's repository and the connectors they use |
+| `run <skill>: <request>` | Start a job with that repository or plugin skill, skipping triage |
+| `skills` | List the skills of the thread's repository and of the channel's plugins, the connectors they use, and the plugin skills left out |
 | `status` | Phase, sandbox (`none`, `active`, `idle`, `stopped`), blocks, last save, writes made, cost |
 | `stop` | Revoke execution and grants, keep inputs, add `manual_stop`. Between runs it only ends the idle sandbox |
 | `resume` | Remove `manual_stop` (other blocks stay) |

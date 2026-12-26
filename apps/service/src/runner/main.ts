@@ -57,6 +57,13 @@ function abortOnExit(): AbortSignal {
   return abort.signal
 }
 
+/** Connector keys are stack settings, as for the worker. */
+const stackSettings = (settings: NodeJS.ProcessEnv) => ({
+  connectorKey: (ref: string) => settings[ref],
+  // Whatever the shared settings say, this host runs docker-pi.
+  env: { ...settings, SANDBOX_PROVIDER: 'docker-pi', SANDBOX_CHANNEL_PROVIDERS: undefined },
+})
+
 /**
  * Runner entry (ADR-012): the single-process core over DynamoDB, serving docker-pi runs that the
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
@@ -74,8 +81,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     recovery: false,
     githubTokens: consoleGitHub(config, ports.config, secrets),
     seedEnvironments: false,
-    // Whatever the shared settings say, this host runs docker-pi.
-    env: { ...settings, SANDBOX_PROVIDER: 'docker-pi', SANDBOX_CHANNEL_PROVIDERS: undefined },
+    ...stackSettings(settings),
     ...(secrets && { secrets }),
   })
   const deps: ExecuteDeps = {

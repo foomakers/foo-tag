@@ -4,6 +4,7 @@ import {
   type ProposeMemory,
   type SandboxResult,
   type SandboxSnapshot,
+  type StartJobRequest,
   type StartPlan,
 } from '@learnn/execution'
 import {
@@ -84,9 +85,13 @@ export interface ConversationRun {
   thread: ThreadKey
   repo: string
   prompt: string
+  /** The member who asked; absent ⇒ no Connector tools. */
+  userId?: string
   snapshot?: SandboxSnapshot | undefined
   /** What the thread said and got before, for a sandbox without memory of it. */
   context?: string | undefined
+  /** The channel's plugin skills, when another process resolved them. */
+  plugins?: StartJobRequest['plugins']
 }
 
 type ThreadLocks = Pick<ThreadSettingsStore, 'lockRepository' | 'lockSandbox'>
@@ -111,7 +116,7 @@ export interface ConversationDeps {
 /** Opens or continues the thread's sandbox, locks the thread once it started, and waits for its end. */
 export async function runConversation(
   { sandbox, threads, sandboxes, logger }: ConversationDeps,
-  { thread, repo, prompt, snapshot, context }: ConversationRun,
+  { thread, repo, prompt, userId, snapshot, context, plugins }: ConversationRun,
   {
     reaction,
     proposeMemory,
@@ -125,11 +130,13 @@ export async function runConversation(
   let result: SandboxResult | undefined
   try {
     const opened = await openSandboxConversation(
-      { ...sandbox, ...(kept && { open: kept.open, notice: kept.notice }) },
+      { ...sandbox, ...kept },
       {
         channelId: thread.channelId,
         repo,
         prompt,
+        ...(userId && { requester: { ...thread, userId } }),
+        ...(plugins && { plugins }),
         ...(snapshot && { snapshot }),
         ...(proposeMemory && { proposeMemory }),
       },
