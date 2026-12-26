@@ -45,6 +45,7 @@ describe('shell', () => {
       '/provider-ai',
       '/ambienti',
       '/connectors',
+      '/plugins',
       '/canali',
       '/utenti',
     ])

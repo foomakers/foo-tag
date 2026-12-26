@@ -45,7 +45,7 @@ export interface Allowed {
 
 /** What the thread's sandbox fixed. With `model`, its effort too: `null` is the provider's own. */
 export interface SandboxLock {
-  agent: 'pi' | 'managed-agents'
+  agent: 'pi' | 'managed-agents' | 'claude-code'
   environment: string
   model?: string
   effort?: string | null
