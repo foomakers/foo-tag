@@ -14,7 +14,8 @@ import type { ProxyAccess } from '../credential-proxy/session-provision.js'
 import { memoryTool, type ProposeMemory } from '../propose-memory.js'
 import { checkPluginSkills, type ReportLeftOut } from '../repository-workspace/plugin-skills.js'
 import {
-  findPatch,
+  newPatchName,
+  recoverPatchNotice,
   patchThread,
   readPatch,
   savePatch,
@@ -639,8 +640,9 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       thread.threadTs,
       sessionId,
     ])
+    const reservedName = newPatchName(repo, patches.now?.() ?? Date.now())
     const plan = await integrity
-      .planCall({ runId: sessionId, type: 'capture_patch', callKey })
+      .planCall({ runId: sessionId, type: 'capture_patch', callKey, input: { name: reservedName } })
       .catch(() => undefined)
     if (!plan) return patches.report(thread, { status: 'failed' })
     if (!plan.planned) {
@@ -650,7 +652,14 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     const outcome = await (async () => {
       if (!commit || !repo || !sdk.capturePatch) throw new Error('Patch unavailable')
       const patch = await sdk.capturePatch(sessionId, commit, patches.maxBytes)
-      return savePatch(patches, { ...thread, repo, baseCommit: commit, patch, runId: sessionId })
+      return savePatch(patches, {
+        ...thread,
+        repo,
+        baseCommit: commit,
+        patch,
+        runId: sessionId,
+        name: reservedName,
+      })
     })().catch(() => ({ status: 'failed' as const }))
     if (outcome.status === 'unchanged') return resolveOperation(integrity, plan.id, 'verified')
     // A failed notification must retry the same name, without another capture turn or PUT.
@@ -887,8 +896,17 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   private async captureTerminal(state: JobState) {
     if (!state.workspace || !this.deps.patches || (state.keep && state.status === 'completed'))
       return
-    state.close ??= this.captureChanges(state.sessionId, state.workspace)
-    await state.close
+    const workspace = state.workspace
+    // Retry durable capture bookkeeping/confirmed-unsent notices before completing the job.
+    state.close ??= this.captureChanges(state.sessionId, workspace).catch(() =>
+      this.captureChanges(state.sessionId, workspace),
+    )
+    try {
+      await state.close
+    } catch (error) {
+      this.markTerminal(state, 'failed')
+      throw error
+    }
   }
 
   private markTerminal(state: JobState, status: SandboxJobStatus): void {
@@ -911,14 +929,50 @@ async function retryNotice(
   { thread, repo, commit }: NonNullable<JobState['workspace']>,
 ) {
   const operation = await patches.integrity.getOperation(id)
-  if (operation?.state !== 'started') throw new Error('Patch capture unconfirmed')
-  const name = operation.detail
-  const saved = name && (await findPatch(patches.patches, thread, name))
-  const notice: PatchNotice =
-    saved && saved.repo === repo && saved.baseCommit === commit
-      ? { status: 'saved', name: saved.name, expiresAt: saved.expiresAt }
-      : { status: 'failed' }
-  return reportCapture(patches, id, thread, notice)
+  if (!operation || !commit) throw new Error('Patch capture unconfirmed')
+  // The name was reserved before the capture. Recover the verified object even
+  // if recording its outcome failed after the patch was committed.
+  const name = operation.state === 'planned' ? operation.input['name'] : operation.detail
+  const saved =
+    typeof name === 'string' && (await recoverPatchNotice(patches, name, { thread, repo, commit }))
+  if (operation.state === 'planned') {
+    if (!saved) throw new Error('Patch capture unconfirmed')
+    await resolveOperation(patches.integrity, id, 'started', saved.name)
+  } else if (operation.state !== 'started') throw new Error('Patch capture unconfirmed')
+  return reportCapture(patches, id, thread, saved || { status: 'failed' })
+}
+
+/** Claims a separate durable delivery, so a post followed by a failed capture-ledger
+ * update is never posted again. An unknown send is not safe to replay. */
+async function deliverNotice(
+  patches: PatchService,
+  id: number,
+  thread: ThreadKey,
+  outcome: PatchNotice,
+) {
+  const { integrity } = patches
+  const delivery = await integrity.planCall({
+    runId: String(id),
+    type: 'patch_notice',
+    callKey: JSON.stringify(['patch_notice', id]),
+  })
+  if (!delivery.planned && delivery.state === 'succeeded') return
+  if (!(await integrity.transitionOperation(delivery.id, { from: 'planned', to: 'in_flight' })))
+    throw new Error('Patch notice delivery unconfirmed')
+  try {
+    await patches.report(thread, outcome)
+  } catch (error) {
+    const unsent = error instanceof Error && 'posted' in error && error.posted === false
+    await integrity.transitionOperation(delivery.id, {
+      from: 'in_flight',
+      to: unsent ? 'planned' : 'uncertain',
+    })
+    throw error
+  }
+  const confirm = () =>
+    integrity.transitionOperation(delivery.id, { from: 'in_flight', to: 'succeeded' })
+  // Retry only the local acknowledgement, never the external post.
+  await confirm().catch(confirm)
 }
 
 async function reportCapture(
@@ -927,7 +981,7 @@ async function reportCapture(
   thread: ThreadKey,
   outcome: PatchNotice,
 ) {
-  await patches.report(thread, outcome)
+  await deliverNotice(patches, id, thread, outcome)
   if (outcome.status === 'saved')
     await resolveOperation(patches.integrity, id, 'verified', outcome.name)
   else await resolveOperation(patches.integrity, id, 'failed')

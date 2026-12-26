@@ -24,6 +24,8 @@ export interface PatchService extends SavePatchDeps {
 type Input = Pick<PatchRecord, 'teamId' | 'channelId' | 'repo' | 'baseCommit'> & {
   readonly runId: string
   readonly patch: string | null
+  /** A capture operation may reserve its name before saving. */
+  readonly name?: string
 }
 
 export const hashOf = (patch: string) => createHash('sha256').update(patch).digest('hex')
@@ -86,10 +88,30 @@ async function verifiedPatch(
   return body
 }
 
+export function newPatchName(repo: string, now: number) {
+  const date = new Date(now).toISOString().slice(0, 10).replaceAll('-', '')
+  return `${basename(repo)}-${date}-${randomUUID().slice(-12)}`
+}
+
+/** Recover a verified archive from its reserved name without capturing it again. */
+export async function recoverPatchNotice(
+  service: PatchService,
+  name: string,
+  { thread, repo, commit }: { thread: ThreadKey; repo: string; commit: string },
+) {
+  const record = await findPatch(service.patches, thread, name)
+  if (!record) return
+  await verifiedPatch(service, record, repo, commit)
+  return { status: 'saved' as const, name: record.name, expiresAt: record.expiresAt }
+}
+
+const patchName = (repo: string, now: number, reserved?: string) =>
+  reserved ?? newPatchName(repo, now)
+
 /** Publish a name only after reading back and verifying the stored patch. */
 export async function savePatch(
   deps: SavePatchDeps,
-  { runId, patch, teamId, channelId, repo, baseCommit }: Input,
+  { runId, patch, teamId, channelId, repo, baseCommit, name: reservedName }: Input,
 ): Promise<PatchNotice | { readonly status: 'unchanged' }> {
   if (!patch) return { status: 'unchanged' }
   const { integrity, store, patches, maxBytes, retentionDays } = deps
@@ -98,8 +120,7 @@ export async function savePatch(
     operation = await recordOperation(integrity, { runId, type: 'save_patch', status: 'uncertain' })
     if (Buffer.byteLength(patch) > maxBytes) throw new Error('Patch exceeds size limit')
     const now = deps.now?.() ?? Date.now()
-    const date = new Date(now).toISOString().slice(0, 10).replaceAll('-', '')
-    const name = `${basename(repo)}-${date}-${randomUUID().slice(-12)}`
+    const name = patchName(repo, now, reservedName)
     const expiresAt = now + retentionDays * 86_400_000
     const objectKey = `patches/${randomUUID()}`
     const hash = hashOf(patch)
