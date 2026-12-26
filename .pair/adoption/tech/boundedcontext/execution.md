@@ -10,15 +10,17 @@
 
 ## Business Scope and Purpose
 
-Owns everything that runs or mediates untrusted work: per-job workspace with the repository clone and its skills, the Docker container, the pi executor, the credential proxy and the model proxy.
+Owns everything that runs or mediates untrusted work: per-job workspace with the repository clone and its skills, the Docker container, the pi and Claude Code executors, the credential proxy and the model proxy.
+
+The [agent catalogue](../adr/adr-024-agents-plugin-model.md) fixes each Docker image source, version, executable, event format and provider choices. An org admin can install a release of Claude Code. A conditional write claims one build attempt. A failed build records the failed step for retry. The service checks the installed image against the release pin when it offers a choice, plans a start and launches a job. Turning Claude Code off invalidates dependent environments and leaves running jobs alone.
 
 Also owns what an environment may contain ([ADR-019](../adr/adr-019-environments.md)): which AI providers and models each agent can use, and the check that no name, variable or setup script looks like a secret. Both are pure functions; `collaboration` receives them injected. `planSandboxStart` applies the same constraints to one start.
 
 Also reads marketplaces and gives a channel its skills ([ADR-023](../adr/adr-023-plugins-second-skill-source.md)): the repository's, then those of its plugins. Who may pin or switch on a plugin is `collaboration`'s role check, applied by the console API.
 
-Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-job JSON-RPC socket. The channel configuration is the only grant.
+Brings the channel's Connectors to the sandbox ([ADR-022](../adr/adr-022-connectors-in-sandboxes.md)): `sandboxConnectors` binds the gateway to the thread and member of a run. Managed Agents custom tools are answered by the provider, pi reaches a per-job JSON-RPC socket. The channel configuration is the only grant. Claude Code receives no Connector grant.
 
-The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
+For Claude Code the model proxy allows one approved Anthropic model with the org API key and checks the agent’s tool names and betas. It rejects subscriptions. The model proxy serves pi one route per run: one of Anthropic, OpenAI and OpenRouter with one model and effort ([ADR-021](../adr/adr-021-sandbox-start-from-environment.md)).
 
 ## Relationships Between Bounded Context and Sub Domains
 
@@ -38,13 +40,14 @@ One team and one process: socio-technical distance is low everywhere, and every 
 ## Integration Patterns
 
 - Only Unix sockets reach the container (credential proxy, model proxy).
-- pi runs as `pi --mode rpc` inside the container.
+- pi uses `pi --mode rpc`. Claude Code uses headless stream JSON with project settings, session persistence and hooks disabled. Both use the same isolation profile.
 - Anti-corruption: repository and tool content is untrusted and never changes grants.
 
 ## Data Ownership
 
 - Persisted through `ExecutionStore` (`packages/shared/src/storage/execution.ts`); SQLite adapter in `packages/storage-sqlite`, injected by the apps ([ADR-009](../adr/adr-009-storage-ports.md)).
-- workspaces, clone metadata, run capabilities, grants, proxy audit records.
+- Workspaces, clone metadata, run capabilities, grants and proxy audit records.
+- `ConfigStore` holds agent state, the pinned image and default flag, plus an attempt ID while installing or a short reason on failure. The SQLite and DynamoDB adapters compare the expected record on each write.
 
 ## Team Alignment
 
@@ -58,14 +61,14 @@ One team and one process: socio-technical distance is low everywhere, and every 
 | Grant               | Connectors and levels a skill declares. Sandbox Connector tools ignore it: the channel's operation list decides                 |
 | Requester           | Team, channel, thread and member a run serves; without it a run has no Connector tools                                          |
 | Capability          | Local token bound to job, run, generation and expiry; one per job for the model socket, one for the Connector socket            |
-| Agent               | What runs in the sandbox: `pi` (docker-pi) or `managed-agents`                                                                  |
+| Agent               | `pi` or `claude-code` on Docker, or the hosted `managed-agents` service                                                                  |
 | Environment         | Named, non-secret setup a sandbox starts from: agent, AI provider, model, effort, setup script, variables                       |
 | Snapshot            | The environment as read at one start, with the thread's model and effort; nothing secret                                        |
-| Invalid environment | One whose provider is off or whose model is no longer allowed: not selectable, never replaced                                   |
+| Invalid environment | An environment with an unavailable agent, provider or model. It is excluded from selection without fallback                                   |
 | Marketplace         | GitHub repository, readable by the GitHub App, with a `.claude-plugin/marketplace.json` manifest                                |
 | Plugin              | One manifest entry inside the marketplace repository; only its `skills/` are used. Off, on for all channels, or for chosen ones |
 | Pin                 | The one commit a marketplace is read at; only an org admin moves it                                                             |
-| Executor            | `pi --mode rpc` process of one run                                                                                              |
+| Executor            | The pi or Claude Code process for one run                                                                                              |
 
 ## Quality Attributes
 
@@ -79,4 +82,4 @@ Isolation profile, proxy rules, token binding, clone strategy.
 
 ## Change Vectors
 
-Container runtime, pi version, provider, clone strategy (shallow/mirror).
+Container runtime, agent versions, provider, clone strategy (shallow/mirror).

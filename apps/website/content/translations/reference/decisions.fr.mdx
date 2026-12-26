@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière FooTag.'
-sourceRevision: bf081c63437f
+sourceRevision: 3feeb5d031b3
 ---
 
 | ADR     | Décision                                                                                                                                                                                                                                                                                                                                         |
@@ -29,5 +29,6 @@ sourceRevision: bf081c63437f
 | ADR-021 | **Un sandbox démarre depuis l’environnement de son fil** : l’agent choisit le sandbox, un instantané voyage avec le job et ce que l’agent fixe est verrouillé sur le fil ; pi atteint Anthropic, OpenAI ou OpenRouter via le proxy du service (modifie ADR-004, ADR-005, ADR-012 et ADR-018).                                                    |
 | ADR-022 | **Connectors dans les sandboxes** : les deux agents appellent les Connectors du canal par le gateway du chat, comme custom tools sur Managed Agents et par un socket propre à chaque job avec pi ; l’autorisation est la configuration du canal, vérifiée à chaque appel (modifie ADR-012 et ADR-018).                                           |
 | ADR-023 | **Plugins, une seconde source de skills** : skills de marketplaces ajoutées par un admin de l’organisation, fixées à un commit et activées par canal ; la skill du dépôt l’emporte ; versions chez Anthropic pour Managed Agents, une copie en lecture seule pour pi (modifie ADR-003 et ADR-021).                                               |
+| ADR-024 | **Agents Docker** — pi reste actif par défaut. Les administrateurs de l’organisation installent une version fixe de Claude Code. Le propriétaire accepte le coût des appels des utilisateurs à l’API Anthropic via le proxy du service. Modifie ADR-004 et ADR-005. |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.

@@ -41,3 +41,40 @@ marker was absent from process arguments, environment, readable image and
 workspace files, the sandbox request, upstream bodies and client output.
 A positive control planted the marker in arguments, environment and a file.
 The inspector detected all three. Only the service held the upstream key.
+
+## Integrated run
+
+The same Linux host ran the production launcher, Docker lifecycle and model
+proxy with Claude Code 2.1.358 and the scripted SDK transport. The service
+authenticated the token count and one Messages request. Claude Code returned
+`socket reply`. The audit recorded one `forward`. The usage record contained
+10 input and 5 output tokens. All four pi contract cases passed too.
+
+Claude Code’s `ANTHROPIC_API_KEY` variable carried only the run capability.
+The service used the synthetic upstream key in the provider authentication
+header. Its marker was absent from the sandbox scan, job request, provider
+bodies, events, audit and usage. The positive control again found it in
+arguments, environment and a file. The sandbox had only `lo` and the two
+expected sockets. The planted project hook did not run. The setup script’s
+output stayed out of the event stream.
+
+## Reproduce
+
+Use a disposable Linux host with the Docker daemon and service on that same
+host. Install workspace dependencies and build the execution package and its
+dependencies first. The build needs access to the Node image and npm. The
+test creates its own temporary workspace and an in-memory SQLite store.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @learnn/execution... run build
+AGENT_BUILD_CONTRACT=1 pnpm --filter @learnn/execution test src/agents/install.test.ts
+CLAUDE_CODE_REAL_CONTRACT=1 pnpm --filter @learnn/execution test real-claude-code.contract.test.ts
+```
+
+The first test deliberately supplies an invalid Dockerfile, checks the
+stored failure and retries with the pinned recipe. It leaves
+`foo-claude-code:2.1.358` on the test daemon for the second test. Neither
+test needs provider credentials. They verify the client and service
+boundary. Live Anthropic billing, AWS delivery and Google sign-in remain
+unverified.

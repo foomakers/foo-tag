@@ -1,10 +1,10 @@
 ---
 title: 'Sandbox Docker'
-description: 'Führe jeden Job in einem abgesicherten Docker-Container mit pi aus, auf deinem eigenen Host.'
-sourceRevision: 014efc2e1b06
+description: Führe pi oder Claude Code für jeden Auftrag in einem isolierten Docker-Container aus.
+sourceRevision: 7d5efa0a2da1
 ---
 
-Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **pi** hat. Dabei führt jeder Job `pi --mode rpc` in einem eigenen Container aus, auf einem Klon des Repositorys bei einem festen Commit. Der **Dienst selbst läuft auf dem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür. Docker führt nur die Sandboxes aus.
+Die [Umgebung](/docs/operations/configuration#umgebungen) des Threads bestimmt, ob **pi** oder **Claude Code** läuft. Jeder Auftrag erhält einen eigenen Container und einen Klon des Repositorys mit festem Commit. Der Dienst läuft als Node-Prozess auf dem Host. Die folgenden Schritte richten den Standardagenten `pi --mode rpc` ein.
 
 ## Voraussetzungen
 
@@ -42,6 +42,42 @@ pnpm --filter @learnn/service start
 ```
 
 Der Dienst ist der Modell-Proxy: Jeder Job erhält einen eigenen privaten Modell-Socket unter `/run/model-proxy.sock` und eine ablaufende Capability, die an Job, Lauf und Generierung gebunden ist. Der Dienst autorisiert jede Anfrage, akzeptiert nur Anbieter, Modell und Effort des Laufs, wendet die [Budgets](/docs/operations/budgets) an und ruft dann diesen Anbieter auf. Einen anderen versucht er nie. Er öffnet pro Job einen zweiten privaten Socket, `/run/credential-proxy.sock`, für [Firmen-Tools](#firmen-tools). Ein Socket muss nicht angelegt werden.
+
+## Programmieragenten
+
+Nur Org-Admins können Agenten installieren. Öffne **Plugins e Agents → Agents installati**. Bei der ersten Docker-Einrichtung registriert der Dienst pi 1.4.0 einmalig über `PI_IMAGE`. Der Standardagent bleibt aktiv und lässt sich nicht abschalten. Managed Agents läuft als gehosteter Dienst ohne Installation.
+
+1. Wähle **Installa** für Claude Code 2.1.358. Docker baut das Image und prüft die Version auf dem lokalen Host oder dem EC2-Runner. Lambda stellt den Auftrag nur in die Warteschlange. Ein zweiter Klick während der Installation startet keinen weiteren Build. Prüfe den Fortschritt während der Installation mit **Aggiorna**.
+2. Schlägt der Build fehl, prüfe, ob Docker auf das Node-Image und npm zugreifen kann. Öffne **Ambienti → Nuovo ambiente** und prüfe, dass Claude Code fehlt. Kehre zu **Agents installati** zurück, wähle **Riprova** und warte auf **Attivo**.
+
+![pi ist als Standard aktiv. Bei Claude Code stehen der Build-Fehler und die Schaltfläche Riprova.](/images/console/agents-failed.png)
+
+*Der erste Build lief mit einem ungültigen Dockerfile in einer Testinstallation. Das gezeigte Administratorkonto ist fiktiv.*
+
+3. Gib unter **Ambienti → Nuovo ambiente** den Namen **Web** ein. Wähle **Claude Code**, **Anthropic** und ein zugelassenes Modell. Klicke auf **Salva**.
+
+![Im Formular Web sind Claude Code und das Anthropic-Modell claude-sonnet-4-6 ausgewählt.](/images/console/agent-environment.png)
+
+*Die Auswahlliste enthält nur aktive Docker-Agenten.*
+
+4. Wähle unter **Agents installati** die Option **Disattiva**, um neue Starts zu verhindern. Laufende Aufträge können enden. Das Image bleibt auf der Festplatte. Installiere den Agenten erneut oder ändere **Web** vor dem nächsten Start.
+
+![Ambienti kennzeichnet Web als ungültig. Die Standardumgebung pi bleibt verfügbar.](/images/console/agent-disabled.png)
+
+*Web behält den Agenten. Es gibt keinen automatischen Wechsel.*
+
+### Isolation prüfen
+
+Claude Code kann im Repository arbeiten und das Modell aufrufen. Es hat keinen Zugriff auf Connectors. Der Proxy nutzt den Anthropic-API-Schlüssel der Organisation und lehnt Abonnements ab. Der Betreiber akzeptiert die Kosten für die Nutzung dieses Schlüssels durch andere Nutzer (ADR-024).
+
+Führe beide Befehle der Reihe nach auf einem Linux-Testhost mit Docker und den installierten Projektabhängigkeiten aus.
+
+```sh
+AGENT_BUILD_CONTRACT=1 pnpm --filter @learnn/execution test src/agents/install.test.ts
+CLAUDE_CODE_REAL_CONTRACT=1 pnpm --filter @learnn/execution test real-claude-code.contract.test.ts
+```
+
+Der erste Test löst absichtlich einen Build-Fehler aus und wiederholt den Build mit der festgelegten Version. Der zweite startet die echte CLI mit einer simulierten Anthropic-Antwort. Die ursprünglichen pi-Regeln lehnten die Anfrage ab (`refused-provider`). Mit den Regeln für Claude Code kam die Antwort `socket reply` mit einem Audit-Eintrag. Die Schlüsselmarkierung fehlte im Container, in der Anfrage und in den Protokollen. [Testergebnisse ansehen](https://github.com/foomakers/foo-tag/blob/main/docs/claude-code-contract.md).
 
 ## Wann eine Sandbox startet
 
@@ -100,7 +136,7 @@ Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-D
 | Symptom | Ursache und Lösung |
 | --- | --- |
 | Der Dienst scheitert beim Start und nennt `PI_IMAGE` | Leer, mit Leerzeichen oder beginnt mit `-`. Nutze eine einfache Image-Referenz. |
-| Der Agent hat keine Firmen-Tools | Der Kanal hat keinen Connector, oder die Auswahl des Threads lässt ihn weg: Prüfe die Kanäle des Connectors und `tune`. Die Tools werden beim Start der Sandbox gelesen. |
+| pi hat keine Firmen-Tools | Der Kanal hat keinen Connector, oder die Auswahl des Threads lässt ihn weg: Prüfe die Kanäle des Connectors und `tune`. Die Tools werden beim Start der Sandbox gelesen. |
 | Ein Tool antwortet `connector request refused`, oder im temporären Verzeichnis bleibt ein Ordner `conn-*` zurück | Der Socket gehört zu einem beendeten Lauf, oder seine 24-Stunden-Capability ist abgelaufen: Starte einen neuen Lauf. Nach einem Absturz des Dienstes kann der Ordner zurückbleiben: Lösche ihn, wenn kein Lauf aktiv ist. |
 | Job mit einer Ressourcenmeldung abgelehnt | Freier Speicherplatz oder Arbeitsspeicher liegt unter `ADMISSION_MIN_DISK_BYTES` oder `ADMISSION_MIN_MEMORY_BYTES`, oder 4 Läufe sind aktiv (der Job wird eingereiht). |
 | `unsafe-spec` oder Isolationsablehnung | Die Container-Spezifikation hat das Isolationsprofil nicht bestanden (Image, Sockets). Prüfe `PI_IMAGE` erneut. Ist es gültig, behandle es als Bug und melde ihn. |
@@ -113,6 +149,6 @@ Kein Netzwerk, einen Nicht-Root-Benutzer (10001), ein schreibgeschütztes Root-D
 
 - Host-Modus: Der Docker-Daemon und der Dienst teilen sich einen Host. Im Serverless-Stack laufen die Container auf einem EC2-Runner auf Abruf, siehe [Infrastruktur](/docs/operations/infrastructure).
 - Der Klon wird bei einem festen Commit gelesen; die Skills kommen aus dem Repository.
-- Nur der Isolations- und pi-Vertrag wird vom optionalen Vertragstest abgedeckt; führe ihn nach einer Änderung von Image oder pi-Version aus.
+- Wiederhole den jeweiligen Vertragstest nach einem Wechsel des Images oder der Agentenversion.
 
 Vergleiche mit [Managed Agents](/docs/operations/sandbox-managed-agents).

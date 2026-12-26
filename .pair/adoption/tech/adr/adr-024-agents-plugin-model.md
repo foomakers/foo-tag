@@ -30,7 +30,7 @@ Claude Code accepts an allowed Anthropic model with the org API key only. The se
 
 ## Consequences
 
-The owner accepts the risk of **serving other users with the org Anthropic API key** ([PRD](../../product/PRD.md), provider risks). Usage is billed to that organization. Claude subscriptions and individual logins are excluded. A new binary version needs another [contract run](../../../docs/claude-code-contract.md) and an explicit installation. Images remain local to the Docker host.
+The owner accepts the risk of **serving other users with the org Anthropic API key** ([PRD](../../product/PRD.md), provider risks). Usage is billed to that organization. Claude subscriptions and individual logins are excluded. A new binary version needs another [contract run](../../../../docs/claude-code-contract.md) and an explicit installation. Images remain local to the Docker host.
 
 ## Adoption Impact
 
