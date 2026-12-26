@@ -1,7 +1,8 @@
 import { ATOMIC_WRITE_LIMIT, StorageError } from '@learnn/shared'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DynamoInputStore } from './collab-inputs.js'
-import { Table } from './client.js'
+import { DynamoInputStore, inputSk } from './collab-inputs.js'
+import { collaborationStore } from './collaboration.js'
+import { Table, type TxOp } from './client.js'
 import { P } from './keys.js'
 import { interceptWrites, openTestTable, testEndpoint, type TestTable } from './test-utils.js'
 
@@ -71,6 +72,40 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     },
   )
 
+  it.each([60, ATOMIC_WRITE_LIMIT + 1])(
+    'claims the oldest of %i large inputs in one transaction under 4 MiB',
+    async count => {
+      const text = 'x'.repeat(78_000)
+      const events = Array.from({ length: count }, (_, i) => ({ ...event(i + 1), text }))
+      for (const input of events.toReversed()) await inputs.register(input)
+
+      // Local accepts oversized transactions. Measure the complete items, including
+      // existing attributes retained by Update, not just the request expressions.
+      const writes: (readonly TxOp[])[] = []
+      const table = Object.assign(new Table(test.table.doc, test.table.name), {
+        transact: (ops: readonly TxOp[]) => {
+          writes.push(ops)
+          return test.table.transact(ops)
+        },
+      })
+      const batch = events.slice(0, ATOMIC_WRITE_LIMIT)
+      expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual(batch)
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toHaveLength(batch.length)
+      const items = await Promise.all(
+        writes[0]!.map(op => {
+          if ('put' in op) return op.put
+          if ('update' in op) return table.get(op.update.pk, op.update.sk)
+          throw new Error('expected one claim per input')
+        }),
+      )
+      expect(Buffer.byteLength(JSON.stringify(items))).toBeLessThan(4 * 1024 * 1024)
+      expect(await inputs.leaseConversation(conv)).toEqual(events.slice(ATOMIC_WRITE_LIMIT))
+      expect(await inputs.recoverLeased()).toBe(count)
+    },
+    30_000,
+  )
+
   it('returns the applied batch when a lost response leads to a refused replay', async () => {
     for (const n of [1, 2, 3]) await inputs.register(event(n))
     let replayed = false
@@ -125,6 +160,136 @@ describe.skipIf(!testEndpoint())('DynamoDB conversation leasing', () => {
     })
     expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual([event(3)])
     expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
+  })
+
+  it.each(['replace', 'reject', 'process', 'consume', 'drain', 'discard'])(
+    'refuses a stale batch after %s and retries only surviving registrations',
+    async change => {
+      const { pendingInputs } = collaborationStore(test.table)
+      const first = event(1)
+      const row = await inputs.register(first)
+      if (!row.isNew) throw new Error('expected fresh input')
+      await pendingInputs.append('job', '', { inputId: row.inputId })
+      await inputs.register(event(2))
+      let attempts = 0
+      const table = interceptWrites(test.table, async apply => {
+        if (++attempts > 1) return apply()
+        if (change === 'replace') {
+          await inputs.remove({ ...first, userId: first.authorId })
+          await inputs.register(first)
+        } else if (change === 'reject') await inputs.rejectWithRepositoryNotice(first, 'denied')
+        else if (change === 'process') await inputs.markProcessed(first)
+        else if (change === 'consume') {
+          await inputs.lease(first)
+          await inputs.consume(first)
+        } else
+          await pendingInputs.takePending('job', text => (change === 'discard' ? undefined : text))
+        const result = await apply()
+        expect(result).toBe(false)
+        return result
+      })
+      expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual([event(2)])
+      expect(await inputs.leaseConversation(conv)).toEqual(change === 'replace' ? [first] : [])
+    },
+  )
+
+  it.each(['lease', 'takeNext'])('cannot claim over a concurrent %s', async change => {
+    const { pendingInputs } = collaborationStore(test.table)
+    const row = await inputs.register(event(1))
+    if (!row.isNew) throw new Error('expected fresh input')
+    await pendingInputs.append('job', '', { inputId: row.inputId })
+    const table = interceptWrites(test.table, async apply => {
+      if (change === 'lease') expect(await inputs.lease(event(1))).toBe(true)
+      else expect(await pendingInputs.takeNext(conv)).toEqual(event(1))
+      return apply()
+    })
+    expect(await new DynamoInputStore(table).leaseConversation(conv)).toEqual([])
+    expect(await pendingInputs.release(event(1))).toBe(true)
+    expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
+  })
+
+  it.each(['release', 'recover'])(
+    'fences stale consumption across %s and re-lease',
+    async change => {
+      await inputs.register(event(1))
+      await inputs.leaseConversation(conv)
+      const table = interceptWrites(test.table, async apply => {
+        if (change === 'release')
+          expect(await collaborationStore(test.table).pendingInputs.release(event(1))).toBe(true)
+        else expect(await inputs.recoverLeased()).toBe(1)
+        expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
+        return apply()
+      })
+      expect(await new DynamoInputStore(table).consumeText(event(1))).toBeUndefined()
+      expect(await inputs.consumeText(event(1))).toBe(event(1).text)
+    },
+  )
+
+  it('refuses a queued claim planned before the conversation lease', async () => {
+    const row = await inputs.register(event(1))
+    if (!row.isNew) throw new Error('expected fresh input')
+    await collaborationStore(test.table).pendingInputs.append('job', '', { inputId: row.inputId })
+    const table = interceptWrites(test.table, async apply => {
+      expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
+      return apply()
+    })
+    expect(await collaborationStore(table).pendingInputs.takePending('job')).toEqual([])
+    expect(await inputs.consumeText(event(1))).toBe(event(1).text)
+  })
+
+  it('keeps a leased queue head in place and exposes one projected trace per input', async () => {
+    const { pendingInputs, reads } = collaborationStore(test.table)
+    for (const n of [1, 2]) {
+      const row = await inputs.register(event(n))
+      if (row.isNew) await pendingInputs.append('job', '', { inputId: row.inputId })
+    }
+    expect(await inputs.leaseConversation(conv)).toEqual([event(1), event(2)])
+    expect(await pendingInputs.release(event(2))).toBe(true)
+    expect(await inputs.lease(event(1))).toBe(false)
+    expect(await pendingInputs.takeNext(conv)).toBeUndefined()
+    expect(await pendingInputs.listPending('job')).toEqual([event(2).text])
+    expect(await inputs.count()).toBe(2)
+    expect(await inputs.pendingCount(conv.channelId, conv.threadTs)).toBe(2)
+    expect(await reads.queueDepth()).toEqual({ available: true, value: 2 })
+    expect(await reads.inputTraces()).toEqual({
+      available: true,
+      value: [
+        { ...conv, eventId: 'E1', authorId: 'U1', eventTs: '101.0', state: 'leased' },
+        { ...conv, eventId: 'E2', authorId: 'U1', eventTs: '102.0', state: 'pending' },
+      ],
+    })
+    expect(await pendingInputs.takePending('job')).toEqual([event(2).text])
+    expect(await inputs.consumeText(event(1), () => false)).toBeUndefined()
+    expect(await inputs.consumeText(event(1))).toBe(event(1).text)
+    expect(await inputs.recoverLeased()).toBe(0)
+    expect(await pendingInputs.release(event(1))).toBe(false)
+    expect(await inputs.count()).toBe(2)
+    const before = { inputId: 3, eventId: 'E3', eventTs: '103.0' }
+    expect(
+      await Array.fromAsync(inputs.readDeliveredHistory({ ...conv, before, pageSize: 1 })),
+    ).toEqual([event(2), event(1)])
+  })
+
+  it('retains legacy inline leases, exclusions and pending rows without a backfill', async () => {
+    const { pendingInputs } = collaborationStore(test.table)
+    for (const [i, attrs] of [
+      { state: 'pending' },
+      { state: 'leased' },
+      { state: 'leased', leaseToken: 'old' },
+      { state: 'leased', revokedAt: 'earlier' },
+      { state: 'pending', consumedAt: 'earlier' },
+      { state: 'leased' },
+    ].entries()) {
+      const input = event(i + 1)
+      const id = await test.table.nextSeq('inputs')
+      await test.table.put({ ...input, pk: P.inputs, sk: inputSk(input), id, ...attrs })
+    }
+    expect(await inputs.leaseConversation(conv)).toEqual([event(1)])
+    expect(await inputs.consumeText(event(2))).toBe(event(2).text)
+    expect(await pendingInputs.release(event(6))).toBe(true)
+    expect(await inputs.recoverLeased()).toBe(2)
+    expect(await inputs.recoverLeased()).toBe(0)
+    expect(await inputs.leaseConversation(conv)).toEqual([event(1), event(3), event(6)])
   })
 
   it.each(['leased', 'removed'] as const)(
