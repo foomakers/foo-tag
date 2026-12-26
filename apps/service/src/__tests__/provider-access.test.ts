@@ -1,8 +1,14 @@
-import type { ProviderSettings } from '@learnn/shared'
+import type { ProviderSettings, SandboxSnapshot } from '@learnn/shared'
 import { InMemorySecrets, makeTestConfig } from '@learnn/shared/test-utils'
 import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { connectorKeys, currentProviders, modelRoutes, providerKey } from '../provider-access.js'
+import {
+  connectorKeys,
+  currentProviders,
+  modelRoutes,
+  openCodeGoRoute,
+  providerKey,
+} from '../provider-access.js'
 import { managedAgentsSdk } from '../sandbox.js'
 
 const config = makeTestConfig({ openai: { apiKey: 'env-openai' } })
@@ -67,6 +73,79 @@ it('grants a pi run its own route only, while the provider is on', async () => {
   expect(await routes({ ...route, provider: 'openrouter' })).toBeUndefined()
   await ports.config.putProviderSettings({ ...settings, access: { openai: { on: false } } })
   expect(await routes(route)).toBeUndefined()
+})
+
+describe('OpenCode Go access', () => {
+  const selection = {
+    agent: 'pi',
+    provider: 'opencode-go',
+    model: 'glm-5.3',
+    setupScript: '',
+    variables: [],
+  } satisfies Omit<SandboxSnapshot, 'environmentId'>
+  const environment = { ...selection, name: 'Code', id: 'go-env' }
+  const snapshot = { ...selection, environmentId: environment.id }
+  const transport: typeof fetch = async () => new Response(null, { status: 403 })
+
+  async function setup() {
+    const { ports, close } = openSqliteStorage()
+    onTestFinished(() => close())
+    const store = ports.config
+    const secrets = new InMemorySecrets()
+    const keyRef = await secrets.put('provider/opencode-go', 'saved-fixture')
+    await secrets.put('provider/opencode-go', 'newer-fixture')
+    const subscription = {
+      id: selection.provider,
+      on: true,
+      models: [selection.model, 'other'],
+      keyRef,
+      keyHint: 'ture',
+    }
+    const reads: string[] = []
+    const reader = {
+      get: async (ref: string) => {
+        reads.push(ref)
+        return secrets.get(ref)
+      },
+    }
+    return { store, subscription, reader, reads }
+  }
+
+  it('stays disabled without an explicit transport or a reader, even for a saved binding', async () => {
+    const { store, subscription, reader, reads } = await setup()
+    await store.putEnvironment(environment)
+    await store.saveSubscription(subscription)
+    expect(openCodeGoRoute(store, reader)).toBeUndefined()
+    expect(openCodeGoRoute(store, undefined, transport)).toBeUndefined()
+    expect(reads).toEqual([])
+  })
+
+  it('checks the current subscription and exact pi binding before reading its saved version', async () => {
+    const { store, subscription, reader, reads } = await setup()
+    const route = openCodeGoRoute(store, reader, transport)!
+    expect(route.transport).toBe(transport)
+    await store.putEnvironment(environment)
+    expect(await route.keyFor(snapshot)).toBeUndefined()
+    await store.saveSubscription({ ...subscription, on: false })
+    expect(await route.keyFor(snapshot)).toBeUndefined()
+    await store.saveSubscription({ ...subscription, models: ['other'] })
+    expect(await route.keyFor(snapshot)).toBeUndefined()
+    await store.saveSubscription(subscription)
+    expect(await route.keyFor({ ...snapshot, environmentId: 'unknown' })).toBeUndefined()
+    expect(await route.keyFor({ ...snapshot, model: 'other' })).toBeUndefined()
+    expect(await route.keyFor({ ...snapshot, agent: 'claude-code' })).toBeUndefined()
+    expect(await route.keyFor({ ...snapshot, provider: 'anthropic' })).toBeUndefined()
+    await store.putEnvironment({ ...environment, provider: 'openai' })
+    expect(await route.keyFor(snapshot)).toBeUndefined()
+    await store.putEnvironment({ ...environment, agent: 'managed-agents' })
+    expect(await route.keyFor(snapshot)).toBeUndefined()
+    expect(reads).toEqual([])
+    await store.putEnvironment(environment)
+    expect(await route.keyFor(snapshot)).toBe('saved-fixture')
+    await store.saveSubscription({ ...subscription, on: false })
+    expect(await route.keyFor(snapshot)).toBeUndefined()
+    expect(reads).toEqual([subscription.keyRef])
+  })
 })
 
 it('providers in force ignore settings seeded from a variable that is gone', async () => {

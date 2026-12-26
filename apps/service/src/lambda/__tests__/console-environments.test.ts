@@ -147,6 +147,25 @@ describe('environments API (AC1)', () => {
 })
 
 describe('environments API refusals (AC3, AC4)', () => {
+  it.each([
+    ['claude', 'claude_subscription'],
+    ['chatgpt', 'chatgpt_subscription'],
+    ['codex', 'chatgpt_subscription'],
+    ['unlisted', 'not_on_shared_use_list'],
+    ['', 'invalid_field'],
+    [42, 'invalid_field'],
+  ] as const)(
+    'names the reason for refusing provider %s only after authorization',
+    async (provider, error) => {
+      const { as, state } = await setup()
+      const before = await state()
+      const binding = { ...fields, provider }
+      expect(await (await as(bob))(SAVE, binding)).toEqual([403, { error: 'org_admin_required' }])
+      expect(await (await as(ada))(SAVE, binding)).toEqual([422, { error, field: 'provider' }])
+      expect(await state()).toEqual(before)
+    },
+  )
+
   const variable = (name: string, value: string) => ({
     ...fields,
     name: 'Api',

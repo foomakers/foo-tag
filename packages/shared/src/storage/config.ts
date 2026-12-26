@@ -1,9 +1,8 @@
 import { z } from 'zod'
 import type { AppConfig } from '../config.js'
-import { newKeySchema } from './secrets.js'
+import { githubAppRefSchema, keyHintSchema, newKeySchema, secretRefSchema } from './secrets.js'
 import { efforts, type ProviderId, type ProviderSettings } from '../provider-settings.js'
 import type { ConnectorDefinition } from '../connector-config.js'
-import { githubAppRefSchema } from './secrets.js'
 import type { EnvironmentItem, EnvironmentSeed } from '../environment.js'
 import { networkSchema } from '../network.js'
 import { dockerImageSchema } from '../sandbox-config.js'
@@ -51,6 +50,44 @@ export type ChannelBindingItem = z.infer<typeof channelBindingItemSchema>
 export interface ProviderCapChange {
   provider: ProviderId
   capMicro: number | undefined
+}
+
+export const subscriptionProviderId = 'opencode-go'
+
+/** Environment-only subscription. The key stays in the secrets service (ADR-018). */
+export const subscriptionSettingsSchema = z.strictObject({
+  id: z.literal(subscriptionProviderId),
+  on: z.boolean(),
+  models: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .refine(ids => new Set(ids).size === ids.length, 'duplicate model id'),
+  keyRef: secretRefSchema.startsWith('provider/opencode-go:'),
+  keyHint: keyHintSchema,
+})
+export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>
+type SubscriptionWrite = SubscriptionSettings | Pick<SubscriptionSettings, 'id' | 'on' | 'models'>
+
+/** Resolve a keyless edit against the row protected by the adapter's atomic write. */
+export function subscriptionForSave(change: SubscriptionWrite, stored: unknown) {
+  if ('keyRef' in change || 'keyHint' in change) return subscriptionSettingsSchema.parse(change)
+  const { keyRef, keyHint } = subscriptionSettingsSchema.parse(stored)
+  return subscriptionSettingsSchema.parse({ ...change, keyRef, keyHint })
+}
+
+/** Keep the submitted id for the shared-use check, including named refusals. */
+export const subscriptionChangeSchema = subscriptionSettingsSchema
+  .pick({ on: true, models: true })
+  .extend({ id: z.string().min(1), key: newKeySchema.optional() })
+  .refine(({ key, models }) => !key || !models.some(model => model.includes(key)), {
+    path: ['key'],
+    message: 'key in model id',
+  })
+
+export interface SubscriptionStore {
+  /** Atomically retain the current reference and hint when omitted. Add zero prices when on and keep prior prices. */
+  saveSubscription(settings: SubscriptionWrite): Promise<void>
+  getSubscription(id: SubscriptionSettings['id']): Promise<SubscriptionSettings | undefined>
 }
 
 /**
@@ -166,7 +203,8 @@ export interface ConfigStore
   extends EnvironmentStore,
     CloudEnvironmentStore,
     AgentStore,
-    MarketplaceStore {
+    MarketplaceStore,
+    SubscriptionStore {
   /** Single-row upsert; rejects (nothing written) a document carrying any unknown field. */
   putWorkspace(identity: WorkspaceIdentity): Promise<void>
   /** Conditional write: like `putWorkspace`, unless the console saved the item (`access`). */

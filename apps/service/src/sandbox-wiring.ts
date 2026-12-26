@@ -41,9 +41,9 @@ import {
   type ThreadKey,
 } from '@learnn/shared'
 import { channelSkills } from './channel-skills.js'
+import { environmentAccess } from './environments.js'
 import type { cloneUrlFor, GitHubSource } from './github-access.js'
 import { pluginFiles } from './plugin-sync.js'
-import { currentProviders } from './provider-access.js'
 import { configuredProvider, hasManagedAgents, type ConfiguredProvider } from './sandbox.js'
 import { dockerFactory, patchService, repositorySnapshot } from './skills.js'
 
@@ -62,6 +62,8 @@ export interface SandboxOptions {
   handoff?: RunnerHandoff
   /** Reads the keys saved in the console; absent on the host, which has no console. */
   secrets?: Pick<SecretStore, 'get'>
+  /** Environments cannot use OpenCode Go without this explicit transport. */
+  openCodeGoTransport?: typeof fetch
   /** Runner state directory for pending model usage. */
   settlementDir?: string
   /** Serverless: runs are read from history and may continue in a later invocation. */
@@ -82,8 +84,12 @@ export interface SandboxStarts {
 type Checkout = { commit: string; skills: SkillSet }
 
 /** The allowed models, which providers are on, and the thread store: one view for answers, commands and starts. */
-export const modelSettingsFor = (ports: StoragePorts, config: AppConfig): ModelSettingsDeps => ({
-  access: currentProviders(ports.config, config),
+export const modelSettingsFor = (
+  ports: StoragePorts,
+  config: AppConfig,
+  openCodeGoTransport?: typeof fetch,
+): ModelSettingsDeps => ({
+  access: environmentAccess(config, ports.config, openCodeGoTransport),
   threads: ports.collaboration.threadSettings,
   channels: ports.config,
 })
@@ -204,11 +210,15 @@ function dockerPi(
   {
     env = process.env,
     secrets,
+    openCodeGoTransport,
     settlementDir,
     tell,
     connectors,
     githubTokens,
-  }: Pick<SandboxOptions, 'env' | 'secrets' | 'settlementDir' | 'tell' | 'connectors'> & {
+  }: Pick<
+    SandboxOptions,
+    'env' | 'secrets' | 'openCodeGoTransport' | 'settlementDir' | 'tell' | 'connectors'
+  > & {
     githubTokens: GitHubSource
   },
 ) {
@@ -231,7 +241,7 @@ function dockerPi(
   return () =>
     dockerFactory(
       config,
-      { ports, logger, secrets, env, settlementDir, connectors, publisher },
+      { ports, logger, secrets, openCodeGoTransport, env, settlementDir, connectors, publisher },
       loadDockerPiConfig(env),
       {
         resolveMount,
@@ -265,10 +275,10 @@ async function availableAgents(
 const plannerFor = (
   config: AppConfig,
   ports: StoragePorts,
-  o: Pick<SandboxOptions, 'env' | 'handoff'>,
+  o: Pick<SandboxOptions, 'env' | 'handoff' | 'secrets' | 'openCodeGoTransport'>,
 ): SandboxPlanner =>
   sandboxPlanner({
-    ...modelSettingsFor(ports, config),
+    ...modelSettingsFor(ports, config, o.secrets && o.openCodeGoTransport),
     environments: ports.config,
     agents: () => availableAgents(ports.config, o),
     legacy: channelId => resolveProviderName(loadSandboxConfig(o.env), channelId),

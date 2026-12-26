@@ -257,6 +257,45 @@ describe('environments page', () => {
   })
 })
 
+describe('OpenCode Go environments (#170)', () => {
+  const go = { provider: 'opencode-go', models: ['glm-5.3', 'minimax-m3'] }
+  const choices = { ...active, pi: [...active.pi, go] }
+  const bound = { ...web, provider: go.provider, model: 'minimax-m3', orgDefault: false }
+
+  it('offers the subscription only for pi and saves a listed model', async () => {
+    const { sent } = open([listed([web], true, choices), listed([bound], true, choices)])
+    await edit('Web')
+    expect(options('Provider')).toContain('OpenCode Go')
+    type('Provider', go.provider)
+    expect(options('Modello di default')).toEqual(go.models)
+    for (const agent of ['managed-agents', 'claude-code']) {
+      type('Agent', agent)
+      expect(options('Provider')).toEqual(['Anthropic'])
+      type('Agent', 'pi')
+      type('Provider', go.provider)
+    }
+    type('Modello di default', bound.model)
+    click('Salva')
+    await screen.findByRole('status')
+    expect(sent).toMatchObject([
+      ['/api/environments', { agent: 'pi', provider: go.provider, model: bound.model }],
+    ])
+    expect((await card('Web')).textContent).toContain('pi · OpenCode Go · minimax-m3')
+  })
+
+  it('shows a disabled subscription as invalid without silently switching providers', async () => {
+    const invalid = { field: 'provider', allowed: ['anthropic', 'openai'] }
+    const { sent } = open([listed([{ ...bound, invalid }])])
+    const item = await card('Web')
+    expect(item.textContent).toMatch(/Non valido.*OpenCode Go/)
+    expect(within(item).queryByRole('button', { name: /default/ })).toBeNull()
+    await edit('Web')
+    expect(chosen('Provider')).toBe('OpenCode Go (non più disponibile)')
+    expect(field('Provider').getAttribute('aria-invalid')).toBe('true')
+    expect(sent).toEqual([])
+  })
+})
+
 describe('environment network rules', () => {
   const limited = { ...web, network: { level: 'allowlist', domains: ['github.com', 'npmjs.org'] } }
   const sentNetwork = (sent: [string, unknown][]) => (sent[0]?.[1] as { network?: object }).network
@@ -469,6 +508,24 @@ describe('environment refusals and failures', () => {
       'a provider not allowed (AC4)',
       { status: 422, body: { error: 'not_allowed', field: 'provider', allowed: ['anthropic'] } },
       /Provider.*Anthropic/,
+      'Provider',
+    ],
+    [
+      'a Claude subscription',
+      { status: 422, body: { error: 'claude_subscription', field: 'provider' } },
+      /abbonamenti Claude/i,
+      'Provider',
+    ],
+    [
+      'a ChatGPT subscription',
+      { status: 422, body: { error: 'chatgpt_subscription', field: 'provider' } },
+      /abbonamenti ChatGPT/i,
+      'Provider',
+    ],
+    [
+      'an unlisted subscription',
+      { status: 422, body: { error: 'not_on_shared_use_list', field: 'provider' } },
+      /uso condiviso/i,
       'Provider',
     ],
     [

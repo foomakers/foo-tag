@@ -5,17 +5,38 @@ import {
   checkEnvironmentSecrets,
   isClaudeCodeActive,
 } from '@learnn/execution'
-import type { AppConfig, ConfigStore } from '@learnn/shared'
+import { subscriptionProviderId, type AppConfig, type ConfigStore } from '@learnn/shared'
 import { currentProviders } from './provider-access.js'
 
 export type EnvironmentConfig = Pick<EnvironmentsDeps, 'store' | 'rules' | 'findSecret'>
 
+/** Only environment checks and sandbox plans see the subscription. No key material travels with it. */
+export function environmentAccess(
+  config: AppConfig,
+  store: Pick<ConfigStore, 'getProviderSettings' | 'getSubscription'>,
+  openCodeGoTransport?: typeof fetch,
+) {
+  const providers = currentProviders(store, config)
+  if (!openCodeGoTransport) return providers
+  return async () => {
+    const [access, saved] = await Promise.all([
+      providers(),
+      store.getSubscription(subscriptionProviderId),
+    ])
+    if (!saved) return access
+    const { id, on, models } = saved
+    return { ...access, subscription: { id, on, models } }
+  }
+}
+
 /** The stored environments with the checks of the providers in force. */
 export function environmentDeps(
   config: AppConfig,
-  store: EnvironmentConfig['store'] & Pick<ConfigStore, 'getProviderSettings' | 'getAgent'>,
+  store: EnvironmentConfig['store'] &
+    Pick<ConfigStore, 'getProviderSettings' | 'getAgent' | 'getSubscription'>,
+  openCodeGoTransport?: typeof fetch,
 ): EnvironmentConfig {
-  const providers = currentProviders(store, config)
+  const providers = environmentAccess(config, store, openCodeGoTransport)
   return {
     store,
     findSecret: checkEnvironmentSecrets,

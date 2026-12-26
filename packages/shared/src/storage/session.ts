@@ -11,8 +11,13 @@ export type SpendKeys = LedgerKeys & {
   readonly settlementId?: string | undefined
 }
 
-/** Spend of one provider in a month; `cap` only when one is set. */
-export interface ProviderMonth {
+export interface TokenUsage {
+  readonly inputTokens: number
+  readonly outputTokens: number
+}
+
+/** Spend of one provider in a month, plus actual token counts for subscriptions. */
+export interface ProviderMonth extends Partial<TokenUsage> {
   readonly provider: string
   readonly used: number
   readonly cap?: number
@@ -93,7 +98,8 @@ export interface BudgetStore {
   getLimits(): Promise<Limits>
   /** Single-row write: upsert the tariff of a model. */
   setTariff(model: string, tariff: Tariff): Promise<void>
-  getTariff(model: string): Promise<Tariff | undefined>
+  /** Subscriptions use only their activated prices, even if the model also has an API tariff. */
+  getTariff(model: string, provider?: string): Promise<Tariff | undefined>
   /**
    * Conditional write: clear active `budget` blocks placed on a Europe/Rome day before
    * the day of `at` (`month:` blocks: in a month before the month of `at`); other block
@@ -120,10 +126,10 @@ export interface BudgetStore {
    */
   managedBlock(runId: string, provider: string, at: Date): Promise<PlacedBlock | undefined>
   /**
-   * All-or-nothing write: add `costMicro` to the run, job, day and provider month.
+   * All-or-nothing write: add cost to the run, job, day and provider month, and usage to that month.
    * A supplied settlement ID is claimed in the same write. Replays of that ID do nothing.
    */
-  addSpend(keys: SpendKeys, costMicro: number): Promise<void>
+  addSpend(keys: SpendKeys, costMicro: number, usage?: TokenUsage): Promise<void>
   /** Providers capped or billed in `month` (YYYY-MM), sorted by provider; `[]` without the tables. */
   providerMonths(month: string): Promise<readonly ProviderMonth[]>
   /**

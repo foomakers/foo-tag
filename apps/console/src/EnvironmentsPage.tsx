@@ -2,6 +2,7 @@ import { Badge, Button, Card, Select, TextField } from '@learnn/brand'
 import { useEffect, useState, type ReactNode } from 'react'
 import { providerName } from './dashboard/format'
 import { Alert, Outcome, requestOf, type Notice, type PageProps } from './page'
+import { subscriptionRefusal } from './pages/providers/provider'
 
 type AgentId = 'pi' | 'managed-agents' | 'claude-code'
 
@@ -144,7 +145,7 @@ function refusal({ body }: Reply, draft: Draft): string {
   if (error === 'invalid_field') return invalidField(body, draft)
   if (error === 'not_allowed' && allowed)
     return notAllowed({ field: field as Constraint['field'], allowed })
-  return REFUSALS[error] ?? FAILED
+  return subscriptionRefusal(error) ?? REFUSALS[error] ?? FAILED
 }
 
 function useEnvironments(props: PageProps) {

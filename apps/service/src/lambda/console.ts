@@ -434,6 +434,8 @@ interface ConsoleHandlerOptions {
   keys?: SecretStore | undefined
   logger?: Logger
   fetch?: typeof globalThis.fetch
+  /** Separate from the console's fetch. Omitted in production. */
+  openCodeGoTransport?: typeof globalThis.fetch
   lookups?: LinkChannelDeps['lookups']
 }
 
@@ -480,7 +482,7 @@ export function createConsoleHandler(
       repositories: repositoriesReader(chat, ports.config),
       repositoryCheck: repositoryCheckFor(chat, github),
       channelDefaults: ports.config,
-      environments: environmentDeps(chat, ports.config),
+      environments: environmentDeps(chat, ports.config, keys && options.openCodeGoTransport),
       agents: { store: ports.config, target: agentTarget(options.agentRuntime, queue) },
       offered: offeredNow(ports.config, chat),
       google: googleOverFetch(config),
@@ -490,7 +492,7 @@ export function createConsoleHandler(
       link: loadLinkConfig(env),
       queue,
       marketplaces: marketplaceDeps(boot, github, queue),
-      settings: keys && (() => settingsDeps(boot, keys, logger)),
+      settings: keys && (() => settingsDeps(boot, keys, logger, options.openCodeGoTransport)),
       setup: keys && setupDeps(boot, keys, { logger, fetch }),
       dashboard: dashboardReader(boot, keys, { fetch, logger }),
       threads: ports.collaboration.threadSettings,

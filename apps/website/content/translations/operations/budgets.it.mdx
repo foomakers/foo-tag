@@ -1,7 +1,7 @@
 ---
 title: 'Budget del modello'
 description: 'Limita la spesa sul modello per esecuzione, job, giorno e mese del provider.'
-sourceRevision: 5d35754578ea
+sourceRevision: aec92fecb7cf
 ---
 
 Il servizio misura le richieste del coordinatore e quelle di pi in Docker che passano dal suo model proxy. Un evento Slack è un'esecuzione del coordinatore; il suo thread è il job. Managed Agents esegue il proprio ciclo del modello fuori dal proxy, quindi il servizio rifiuta di avviarlo quando è configurato un limite.
@@ -57,6 +57,24 @@ agent budget unset-cap anthropic
 - **Managed Agents**: un tetto su `anthropic` lo blocca prima dell'avvio, come ogni limite.
 - **Azzeramento**: alla mezzanotte del giorno 1 (Europe/Rome) la spesa riparte da 0 e i blocchi del mese precedente si cancellano. L'azzeramento giornaliero non li tocca.
 - **Modifiche**: un tetto nuovo o rimosso vale dalla richiesta successiva. Un rifiuto già elencato in `agent status` resta visibile fino a fine mese.
+
+## Abbonamenti OpenCode Go per pi
+
+OpenCode Go è **disabilitato in questa versione**. La prova dal vivo è rimandata. Le schermate mostrano la prova offline con dati fittizi. Nessun account è collegato. [Contratto offline](https://github.com/foomakers/foo-tag/blob/main/docs/docker-pi-contract.md#opencode-go-for-pi-170)
+
+Solo un admin org può gestire un abbonamento. Per il lavoro interno è previsto un account di servizio del workspace Go o Go Plus. Sono esclusi gli account di servizio di Go Teams, Claude Free, Pro o Max, ChatGPT per Codex e i provider fuori elenco. L’operatore deve controllare il piano e verificare che **Use balance** sia disattivato. La verifica della chiave non accerta nessuno dei due requisiti.
+
+Nella simulazione apri **Provider AI → OpenCode Go → Modifica**. Il modulo permette di sostituire la chiave, indicare gli ID dei modelli ammessi e accendere o spegnere il provider. Restano visibili solo gli ultimi quattro caratteri della chiave. Se viene rifiutata, restano valide le impostazioni precedenti.
+
+![Modulo OpenCode Go con chiave mascherata e modello ammesso, senza tetto mensile](/images/console/subscription.png)
+
+![Il modulo OpenCode Go rifiuta un token di abbonamento Claude](/images/console/subscription-refused.png)
+
+Scegli **Ambienti → pi → OpenCode Go** e un modello in elenco. La scelta vale solo per la sandbox associata. L’abbonamento è escluso dalle risposte in chat e dalla scelta del modello nel thread. Il proxy sull’host tiene la chiave fuori da pi.
+
+![OpenCode Go selezionato per un ambiente pi con il modello predefinito](/images/console/environment-subscription.png)
+
+FooTag registra i token comunicati a spesa zero. I tetti di spesa non si applicano. Senza tariffa la richiesta viene bloccata. Un limite del provider o una chiave revocata interrompe il run senza ripiego. Se lo spegni, il run in corso può terminare e l’ambiente risulta non valido. Per riprendere scegli esplicitamente un provider API e un modello in **Ambienti**.
 
 ## Dashboard
 

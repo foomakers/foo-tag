@@ -76,3 +76,35 @@ PI_ISOLATION_INTEGRATION=1 PI_REAL_CONTRACT=1 PI_IMAGE=learnn-pi:1.4.0 \
 | Allowed host, port 80 or 443, public address | forwarded to the address that was checked | `egress-proxy/policy.test.ts`, `server.test.ts` |
 | Blocked host or port, private, loopback or metadata address | 403, one denial with run, host, port and reason | `egress-proxy/policy.test.ts`, `socket.test.ts` |
 | Socket cannot open | `egress-unavailable`, no container | `docker-pi/egress-lease.test.ts` |
+
+## OpenCode Go for pi (#170)
+
+**Offline contract, 2026-12-25. OpenCode Go remains disabled.** Owner decision 2026-12-26: the disabled implementation is evaluated separately; the real run is deferred to [#216](https://github.com/foomakers/foo-tag/issues/216), not passed or authorized.
+Run `pnpm --filter @learnn/execution test opencode-go.contract.test.ts`.
+The pinned pi 1.4.0 runs with an empty home and offline mode. Its temporary
+provider entry selects `anthropic-messages` and the fixture model `minimax-m3`.
+A local relay carries the POST and a synthetic capability to the Unix socket.
+The existing Messages validator accepted the request. Pi read the scripted
+reply and the meter recorded 10 input and 5 output tokens.
+
+The local `@earendil-works/pi-ai` 1.4.0 catalogue
+(`dist/providers/data/opencode-go.json`) specifies the Messages base
+`https://opencode.ai/inference/go`. Its `opencode-go.js` and
+`opencode-headers.js` use a per-conversation `x-opencode-session`.
+The service contract uses that base with `/v1/messages`, the Messages
+`x-api-key` and version headers and a FooTag user agent. The separate
+credential probe targets `GET /inference/go/v1/usage` with bearer auth.
+A public model listing cannot prove authorization. Treat these upstream
+details and errors as **fixture assumptions** until separately verified.
+See the [Go](https://opencode.ai/docs/console/go/) and
+[harness](https://opencode.ai/docs/console/harnesses) references recorded
+for #170.
+
+The injected probe expects a JSON object with a `usage` object. Only a scripted transport supplies it. The [forwarder tests](../packages/execution/src/model-proxy/opencode-go-forwarder.test.ts) check headers, SSE redaction across chunks, refusal and rate limits. A separate in-memory run with the pinned pi client and the proxy gate exercised `minimax-m3`, `glm-5.3` and an unknown fixture ID. The fixture forces Messages for the selected ID. This does not establish actual model availability.
+
+The [console tests](../apps/service/src/lambda/__tests__/console-settings.test.ts) exercise admin save, a pi binding, launcher arguments and the Messages gate in memory. The synthetic marker stayed out of responses, logs, SQLite, audit and the launch configuration. The meter recorded 10 input and 5 output tokens at zero spend even with a zero day limit. A simulated 401, 429 or transport exception failed without a second route. The next start after switch-off was refused.
+
+The initial local pi socket probe above passed. Three additional Go socket integrations could not run here because the sandbox denied `listen` (EPERM). No container was inspected for Go.
+
+No OpenCode Go request, Docker run, account check or billing check is part
+of this evidence. The earlier Docker results above cover other routes.

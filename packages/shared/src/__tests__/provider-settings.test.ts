@@ -29,6 +29,10 @@ describe('providerSettingsItemSchema', () => {
       { ...valid, models: [{ id: 'gpt-x', provider: 'openai' }] },
     ],
     ['unknown provider', { ...valid, models: [{ id: 'm', provider: 'x', inputLimit: 1 }] }],
+    [
+      'OpenCode Go as a chat provider',
+      { ...valid, models: [{ id: 'gpt-x', provider: 'opencode-go', inputLimit: 1000 }] },
+    ],
     ['bad effort', { ...valid, defaultEffort: 'max' }],
     ['non-positive inputLimit', { ...valid, models: [{ ...valid.models[1], inputLimit: 0 }] }],
     ['top-level apiKey', { ...valid, apiKey: 'sk-secret' }],

@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import Database from 'better-sqlite3'
-import { ProxyAuditStore } from '@learnn/storage-sqlite'
-import { expect, it, vi } from 'vitest'
+import { openSqliteStorage, ProxyAuditStore } from '@learnn/storage-sqlite'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import type { SandboxSnapshot } from '../environment/start-plan.js'
 import type { BudgetContract } from './gate.js'
 import { createModelProxy } from './run.js'
 
-export function callSocket(socketPath: string, token: string, model: string) {
+export function callSocket(socketPath: string, token: string, model: string, extra: object = {}) {
   return new Promise<number>((resolve, reject) => {
     const req = request(
       {
@@ -24,9 +25,165 @@ export function callSocket(socketPath: string, token: string, model: string) {
           .on('end', () => resolve(res.statusCode!))
       },
     )
-    req.on('error', reject).end(JSON.stringify({ model, max_tokens: 10, stream: true }))
+    req.on('error', reject).end(JSON.stringify({ model, max_tokens: 10, stream: true, ...extra }))
   })
 }
+
+const go: SandboxSnapshot = {
+  environmentId: 'env-1',
+  agent: 'pi',
+  provider: 'opencode-go',
+  model: 'minimax-m3',
+  setupScript: '',
+  variables: [],
+}
+
+function goProxy(enabled = true) {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(() => close())
+  const audit = ports.execution.modelAudit
+  const state = { allowed: true, key: 'go-fixture' as string | undefined }
+  const checks: unknown[] = []
+  const usage: unknown[] = []
+  const keys: SandboxSnapshot[] = []
+  const apiCalls: string[] = []
+  const keyFor = async (snapshot: SandboxSnapshot) => {
+    keys.push(snapshot)
+    return state.key
+  }
+  const calls: Request[] = []
+  const transport: typeof fetch = async (input, init) => {
+    calls.push(new Request(input, init))
+    return Response.json({ usage: { input_tokens: 10, output_tokens: 5 } })
+  }
+  const proxy = createModelProxy({
+    audit,
+    budget: {
+      requiresInputBound: () => false,
+      check: call => {
+        checks.push(call)
+        return { allowed: state.allowed }
+      },
+      record: row => usage.push(row),
+    },
+    socketRoot: tmpdir(),
+    ttlMs: 30_000,
+    model: 'claude',
+    provider: 'anthropic',
+    apiKey: 'default-fixture',
+    routes: async () => {
+      apiCalls.push('routes')
+      return { apiKey: 'api-fixture', inputLimit: 1000 }
+    },
+    transport: async () => {
+      apiCalls.push('transport')
+      return new Response(null, { status: 503 })
+    },
+    ...(enabled && { openCodeGo: { keyFor, transport } }),
+  })
+  async function open(target = go) {
+    const lease = await proxy.open(target)
+    onTestFinished(() => lease.close())
+    lease.activate('job')
+    return lease
+  }
+  return { open, state, keys, calls, apiCalls, audit, checks, usage }
+}
+
+it('keeps Go disabled without its own transport, even with API routes and a default key', async () => {
+  const { open, apiCalls } = goProxy(false)
+  await expect(open()).rejects.toThrow('model route unavailable')
+  expect(apiCalls).toEqual([])
+})
+
+it('requires an exact Go pi environment before resolving its key', async () => {
+  const { open, keys, apiCalls } = goProxy()
+  for (const invalid of [
+    { agent: 'managed-agents' },
+    { agent: 'claude-code' },
+    { environmentId: '' },
+    { environmentId: ' ' },
+    { environmentId: undefined },
+    { provider: 'opencode' },
+  ])
+    await expect(open({ ...go, ...invalid } as SandboxSnapshot)).rejects.toThrow(
+      'model route unavailable',
+    )
+  expect(keys).toEqual([])
+  expect(apiCalls).toEqual([])
+})
+
+it('never substitutes an API key for an unavailable Go key', async () => {
+  const { open, state, keys, calls, apiCalls } = goProxy()
+  for (const value of [undefined, '  ']) {
+    state.key = value
+    await expect(open()).rejects.toThrow('model route unavailable')
+  }
+  expect(keys).toEqual([go, go])
+  expect(apiCalls).toEqual([])
+  expect(calls).toEqual([])
+})
+
+it('lets a Go run finish after switch-off and gives the next authorized lease its own session', async () => {
+  const { open, state, keys, calls, apiCalls } = goProxy()
+  const first = await open()
+  expect(keys).toEqual([go])
+  const send = () => callSocket(first.socket.hostPath, first.token, go.model)
+  expect(await send()).toBe(200)
+  state.key = undefined
+  await expect(open()).rejects.toThrow('model route unavailable')
+  expect(await send()).toBe(200)
+  state.key = 'new-fixture'
+  const next = await open()
+  expect(await callSocket(next.socket.hostPath, next.token, go.model)).toBe(200)
+  expect(keys).toHaveLength(3)
+  expect(calls.map(r => r.headers.get('x-api-key'))).toEqual([
+    'go-fixture',
+    'go-fixture',
+    'new-fixture',
+  ])
+  const [a, b, c] = calls.map(r => r.headers.get('x-opencode-session'))
+  expect(a).toBeTruthy()
+  expect(a).toBe(b)
+  expect(c).toBeTruthy()
+  expect(c).not.toBe(a)
+  expect(apiCalls).toEqual([])
+})
+
+it('checks the Go capability, route and budget before forwarding Messages', async () => {
+  const { open, state, checks, usage, audit, calls, apiCalls } = goProxy()
+  const { socket, token } = await open()
+  const send = (extra = {}, key = token) => callSocket(socket.hostPath, key, go.model, extra)
+  expect(await send({}, 'wrong')).toBe(403)
+  const overrides = [
+    { model: 'another' },
+    { provider: 'anthropic' },
+    { provider: 'openrouter' },
+    { fallbacks: [] },
+    { models: ['another'] },
+    { mcp_servers: [] },
+  ]
+  for (const override of overrides) expect(await send(override)).toBe(403)
+  state.allowed = false
+  expect(await send()).toBe(403)
+  expect(checks).toMatchObject([
+    {
+      jobId: 'job',
+      provider: go.provider,
+      model: go.model,
+      maxOutputTokens: 10,
+      promptTokens: 0,
+    },
+  ])
+  expect((await audit.rows()).map(row => row.outcome)).toEqual([
+    'rejected-capability',
+    ...overrides.map(() => 'refused-provider'),
+    'refused-budget',
+  ])
+  expect(calls).toEqual([])
+  expect(apiCalls).toEqual([])
+  expect(usage).toEqual([])
+})
 
 it('mounts a per-run socket, rejects another lease and closes the socket on revocation', async () => {
   const db = new Database(':memory:')

@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import {
   listProviders,
   saveProvider,
+  saveSubscription,
   type KeyVerdict,
   type ProviderAdminDeps,
 } from '../provider-admin.js'
@@ -45,6 +46,36 @@ function setup({
   const view = async (id: string) => (await listProviders(deps)).providers.find(p => p.id === id)
   return { deps, ports, secrets, records, checked, save, view }
 }
+
+it('keeps the rotated reference and hint when a keyless subscription edit read the old version', async () => {
+  const { deps, ports, secrets } = setup()
+  const { config, session } = ports
+  const initial = { id: 'opencode-go' as const, on: true, models: ['first'] }
+  await config.saveSubscription({ ...initial, keyRef: 'provider/opencode-go:1', keyHint: 'aaaa' })
+  const rotated = { ...initial, keyRef: 'provider/opencode-go:2', keyHint: 'bbbb' }
+  const editing = {
+    ...config,
+    async getSubscription(id: typeof initial.id) {
+      const stale = await config.getSubscription(id)
+      await config.saveSubscription(rotated)
+      return stale
+    },
+  }
+  const edit = { ...initial, models: ['second'] }
+  const result = await saveSubscription(
+    { ...deps, config: editing, checkKey: async () => 'refused' },
+    'g-1',
+    edit,
+  )
+  expect(result).toEqual({ status: 'saved' })
+  expect(await config.getSubscription(initial.id)).toEqual({ ...rotated, ...edit })
+  expect(secrets.names).toEqual([])
+  for (const model of ['first', 'second'])
+    expect(await session.getTariff(model, initial.id)).toEqual({
+      inputMicroPerToken: 0,
+      outputMicroPerToken: 0,
+    })
+})
 
 describe('provider list', () => {
   it('starts from the environment, without a hint for its keys', async () => {

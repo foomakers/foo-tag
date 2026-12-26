@@ -42,7 +42,7 @@ import { channelSkills } from './channel-skills.js'
 import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
 import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
-import { modelRoutes } from './provider-access.js'
+import { modelRoutes, openCodeGoRoute } from './provider-access.js'
 import { repositoriesReader } from './repositories.js'
 
 export interface SkillRuntime {
@@ -79,6 +79,7 @@ interface DockerFactoryDeps {
   ports: StoragePorts
   logger: Logger
   secrets?: Pick<SecretStore, 'get'> | undefined
+  openCodeGoTransport?: typeof fetch | undefined
   settlementDir?: string | undefined
   env?: NodeJS.ProcessEnv | undefined
   connectors?: ConnectorsFor | undefined
@@ -125,6 +126,7 @@ export function dockerFactory(
       provider: 'anthropic',
       apiKey,
       routes: modelRoutes(config, ports.config, secrets),
+      openCodeGo: openCodeGoRoute(ports.config, secrets, deps.openCodeGoTransport),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     ...mounts,

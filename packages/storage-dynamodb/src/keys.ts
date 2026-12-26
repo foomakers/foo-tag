@@ -7,6 +7,8 @@ export const pad = (n: number): string => String(n).padStart(12, '0')
 
 export const unpad = (s: string): number => Number(s)
 
+export const subscriptionKey = (provider: string): string => `SUBSCRIPTION#${provider}`
+
 /** Collection partitions. */
 export const P = {
   ops: 'OPS',

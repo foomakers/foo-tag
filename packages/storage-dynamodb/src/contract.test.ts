@@ -2,6 +2,7 @@ import { describeStorageContract } from '@learnn/shared/storage/contract'
 import type { StorageHandle } from '@learnn/shared'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { DynamoInputStore, inputSk } from './collab-inputs.js'
+import { Table } from './client.js'
 import { createStoragePorts } from './index.js'
 import { P } from './keys.js'
 import { openTestTable, testEndpoint } from './test-utils.js'
@@ -14,6 +15,34 @@ export async function dynamoHandle(): Promise<StorageHandle> {
 
 describe.skipIf(!testEndpoint())('dynamodb contract', () => {
   describeStorageContract(dynamoHandle)
+
+  it('retains a rotation between the subscription read and conditional write at identical prices', async () => {
+    const { table, drop } = await openTestTable()
+    onTestFinished(drop)
+    const { config, session } = createStoragePorts(table)
+    const edit = { id: 'opencode-go' as const, on: true, models: ['first'] }
+    await config.saveSubscription({ ...edit, keyRef: 'provider/opencode-go:1', keyHint: 'aaaa' })
+    const rotated = { ...edit, keyRef: 'provider/opencode-go:2', keyHint: 'bbbb' }
+    class RotateBeforePut extends Table {
+      rotated = false
+      override async put(...args: Parameters<Table['put']>) {
+        if (!this.rotated) {
+          await config.saveSubscription(rotated)
+          this.rotated = true
+        }
+        return super.put(...args)
+      }
+    }
+    const writer = new RotateBeforePut(table.doc, table.name)
+    await createStoragePorts(writer).config.saveSubscription({ ...edit, models: ['second'] })
+    expect(writer.rotated).toBe(true)
+    expect(await config.getSubscription(edit.id)).toEqual({ ...rotated, models: ['second'] })
+    for (const model of ['first', 'second'])
+      expect(await session.getTariff(model, edit.id)).toEqual({
+        inputMicroPerToken: 0,
+        outputMicroPerToken: 0,
+      })
+  })
 
   it('backfills legacy history idempotently and reads the canonical revision', async () => {
     const { table, drop } = await openTestTable()

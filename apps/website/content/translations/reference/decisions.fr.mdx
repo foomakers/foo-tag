@@ -1,7 +1,7 @@
 ---
 title: 'Décisions d’architecture'
 description: 'Résumé des ADR acceptés derrière FooTag.'
-sourceRevision: 20c6ca15fec4
+sourceRevision: dc258b1d18e5
 ---
 
 | ADR     | Décision                                                                                                                                                                                                                                                                                                                                         |
@@ -33,5 +33,6 @@ sourceRevision: 20c6ca15fec4
 | ADR-025 | **Un sandbox survit à son exécution** : un conteneur pi attend la prochaine demande du fil pendant l’auto-stop de son environnement, une session Managed Agents tant qu’elle accepte des demandes ; sinon un nouveau sandbox reçoit le contexte du fil. Aucune capability valide entre deux exécutions (modifie ADR-004, ADR-012 et ADR-021). |
 | ADR-026 | **Règles réseau des sandboxes** : chaque environnement n’autorise aucune destination, autorise les domaines listés ou toute destination publique ; pi ne sort que par un egress proxy sur un troisième socket par conteneur qui enregistre les refus, Managed Agents par un environnement cloud créé par le service (modifie ADR-003). |
 | ADR-027 | Les **patchs nommés** conservent les modifications lorsque le service arrête le sandbox. Docker utilise Git en isolation et Managed Agents les fichiers de session. Un membre autorisé peut restaurer le patch dans le même canal sur le commit initial pendant 30 jours par défaut. |
+| ADR-028 | **Abonnements par environnement (proposition)** — OpenCode Go réservé à pi, désactivé. L’hôte conserve la clé et enregistre la consommation à coût nul. Tests hors ligne uniquement. Modifie ADR-005. |
 
 Le site web lui-même est un export statique sur Cloudflare Pages, consigné comme entrée du decision log.

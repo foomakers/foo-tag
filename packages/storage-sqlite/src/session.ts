@@ -5,6 +5,7 @@ import {
   monthCapReason,
   monthKey,
   providerMonthKey,
+  subscriptionProviderId,
   withinLimits,
   worstCase,
   type BudgetCheck,
@@ -76,7 +77,13 @@ const budgetQueries = (db: Db) => {
       (get.get(scope, keys[scope]) as { s: number } | undefined)?.s ?? 0
     return { run: of('run'), job: of('job'), day: of('day') }
   }
-  const tariff = (model: string): Tariff | undefined => {
+  const tariff = (model: string, provider?: string): Tariff | undefined => {
+    if (provider === subscriptionProviderId) {
+      const activated = db
+        .prepare('SELECT 1 FROM budget_subscription_tariffs WHERE provider = ? AND model = ?')
+        .get(provider, model)
+      return activated ? { inputMicroPerToken: 0, outputMicroPerToken: 0 } : undefined
+    }
     const row = db
       .prepare(
         'SELECT input_micro_per_token AS i, output_micro_per_token AS o FROM budget_tariffs WHERE model = ?',
@@ -140,7 +147,7 @@ const budgetConfig = (
        output_micro_per_token = excluded.output_micro_per_token`,
     ).run(model, tariff.inputMicroPerToken, tariff.outputMicroPerToken)
   },
-  getTariff: async model => tariff(model),
+  getTariff: async (model, provider) => tariff(model, provider),
 })
 
 /** The decision half of `checkBudget`; runs inside its transaction, after the sweep. */
@@ -159,7 +166,8 @@ const decide = (
     const reason = `no provider for model ${req.model}`
     return { allowed: false, ...place(`model:${req.model}`, 'provider', reason, at) }
   }
-  const worst = worstCase(tariff(req.model), req.promptTokens, req.maxOutputTokens)
+  const worst = worstCase(tariff(req.model, provider), req.promptTokens, req.maxOutputTokens)
+  if (provider === subscriptionProviderId && worst === 0) return { allowed: true, worstCase: 0 }
   const keys = { run: req.runId, job: req.jobId, day: dayKey(at) }
   const month = providerMonthKey(provider, at)
   const verdict = withinLimits(worst, spent(keys), limits(), {
@@ -168,19 +176,14 @@ const decide = (
   })
   if (verdict.ok && worst !== undefined) return { allowed: true, worstCase: worst }
   const binding = verdict.ok ? 'tariff' : verdict.binding
-  const scope =
-    binding === 'tariff'
-      ? `model:${req.model}`
-      : binding === 'month'
-        ? `month:${month}`
-        : `${binding}:${keys[binding]}`
-  const reason =
-    binding === 'tariff'
-      ? `no price for model ${req.model}`
-      : binding === 'month'
-        ? monthCapReason(provider, at)
-        : `${binding} budget limit would be exceeded`
-  return { allowed: false, ...place(scope, binding, reason, at) }
+  if (binding === 'tariff') {
+    const reason = `no price for model ${req.model}`
+    return { allowed: false, ...place(`model:${req.model}`, binding, reason, at) }
+  }
+  if (binding === 'month')
+    return { allowed: false, ...place(`month:${month}`, binding, monthCapReason(provider, at), at) }
+  const reason = `${binding} budget limit would be exceeded`
+  return { allowed: false, ...place(`${binding}:${keys[binding]}`, binding, reason, at) }
 }
 
 const budgetEnforcement = (

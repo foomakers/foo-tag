@@ -484,6 +484,60 @@ const environment = {
 const choices = [{ provider: 'anthropic', models: ['claude-a'] }]
 
 for (const theme of ['light', 'dark'] as const) {
+  test(`OpenCode Go row and refused replacement pass axe in ${theme}`, async ({ mount, page }) => {
+    const subscription = {
+      id: 'opencode-go',
+      on: true,
+      models: ['glm-5.3'],
+      key: { source: 'console', hint: 'f410' },
+    }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/providers', route =>
+      route.fulfill({ json: { ...providers, subscription } }),
+    )
+    await page.route('**/api/subscriptions', route =>
+      route.fulfill({ status: 422, json: { error: 'key_refused' } }),
+    )
+    const app = await mount(<ConsoleApp path='/provider-ai' theme={theme} />)
+    const row = app.getByRole('row', { name: /OpenCode Go/ })
+    await expect(row).toContainText('••••f410')
+    await expect(page.locator('html')).toHaveClass(theme)
+    const check = async () => {
+      const { violations, passes } = await new AxeBuilder({ page }).analyze()
+      expect(violations).toEqual([])
+      expect(passes.map(p => p.id)).toContain('color-contrast')
+    }
+    await check()
+    await row.getByRole('button', { name: /Modifica/ }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: /OpenCode Go/ })
+    await dialog.getByLabel('Credenziale').fill('fixture-replacement')
+    await dialog.getByRole('button', { name: 'Salva' }).press('Enter')
+    await expect(dialog).toContainText('rifiutato la chiave')
+    await check()
+  })
+
+  test(`OpenCode Go selection in a new pi environment passes axe in ${theme}`, async ({
+    mount,
+    page,
+  }) => {
+    const go = { provider: 'opencode-go', models: ['glm-5.3'] }
+    const agents = { pi: [...choices, go], 'managed-agents': choices }
+    await page.route('**/api/session', route => route.fulfill({ json: { user } }))
+    await page.route('**/api/environments', route =>
+      route.fulfill({ json: { environments: [], agents, efforts: ['high'], editable: true } }),
+    )
+    const app = await mount(<ConsoleApp path='/ambienti' theme={theme} />)
+    await app.getByRole('button', { name: 'Nuovo ambiente' }).press('Enter')
+    await app.getByRole('combobox', { name: 'Provider' }).selectOption({ label: 'OpenCode Go' })
+    await expect(app.getByRole('combobox', { name: 'Modello di default' })).toHaveValue('glm-5.3')
+    await expect(page.locator('html')).toHaveClass(theme)
+    const { violations, passes } = await new AxeBuilder({ page }).analyze()
+    expect(violations).toEqual([])
+    expect(passes.map(p => p.id)).toContain('color-contrast')
+  })
+}
+
+for (const theme of ['light', 'dark'] as const) {
   for (const editable of [true, false]) {
     const name = editable ? 'edited and refused' : 'read-only'
     test(`environments ${name} passes axe in ${theme}`, async ({ mount, page }) => {

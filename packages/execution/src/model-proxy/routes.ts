@@ -1,6 +1,9 @@
-import { anthropicApi } from './anthropic-api.js'
+import { randomUUID } from 'node:crypto'
+import { subscriptionProviderId, type SandboxSnapshot } from '@learnn/shared'
+import { anthropicApi, openCodeGoApi } from './anthropic-api.js'
 import { anthropicForwarder } from './anthropic-forwarder.js'
 import type { ModelRoute, Upstream } from './api.js'
+import { openCodeGoForwarder } from './opencode-go-forwarder.js'
 import { responsesApi, responsesForwarder } from './responses-api.js'
 
 /** What the service grants a route now. Read on every generation: an admin can switch it off. */
@@ -14,6 +17,27 @@ export interface RouteAccess {
 
 /** Undefined when the provider is off or the model not allowed. */
 export type Routes = (route: ModelRoute) => Promise<RouteAccess | undefined>
+
+export interface OpenCodeGoAccess {
+  transport: typeof fetch
+  keyFor(snapshot: SandboxSnapshot): Promise<string | undefined>
+}
+
+/** A subscription grants one whole run. A new lease needs a fresh grant and session. */
+export async function openGoRoute(snapshot: SandboxSnapshot, access?: OpenCodeGoAccess) {
+  const { provider, model, agent, environmentId } = snapshot
+  if (
+    provider !== subscriptionProviderId ||
+    agent !== 'pi' ||
+    !environmentId?.trim() ||
+    !access?.transport
+  )
+    throw new Error('model route unavailable')
+  const key = await access.keyFor(snapshot).catch(() => undefined)
+  if (!key) throw new Error('model route unavailable')
+  const upstream = openCodeGoForwarder(key, randomUUID(), access.transport)
+  return { provider, model, api: openCodeGoApi(model), ...upstream }
+}
 
 function upstreamOf(
   { provider, agent }: ModelRoute,
