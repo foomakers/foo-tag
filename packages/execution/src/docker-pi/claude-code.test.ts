@@ -82,13 +82,15 @@ it('ignores plugins even if resolved and refuses a request to run one before Doc
   await provider.stop(jobId)
 })
 
-it('selects the pinned image, gives no Connector access and translates only the terminal reply', async () => {
+it('selects the pinned image, gives no Connector access and waits for the skill argument reply', async () => {
   const { provider, runtime, agents, grants } = await setup()
-  const { jobId } = await provider.startJob(job)
+  const prompt = 'Run the repository skill "refine".'
+  const { jobId } = await provider.startJob({ ...job, prompt })
   const io = runtime.pis.get(jobId)!
-  await provider.sendInput(jobId, 'more')
+  await provider.sendInput(jobId, 'story 13')
   await disableAgent(agents, agent)
   io.emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'intermediate' }] } })
+  io.emit({ ...success, result: 'missing argument' })
   io.emit(success)
   io.crash()
   const events = await Array.fromAsync(provider.events(jobId))
@@ -98,7 +100,7 @@ it('selects the pinned image, gives no Connector access and translates only the 
     /fake-connector-capability|\.pi\/skills/,
   )
   expect(io.commands).toEqual(
-    ['go', 'more'].map(content => ({ type: 'user', message: { role: 'user', content } })),
+    [prompt, 'story 13'].map(content => ({ type: 'user', message: { role: 'user', content } })),
   )
   expect(events.filter(e => e.type === 'output')).toEqual([
     { type: 'output', jobId, text: 'socket reply' },
@@ -110,6 +112,37 @@ it('selects the pinned image, gives no Connector access and translates only the 
     output: 'socket reply',
   })
   expect(runtime.running).toEqual([])
+})
+
+it('sends all queued inputs in order as one follow-up before completing', async () => {
+  const { provider, runtime } = await setup()
+  const { jobId } = await provider.startJob(job)
+  const io = runtime.pis.get(jobId)!
+  await provider.sendInput(jobId, 'use the draft')
+  await provider.sendInput(jobId, 'story 13')
+  expect(io.commands).toHaveLength(1)
+  io.emit({ ...success, result: 'missing argument' })
+  io.emit(success)
+  io.crash()
+  await Array.fromAsync(provider.events(jobId))
+  expect(io.commands[1]?.message).toEqual({ role: 'user', content: 'use the draft\nstory 13' })
+  expect(await provider.result(jobId)).toEqual({
+    jobId,
+    status: 'completed',
+    output: success.result,
+  })
+})
+
+it('fails without publishing a partial answer when the skill argument gets no result', async () => {
+  const { provider, runtime } = await setup()
+  const { jobId } = await provider.startJob(job)
+  const io = runtime.pis.get(jobId)!
+  await provider.sendInput(jobId, 'story 13')
+  io.emit(success)
+  io.crash()
+  const events = await Array.fromAsync(provider.events(jobId))
+  expect(events.map(e => e.type)).toEqual(['started', 'input-received', 'input-received'])
+  expect(await provider.result(jobId)).toEqual({ jobId, status: 'failed', output: '' })
 })
 
 it.each([
