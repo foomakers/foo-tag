@@ -17,6 +17,11 @@ import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { routeChat } from '../chat.js'
 import { compose } from '../compose.js'
 import { configuredProvider } from '../sandbox.js'
+import { executeRequest, type ExecuteDeps } from '../runner/execute.js'
+import { handoffConversation } from '../runner/handoff.js'
+import { InMemoryRunQueue } from '../runner/queue.js'
+import { decodeRequest, encodeRequest } from '../runner/request.js'
+import { repositoriesReader } from '../repositories.js'
 
 const channelId = 'C_MANY'
 const threadTs = '1700000000.000100'
@@ -155,6 +160,46 @@ describe('an environment on pi', () => {
     )
     expect(run.said()).not.toMatch(/restored|beefbee|patches\/private/i)
     expect(await run.saved()).toEqual({})
+  })
+
+  it('denies a queued restore when membership was revoked after ingress', async () => {
+    const run = await wire('pi')
+    const patch = { name: 'web-20261225-abcdef123456', baseCommit: 'beef'.repeat(10) }
+    await run.ports.execution.patches.create({
+      ...patch,
+      teamId,
+      channelId,
+      repo: 'org/web',
+      objectKey: 'patches/private',
+      hash: 'a'.repeat(64),
+      expiresAt: Date.now() + 60_000,
+    })
+    await run.say(`restore ${patch.name}`)
+    expect(run.conversation).toHaveBeenCalledOnce()
+    const queue = new InMemoryRunQueue()
+    const send = handoffConversation({
+      queue,
+      runs: run.ports.session,
+      starter: { start: async () => {} },
+    })
+    const queued = run.conversation.mock.calls[0] as unknown as [Parameters<typeof send>[0]]
+    expect(await send(queued[0])).toBe(true)
+    await run.ports.collaboration.allowlist.remove(channelId, 'U_HUMAN', 'allowlist')
+    const get = vi.spyOn(run.ports.execution.patches, 'get')
+    const [item] = await queue.receive(1)
+    const deps = {
+      agents: run.ports.config,
+      threads: run.ports.collaboration.threadSettings,
+      repositories: repositoriesReader({ channels: [] }, run.ports.config),
+      runs: run.ports.session,
+      converse: run.core.converse,
+      publisher: { publishInThread: vi.fn() },
+    } as unknown as ExecuteDeps
+    await executeRequest(deps, decodeRequest(encodeRequest(item!.request)))
+    expect(run.said()).toContain(presentUnauthorized())
+    expect(get).not.toHaveBeenCalled()
+    expect(run.docker).not.toHaveBeenCalled()
+    expect(deps.publisher.publishInThread).not.toHaveBeenCalled()
   })
 
   it('hands code requests and skills to the runner, never building docker-pi here', async () => {

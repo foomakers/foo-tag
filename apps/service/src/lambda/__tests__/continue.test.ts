@@ -248,6 +248,44 @@ describe('continueRun', () => {
     expect(await checkpoints.get(group, 'run-s')).toBeUndefined()
   })
 
+  it('does not replay an ambiguous notice, retaining its named archive and the unfinished checkpoint', async () => {
+    const { ports, close } = openSqliteStorage()
+    onTestFinished(close)
+    const { patches, runCheckpoints: checkpoints, threadSandboxes: store } = ports.execution
+    const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
+    await checkpoints.put(checkpoint({ oneShot }))
+    const objects = new InMemoryObjectStore()
+    const report = vi.fn(async () => {
+      throw new Error('delivery response lost')
+    })
+    const capturePatch = vi.fn(async () => 'changed files')
+    const provider = new ManagedAgentsSandboxProvider({
+      sdk: Object.assign(new FakeManagedAgentsSdk(), { capturePatch }),
+      resolveMount: async () => ({ commit: oneShot.commit, skills: [] }),
+      patches: {
+        store: objects,
+        patches,
+        integrity: ports.integrity,
+        retentionDays: 7,
+        maxBytes: 512,
+        report,
+      },
+    })
+    const { deps } = setup(done)
+    const sandboxes = {
+      store,
+      capture: (thread: ThreadKey) => provider.captureChanges('s', { thread, ...oneShot }),
+    }
+    const control = new RunControl({ checkpoints })
+    const deliver = () => continueRun({ ...deps, control, sandboxes }, q(1), 5000)
+    await expect(deliver()).rejects.toThrow('delivery response lost')
+    await expect(deliver()).rejects.toThrow('Patch notice delivery unconfirmed')
+    expect(report).toHaveBeenCalledOnce()
+    expect(capturePatch).toHaveBeenCalledOnce()
+    expect(objects.objects.size).toBe(1)
+    expect(await checkpoints.get(group, 'run-s')).toBeDefined()
+  })
+
   it('captures a one-shot skill on completion after multiple handovers', async () => {
     const t = setup({ ...done, status: 'yielded' }, 1000, null)
     const oneShot = { repo: 'org/skill', commit: 'a'.repeat(40) }
