@@ -26,6 +26,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - **Claude Code** shares the Docker provider ([ADR-024](./adr-024-agents-plugin-model.md)). It receives no egress socket or Connector grant, even if the start snapshot carries pi rules. Saving Claude Code omits the network field. Switching back to pi or Managed Agents in the console defaults to `none`.
 - **Denials on pi**: 403, a log line and an `egressDenials` record with run, host, port and reason. Never path, headers or body. Allowed calls are not recorded.
 - **Managed Agents**: `none` and `allowlist` map to `limited` networking (package managers off, MCP servers on), `open` to `unrestricted`. Each start reuses the saved cloud id only for identical rules. Different rules require a fresh id because another worker may still be opening a session with the previous id. The API must confirm the id and exact rules before a session opens. Anthropic enforces them and reports no blocked call, so the service logs the rules applied to each session (`sandbox.network.applied`).
+- **Managed Agents setup**: for an explicit policy and a nonempty script, send only the setup command in a separate turn. The cloud API has no startup hook. Check [session events](https://platform.claude.com/docs/en/api/beta/sessions/events) for the exact foreground Bash call, its successful result and the end of that turn within 60 seconds. On failure request interruption, withhold the task and leave thread locks unset. A continuation starts after that turn. Without rules the first prompt still carries setup ([ADR-021](./adr-021-sandbox-start-from-environment.md)).
 - **Fail-closed**: proxy, socket or cloud environment unavailable ⇒ nothing starts. The self-test also checks, inside the container, that the egress proxy refuses.
 - **Not affected**: model proxy and Connectors.
 
@@ -35,6 +36,7 @@ pi had no network at all, and Managed Agents used the one cloud environment conf
 - pi supports HTTP and HTTPS clients through the proxy. The proxy restricts [`CONNECT` tunnels](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) to allowed hosts at public addresses on ports 80 and 443. It forwards bytes without inspecting the protocol inside the tunnel.
 - The launcher confirms startup over IPC only after setup succeeds and pi spawns. A failed setup, a missing executable or no confirmation within 60 seconds leaves both thread locks unset on a first start.
 - GitHub and package registries are not implicit in `allowlist`.
+- Verified cloud setup costs an extra model turn and history reads. An agent that changes the command or asks for permission cannot confirm setup.
 - Concurrent starts or a failed store write can leave extra cloud environments. The store tracks only the latest id and rules. Each start uses the id it confirmed.
 - Cloud environments are never deleted by the service.
 - Before a rollback, set `Rete` to `Senza regole (come prima)` on pi and Managed Agents. Resave any Claude Code environments to clear previously stored rules. Older versions cannot read the field.

@@ -35,13 +35,13 @@ const builtinToolset = { type: 'agent_toolset_20260401' } as const
 
 const quoted = (value: string) => `'${value.replaceAll("'", String.raw`'\''`)}'`
 
-/** The session has no setup hook: the agent runs the environment's script as its first step. */
+const exportsFor = (snapshot: StartJobRequest['snapshot']) =>
+  (snapshot?.variables ?? []).map(v => `export ${v.name}=${quoted(v.value)}`)
+
+/** Only legacy sessions still run their setup script as part of the work prompt. */
 function setupStep({ snapshot }: StartJobRequest): string[] {
-  const { setupScript = '', variables = [] } = snapshot ?? {}
-  const script = [
-    ...variables.map(v => `export ${v.name}=${quoted(v.value)}`),
-    ...(setupScript.trim() ? [setupScript] : []),
-  ]
+  const script = exportsFor(snapshot)
+  if (!snapshot?.network && snapshot?.setupScript.trim()) script.push(snapshot.setupScript)
   if (!script.length) return []
   return [
     `First run this in the repository, and keep its variables set for every later command:\n\n${script.join('\n')}`,
@@ -63,7 +63,7 @@ function agentOf(
   const memory = proposeMemory ? [{ type: 'custom' as const, ...memoryTool }] : []
   const custom = [...memory, ...connectorTools]
   return {
-    prompt,
+    prompt: snapshot?.network && snapshot.setupScript.trim() ? '' : prompt,
     skills,
     ...(plugins.length && { pluginSkills: plugins.flatMap(p => p.managed ?? []) }),
     ...(snapshot && {
@@ -204,7 +204,7 @@ interface JobState {
   stopping: boolean
   revoked: boolean
   /** Continuation mode: the events are produced from history on first read. */
-  history?: { started: boolean }
+  history?: { started: boolean; cursor?: string }
   /** What its calls are answered with. */
   readonly tools: RunTools
   /** A later invocation continues the run and reports its uncertain writes. */
@@ -227,14 +227,15 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
   constructor(private readonly deps: ManagedAgentsProviderDeps) {}
 
   async startJob(request: StartJobRequest): Promise<SandboxJob> {
-    if (this.deps.continuation) return this.startHistoryJob(request)
     const definition = await this.define(request)
-    const proxy = await this.deps.provisionProxy?.()
+    const proxy = this.deps.continuation ? undefined : await this.deps.provisionProxy?.()
     const session = await this.openSession(
       { ...definition, ...(proxy === undefined ? {} : { mcp: proxy.mcp }) },
       proxy,
     )
     this.logNetwork(request, definition, session.sessionId)
+    const cursor = await this.setup(session.sessionId, request, proxy)
+    if (this.deps.continuation) return this.startHistoryJob(request, session.sessionId, cursor)
     const stream = new AbortController()
     const { sdk } = this.deps
     const events = await this.beginTurn(session.sessionId, request, stream, proxy)
@@ -270,25 +271,43 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     return { ...mount, plugins: ready }
   }
 
-  /** Opens the session and delivers the prompt; the run itself is read later, from history. */
-  private async startHistoryJob(request: StartJobRequest): Promise<SandboxJob> {
+  private async setup(sessionId: string, { snapshot }: StartJobRequest, proxy?: ProxyAccess) {
+    if (!snapshot?.network || !snapshot.setupScript.trim()) return
+    const { sdk, continuation } = this.deps
+    const command = [...exportsFor(snapshot), `bash -e -c ${quoted(snapshot.setupScript)}`].join(
+      '\n',
+    )
+    try {
+      const cursor = await sdk.runSetup?.(sessionId, command)
+      if (cursor && !continuation?.shouldYield()) return cursor
+    } catch {
+      // Keep script text, provider output and any credentials out of startup errors.
+    }
+    proxy?.revoke()
+    await sdk.closeSession(sessionId).catch(() => {})
+    throw new ManagedAgentsSessionError('managed-agents setup failed or was not confirmed')
+  }
+
+  /** Deliver the prompt and start reading history after any setup turn. */
+  private async startHistoryJob(
+    request: StartJobRequest,
+    sessionId: string,
+    cursor?: string,
+  ): Promise<SandboxJob> {
     const { sdk } = this.deps
-    const definition = await this.define(request)
-    const session = await this.openSession(definition, undefined)
-    this.logNetwork(request, definition, session.sessionId)
     const prompt = firstPrompt(request)
     try {
-      await sdk.sendEvent(session.sessionId, prompt)
+      await sdk.sendEvent(sessionId, prompt)
     } catch (error) {
       // An interrupt request cannot confirm the turn stopped, even if accepted.
-      await sdk.closeSession(session.sessionId).catch(() => {})
+      await sdk.closeSession(sessionId).catch(() => {})
       throw error instanceof ManagedAgentsSessionError
         ? error
         : new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
     }
-    this.jobs.set(session.sessionId, {
+    this.jobs.set(sessionId, {
       stream: new AbortController(),
-      sessionId: session.sessionId,
+      sessionId,
       events: new AsyncQueue<SandboxEvent>(),
       outputs: [],
       proxy: undefined,
@@ -298,9 +317,9 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
       stopping: false,
       revoked: false,
       tools: this.toolsOf(request),
-      history: { started: false },
+      history: { started: false, ...(cursor && { cursor }) },
     })
-    return { jobId: session.sessionId, ...(request.initialInput && { initialInputSent: true }) }
+    return { jobId: sessionId, ...(request.initialInput && { initialInputSent: true }) }
   }
 
   private async define(request: StartJobRequest): Promise<SessionDefinition> {
@@ -368,6 +387,7 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     try {
       const outcome = await this.follow({
         sessionId: state.sessionId,
+        ...(state.history.cursor && { cursor: state.history.cursor }),
         answeredToolIds: c.answered?.(state.sessionId) ?? [],
         ...state.tools,
         onOutput: async text => void state.events.push({ type: 'output', jobId, text }),
@@ -535,19 +555,21 @@ export class ManagedAgentsSandboxProvider implements SandboxProvider {
     answered: Set<string>,
   ): Promise<ResumeOutcome | (Omit<ResumeOutcome, 'status'> & { status: 'running' })> {
     const start = indexAfter(entries, request.cursor)
+    // Resuming a task must not include the separate setup turn in the result.
+    const from = entries.findIndex((e, i) => i < start && e.event?.type === 'completed') + 1
     let last = request.cursor
     for (const [offset, { id, event }] of entries.slice(start).entries()) {
       if (event?.type === 'connector-call' && !answered.has(event.id) && request.shouldYield()) {
         // The next invocation makes this call and relays what follows it.
-        return this.outcome('yielded', entries.slice(0, start + offset), last, answered)
+        return this.outcome('yielded', entries.slice(from, start + offset), last, answered)
       }
       last = id
       if (event === null) continue
       await this.handleEntry(request, event, answered, id)
       const status = terminalStatus(event)
-      if (status) return this.outcome(status, entries, last, answered)
+      if (status) return this.outcome(status, entries.slice(from), last, answered)
     }
-    return this.outcome('running', entries, last, answered)
+    return this.outcome('running', entries.slice(from), last, answered)
   }
 
   private outcome<S extends ResumeOutcome['status'] | 'running'>(

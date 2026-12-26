@@ -147,6 +147,8 @@ export interface ProvisionEnvironmentRequest {
 export interface ManagedAgentsSdk {
   /** Open a session with the agent + cloud environment definitions, beta pinned. */
   openSession(definition: SessionDefinition): Promise<ManagedAgentsSession>
+  /** Run a separate setup turn and return the id of its confirmed end. */
+  runSetup?(sessionId: string, command: string): Promise<string>
   /** Post a thread message to the session as a session event (AC-2). */
   sendEvent(sessionId: string, text: string): Promise<void>
   sendToolResult(sessionId: string, id: string, text: string, isError?: boolean): Promise<void>

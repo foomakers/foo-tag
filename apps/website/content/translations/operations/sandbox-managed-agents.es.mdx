@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Ejecuta cada job en una sesión en la nube gestionada por Anthropic, sin infraestructura de sandbox por tu parte.'
-sourceRevision: 67e4e2241549
+sourceRevision: f82f352aaea8
 ---
 
 Un sandbox se ejecuta aquí cuando el [entorno](/docs/operations/configuration#entornos) de su hilo tiene el agente **Managed Agents**. Cada job es una sesión de Claude Managed Agents (beta, cabecera `managed-agents-2026-04-01`) en un entorno en la nube de Anthropic, con el repositorio montado en un commit fijo. El **servicio en sí sigue ejecutándose en tu host** como un proceso Node normal: no hay Dockerfile ni imagen para él, y no necesitas Docker.
@@ -44,7 +44,7 @@ Para `pnpm deploy`, la verificación previa también espera que exista el archiv
 1. La petición de un miembro necesita código, o el miembro envía `run <skill>`. Una respuesta de chat no arranca nada, y tampoco una petición de la que el bot no está seguro.
 2. El hilo tiene un repositorio: nombrado, confirmado o el predeterminado del canal. Si no, el bot pregunta cuál usar.
 3. La sesión se abre con el modelo y el effort del entorno, o con los del hilo si los tiene. Sustituyen a los del agente que creaste, solo en esa sesión.
-4. Como primer paso, el agente ejecuta el script de configuración del entorno, con sus variables.
+4. Como primer paso, el agente ejecuta el script de configuración del entorno, con sus variables. Con reglas de red, el script se ejecuta en un turno separado. El servicio espera hasta 60 segundos a que Anthropic confirme el comando Bash exacto en primer plano, su éxito y el fin del turno. Si la configuración se bloquea o falta la confirmación, el inicio se detiene antes de enviar la tarea o bloquear el hilo.
 
 Desde ese momento el hilo conserva repositorio, entorno, modelo y effort. `model`, `effort` y Tune rechazan un cambio y muestran los valores fijos. Para usar otros, abre un hilo nuevo.
 

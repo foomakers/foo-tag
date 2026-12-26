@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Esegui ogni job in una sessione cloud gestita da Anthropic, senza infrastruttura sandbox da gestire.'
-sourceRevision: 67e4e2241549
+sourceRevision: f82f352aaea8
 ---
 
 Una sandbox gira qui quando l’[ambiente](/docs/operations/configuration#ambienti) del suo thread ha l’agent **Managed Agents**. Ogni job è una sessione Claude Managed Agents (beta, header `managed-agents-2026-04-01`) in un ambiente cloud Anthropic, con il repository montato a un commit fisso. Il **servizio gira comunque sul tuo host** come normale processo Node: non esiste un Dockerfile né un'immagine del servizio, e non ti serve Docker.
@@ -44,7 +44,7 @@ Per `pnpm deploy`, il preflight si aspetta anche che esista il file indicato da 
 1. La richiesta di un membro ha bisogno del codice, oppure il membro invia `run <skill>`. Una risposta in chat non avvia nulla, e nemmeno una richiesta su cui il bot non è sicuro.
 2. Il thread ha un repository: nominato, confermato o quello di default del canale. Altrimenti il bot chiede quale usare.
 3. La sessione si apre con modello ed effort dell’ambiente, o con quelli del thread se li ha. Sostituiscono quelli dell’agent che hai creato, solo per quella sessione.
-4. Come primo passo l’agent esegue lo script di setup dell’ambiente, con le sue variabili.
+4. Come primo passo l’agent esegue lo script di setup dell’ambiente, con le sue variabili. Con le regole di rete, lo script viene eseguito in un turno separato. Il servizio attende fino a 60 secondi che Anthropic confermi il comando Bash esatto in primo piano, il successo e la fine del turno. Se il setup è bloccato o manca la conferma, il servizio interrompe l’avvio prima di inviare il compito o bloccare il thread.
 
 Da quel momento il thread mantiene repository, ambiente, modello ed effort. `model`, `effort` e Tune rifiutano una modifica e mostrano i valori fissi. Per usarne altri, apri un nuovo thread.
 

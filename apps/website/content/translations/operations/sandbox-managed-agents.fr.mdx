@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Exécutez chaque job dans une session cloud gérée par Anthropic, sans infrastructure de sandbox de votre côté.'
-sourceRevision: 67e4e2241549
+sourceRevision: f82f352aaea8
 ---
 
 Un sandbox tourne ici quand l’[environnement](/docs/operations/configuration#environnements) de son fil a l’agent **Managed Agents**. Chaque job est une session Claude Managed Agents (bêta, header `managed-agents-2026-04-01`) dans un environnement cloud Anthropic, avec le dépôt monté à un commit fixe. Le **service lui-même tourne toujours sur votre hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui, et vous n’avez pas besoin de Docker.
@@ -44,7 +44,7 @@ Pour `pnpm deploy`, le preflight attend aussi que le fichier à `CREDENTIAL_PROX
 1. La demande d’un membre a besoin de code, ou il envoie `run <skill>`. Une réponse de chat ne démarre rien, pas plus qu’une demande dont le bot n’est pas sûr.
 2. Le fil a un dépôt : nommé, confirmé ou celui par défaut du canal. Sinon, le bot demande lequel utiliser.
 3. La session s’ouvre avec le modèle et l’effort de l’environnement, ou ceux du fil s’il en a. Ils remplacent ceux de l’agent que vous avez créé, pour cette session seulement.
-4. En première étape, l’agent exécute le script de configuration de l’environnement, avec ses variables.
+4. En première étape, l’agent exécute le script de configuration de l’environnement, avec ses variables. Avec des règles réseau, le script s’exécute dans un tour distinct. Le service attend jusqu’à 60 secondes qu’Anthropic confirme la commande Bash exacte au premier plan, sa réussite et la fin du tour. Si la configuration est bloquée ou sans confirmation, le démarrage s’arrête avant l’envoi de la tâche ou le verrouillage du fil.
 
 Dès lors, le fil garde dépôt, environnement, modèle et effort. `model`, `effort` et Tune refusent un changement et montrent les valeurs fixes. Pour en utiliser d’autres, ouvrez un nouveau fil.
 

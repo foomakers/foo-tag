@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { memoryTool } from '../propose-memory.js'
 import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
@@ -194,6 +195,62 @@ function sameNetworking(applied: unknown, asked: CloudNetworking): boolean {
   return isDeepStrictEqual(sorted(applied), sorted(asked))
 }
 
+const setupStops = new Set([
+  'agent.custom_tool_use',
+  'agent.mcp_tool_use',
+  'session.error',
+  'session.status_terminated',
+  'session.deleted',
+  'user.interrupt',
+])
+
+// Only the server's result for the exact foreground command can confirm setup.
+function setupCursor(events: unknown[], command: string): string | undefined {
+  const steps: Record<string, unknown>[] = []
+  for (const raw of events) {
+    const event = recordOf(raw)
+    const type = event['type']
+    if (typeof type !== 'string' || setupStops.has(type))
+      throw new ManagedAgentsSessionError('setup interrupted')
+    if (['agent.tool_use', 'agent.tool_result'].includes(type)) steps.push(event)
+    if (type === 'session.status_idle') {
+      const id = event['id']
+      if (
+        typeof id === 'string' &&
+        toManagedAgentsEvent(raw)?.type === 'completed' &&
+        setupSucceeded(steps, command)
+      )
+        return id
+      throw new ManagedAgentsSessionError('unconfirmed setup')
+    }
+  }
+  return undefined
+}
+
+function setupSucceeded(steps: Record<string, unknown>[], command: string) {
+  const [call, result] = steps
+  if (!call || !result || steps.length !== 2) return false
+  const id = call['id']
+  return (
+    call['type'] === 'agent.tool_use' &&
+    typeof id === 'string' &&
+    id !== '' &&
+    isSetupCall(call['name'], call['input'], command) &&
+    result['type'] === 'agent.tool_result' &&
+    result['tool_use_id'] === id &&
+    result['is_error'] === false
+  )
+}
+
+function isSetupCall(name: unknown, input: unknown, command: string) {
+  const args = recordOf(input)
+  return (
+    name === 'bash' &&
+    args['command'] === command &&
+    Object.keys(args).every(key => ['command', 'description', 'timeout'].includes(key))
+  )
+}
+
 /** Parse a `data:`-framed SSE body into the JSON payloads it carries, in order. */
 export async function* parseSseData(body: AsyncIterable<Uint8Array>): AsyncIterable<unknown> {
   const decoder = new TextDecoder()
@@ -349,9 +406,13 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     }
   }
 
-  private async historyPage(path: string): Promise<unknown> {
+  private async historyPage(path: string, signal?: AbortSignal): Promise<unknown> {
     try {
-      const response = await this.request(path, { method: 'GET', headers: this.headers })
+      const response = await this.request(path, {
+        method: 'GET',
+        headers: this.headers,
+        ...(signal && { signal }),
+      })
       return await response.json()
     } catch {
       // Startup errors reach the channel. Keep the request URL and response body private.
@@ -393,17 +454,38 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     for await (const raw of parseSseData(body)) yield* decoder(raw)
   }
 
+  async runSetup(sessionId: string, command: string): Promise<string> {
+    const signal = AbortSignal.timeout(60_000)
+    const prompt = `Run only this exact foreground Bash command in the repository, then end the turn:\n\n${command}`
+    await this.request(eventsPath(sessionId), {
+      method: 'POST',
+      headers: this.headers,
+      signal,
+      body: JSON.stringify({ events: [userMessage(prompt)] }),
+    })
+    for (;;) {
+      const cursor = setupCursor(await this.rawHistory(sessionId, signal), command)
+      if (cursor) return cursor
+      await sleep(1000, undefined, { signal })
+    }
+  }
+
   async readHistory(sessionId: string): Promise<readonly HistoryEntry[]> {
-    const path = eventsPath(sessionId)
     const decoder = rawDecoder()
-    const entries: HistoryEntry[] = []
+    const events = await this.rawHistory(sessionId)
+    return events.flatMap<HistoryEntry>(raw => historyEntries(raw, decoder))
+  }
+
+  private async rawHistory(sessionId: string, signal?: AbortSignal) {
+    const path = eventsPath(sessionId)
+    const entries: unknown[] = []
     const query = new URLSearchParams()
     const seen = new Set<string>()
     for (;;) {
-      const page = await this.historyPage(query.size ? `${path}?${query}` : path)
+      const page = await this.historyPage(query.size ? `${path}?${query}` : path, signal)
       const data = field(page, 'data')
       if (!Array.isArray(data)) throw new ManagedAgentsSessionError('invalid session history')
-      for (const raw of data) entries.push(...historyEntries(raw, decoder))
+      entries.push(...data)
       const next = field(page, 'next_page')
       if (next === null || next === undefined) return entries
       if (typeof next !== 'string' || !next || seen.has(next)) {

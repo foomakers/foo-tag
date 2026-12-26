@@ -46,7 +46,7 @@ For `pnpm deploy`, the preflight also expects the file at `CREDENTIAL_PROXY_SOCK
 1. A member's request needs code, or they send `run <skill>`. A chat answer starts nothing, and so does a request the bot is not sure about.
 2. The thread has a repository: named, confirmed or the channel default. Otherwise the bot asks which one.
 3. The session opens with the environment's model and effort, or the thread's own if it has them. They replace those of the agent you created, for that session only.
-4. The agent runs the environment's setup script, with its variables, as its first step.
+4. The agent runs the environment's setup script, with its variables, as its first step. With network rules, the script runs in a separate turn. The service waits up to 60 seconds for Anthropic to confirm the exact foreground Bash command, its successful result and the end of the turn. A blocked or unconfirmed setup stops the start before the task is sent or the thread is locked.
 
 From then on the thread keeps repository, environment, model and effort. `model`, `effort` and Tune refuse a change and show the fixed values. For others, start a new thread.
 
