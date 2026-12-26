@@ -79,6 +79,8 @@ function agentOf(
 export interface SessionMount {
   readonly commit: string
   readonly skills: readonly string[]
+  /** Names reserved by the pinned clone, including invalid repository skills. */
+  readonly reservedSkillNames?: readonly string[] | undefined
   /** The skills of the plugins on in the channel. */
   readonly plugins?: readonly PluginSkill[] | undefined
 }

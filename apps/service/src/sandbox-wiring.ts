@@ -203,7 +203,14 @@ function dockerPi(
     if (!(await isAllowed(repo))) throw new Error('Unbound repository')
     // The local checkout is of one repository only: any other is read from its clone.
     const { commit, skills } = await checkout(repo).catch(() => repositorySnapshot(cloneUrl, repo))
-    const own = { commit, skills: skills.runnable.map(s => s.path) }
+    const own = {
+      commit,
+      skills: skills.runnable.map(s => s.path),
+      reservedSkillNames: request?.keep && [
+        ...skills.runnable.map(s => s.name),
+        ...skills.errors.map(e => e.skill),
+      ],
+    }
     return { ...own, ...(await pluginsOf(skills, request)) }
   }
   return () =>

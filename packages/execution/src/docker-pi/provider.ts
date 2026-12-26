@@ -68,6 +68,7 @@ interface Box {
   readonly keep: KeepSandbox | undefined
   readonly spec: Omit<ContainerSpec, 'command'>
   readonly ownSkills: readonly string[]
+  readonly reservedSkillNames: SessionMount['reservedSkillNames']
   readonly snapshot: StartJobRequest['snapshot']
   readonly dispose: () => Promise<void>
   /** Of the latest job. */
@@ -171,7 +172,8 @@ export class DockerPiSandboxProvider implements SandboxProvider {
     const { pluginsDir } = box.spec
     if (!pluginsDir) return box.ownSkills
     const mount = await this.deps.resolveMount(request.repo, request)
-    const plugins = await this.mountPlugins(request, mount, pluginsDir)
+    const pinned = { ...mount, reservedSkillNames: box.reservedSkillNames }
+    const plugins = await this.mountPlugins(request, pinned, pluginsDir)
     return [...box.ownSkills, ...plugins.skills]
   }
 
@@ -204,7 +206,17 @@ export class DockerPiSandboxProvider implements SandboxProvider {
         lease.connector,
       )
       const { id, stdio } = await this.deps.lifecycle.start({ ...spec, command }, lease.activate)
-      const box: Box = { id, keep, spec, ownSkills, snapshot, dispose, lease, unsaved: false }
+      const box: Box = {
+        id,
+        keep,
+        spec,
+        ownSkills,
+        reservedSkillNames: mount.reservedSkillNames,
+        snapshot,
+        dispose,
+        lease,
+        unsaved: false,
+      }
       return { box, stdio }
     } catch (e) {
       await Promise.all([lease?.close(), dispose(), plugins.dispose()])
@@ -276,11 +288,12 @@ export class DockerPiSandboxProvider implements SandboxProvider {
   /** The channel's plugin skills on this host, and where the container finds them. */
   private async mountPlugins(
     request: StartJobRequest,
-    { plugins = [] }: SessionMount,
+    { plugins = [], reservedSkillNames }: SessionMount,
     mounted?: string,
   ) {
     const keep = mounted !== undefined || !!request.keep?.minutes
-    const { dir, ready, leftOut } = await this.pluginFiles(plugins, keep, mounted)
+    const allowed = plugins.filter(skill => !reservedSkillNames?.includes(skill.name))
+    const { dir, ready, leftOut } = await this.pluginFiles(allowed, keep, mounted)
     const dispose = async () => {
       if (dir) await disposeWorkspace(dir)
     }
