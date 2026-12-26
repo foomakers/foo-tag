@@ -69,6 +69,16 @@ type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | '
   workspace: ReturnType<typeof gitWorkspace>
 }
 
+interface DockerFactoryDeps {
+  ports: StoragePorts
+  logger: Logger
+  secrets?: Pick<SecretStore, 'get'> | undefined
+  openCodeGoTransport?: typeof fetch | undefined
+  settlementDir?: string | undefined
+  env?: NodeJS.ProcessEnv | undefined
+  connectors?: ConnectorsFor | undefined
+}
+
 /** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
 export function dockerFactory(
   config: AppConfig,
@@ -76,17 +86,11 @@ export function dockerFactory(
     ports,
     logger,
     secrets,
+    openCodeGoTransport,
     settlementDir,
     env = process.env,
     connectors,
-  }: {
-    ports: StoragePorts
-    logger: Logger
-    secrets?: Pick<SecretStore, 'get'> | undefined
-    settlementDir?: string | undefined
-    env?: NodeJS.ProcessEnv | undefined
-    connectors?: ConnectorsFor | undefined
-  },
+  }: DockerFactoryDeps,
   docker: ReturnType<typeof loadDockerPiConfig>,
   mount: DockerMount,
 ) {
@@ -105,7 +109,7 @@ export function dockerFactory(
       provider: 'anthropic',
       apiKey,
       routes: modelRoutes(config, ports.config, secrets),
-      openCodeGo: openCodeGoRoute(ports.config, secrets),
+      openCodeGo: openCodeGoRoute(ports.config, secrets, openCodeGoTransport),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
     resolveMount,

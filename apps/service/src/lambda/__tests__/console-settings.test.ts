@@ -43,6 +43,9 @@ const openai = {
 const crm = { id: 'crm', url: MCP, on: true, tools: [], channels: ['C2'], key: KEY }
 const PROVIDERS = '/api/providers'
 const CONNECTORS = '/api/connectors'
+const SUBSCRIPTIONS = '/api/subscriptions'
+const go = { id: 'opencode-go' as const, on: true, models: ['minimax-m3'] }
+const withKey = { ...go, key: KEY }
 
 interface Store {
   ports: StoragePorts
@@ -50,10 +53,13 @@ interface Store {
   dump: () => Promise<string>
 }
 
-async function sqlite(): Promise<Store> {
+async function sqlite(failRotation = false): Promise<Store> {
   const db = openTestDb()
   onTestFinished(() => void db.close())
   const ports = sqlitePorts(db)
+  if (failRotation)
+    db.exec(`CREATE TRIGGER fail_rotation BEFORE UPDATE ON config_items WHEN NEW.kind = 'subscription'
+             BEGIN SELECT RAISE(ABORT, 'store unavailable'); END`)
   const dump = async () =>
     (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[])
       .map(({ name }) => JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all()))
@@ -71,17 +77,22 @@ async function dynamo(): Promise<Store> {
 }
 
 /** The deployed handler: only the network and the secrets service are fakes. */
-async function setup(open: () => Promise<Store> = sqlite, keys?: SecretStore | null) {
+async function setup(
+  open: () => Promise<Store> = sqlite,
+  keys?: SecretStore | null,
+  openCodeGoTransport?: typeof fetch,
+) {
   const { ports, dump } = await open()
   const secrets = new InMemorySecrets()
   const lines: string[] = []
   const mcp = new FakeMcpServer({ tools: [{ name: 'get' }, { name: 'put' }] })
-  const network = { provider: 200 }
-  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) =>
-    String(input) === MCP
+  const network = { provider: 200, calls: 0 }
+  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) => {
+    network.calls++
+    return String(input) === MCP
       ? mcp.fetch(input, init)
-      : new Response(KEY, { status: network.provider }),
-  )
+      : new Response(KEY, { status: network.provider })
+  })
   onTestFinished(() => void vi.unstubAllGlobals())
   const handler = createConsoleHandler(
     {
@@ -91,6 +102,7 @@ async function setup(open: () => Promise<Store> = sqlite, keys?: SecretStore | n
     },
     {
       ...(keys !== null && { keys: keys ?? secrets }),
+      ...(openCodeGoTransport && { openCodeGoTransport }),
       logger: createLogger('trace', { write: line => void lines.push(line) }),
     },
   )
@@ -102,7 +114,7 @@ async function setup(open: () => Promise<Store> = sqlite, keys?: SecretStore | n
   const as = async (user?: { id: string }, origin = URL_) => {
     const now = Date.now()
     const session = user && (await openSession(consoleIdentity, user.id, { now, sessionHours: 8 }))
-    return async (method: 'GET' | 'POST', rawPath: string, body?: unknown) => {
+    return async (method: 'GET' | 'POST' | 'PUT', rawPath: string, body?: unknown) => {
       const res = await handler({
         rawPath,
         rawQueryString: '',
@@ -191,6 +203,159 @@ describe('providers', () => {
     expect(await api('POST', PROVIDERS, off)).toEqual([
       200,
       { status: 'saved', defaultModel: 'gpt-x' },
+    ])
+  })
+})
+
+describe('OpenCode Go subscription (#170)', () => {
+  async function enabled(open = sqlite) {
+    const probe = { calls: [] as string[], status: 200 }
+    const ctx = await setup(open, undefined, async (url, init) => {
+      probe.calls.push(`${init?.method} ${url}`)
+      return Response.json({ usage: {} }, { status: probe.status })
+    })
+    const api = await ctx.as(ada)
+    const save = (body: unknown) => api('POST', SUBSCRIPTIONS, body)
+    return { ...ctx, api, save, probe }
+  }
+
+  it('requires a signed-in org admin and the console origin before checking a key', async () => {
+    const { as, probe, secrets, ports } = await enabled()
+    const save = ['POST', SUBSCRIPTIONS, withKey] as const
+    expect(await (await as())(...save)).toEqual([401, { error: 'unauthorized' }])
+    expect(await (await as(bob))(...save)).toEqual([403, { error: 'org_admin_required' }])
+    expect(await (await as(ada, 'https://evil.example'))(...save)).toEqual([
+      403,
+      { error: 'forbidden' },
+    ])
+    expect(probe.calls).toEqual([])
+    expect(secrets.names).toEqual([])
+    expect(await ports.config.getSubscription(go.id)).toBeUndefined()
+  })
+
+  it('stays unavailable by default and names disallowed subscriptions without a probe', async () => {
+    const { as, secrets, ports, network } = await setup()
+    const api = await as(ada)
+    const [, view] = await api('GET', PROVIDERS)
+    expect(view.subscriptions).toEqual([go.id])
+    expect(view).not.toHaveProperty('subscription')
+    expect(await api('POST', SUBSCRIPTIONS, withKey)).toEqual([503, { error: 'unavailable' }])
+    for (const [change, error] of [
+      [{ id: 'claude' }, 'claude_subscription'],
+      [{ id: 'chatgpt' }, 'chatgpt_subscription'],
+      [{ id: 'unknown' }, 'not_on_shared_use_list'],
+      [{ key: 'sk-ant-oat-fixture' }, 'claude_subscription'],
+    ] as const)
+      expect(await api('POST', SUBSCRIPTIONS, { ...withKey, ...change })).toEqual([422, { error }])
+    expect(network.calls).toBe(0)
+    expect(secrets.names).toEqual([])
+    expect(await ports.config.getSubscription(go.id)).toBeUndefined()
+  })
+
+  it('requires a first key and rejects invalid settings before any probe or write', async () => {
+    const { save, probe, secrets, ports } = await enabled()
+    expect(await save(go)).toEqual([422, { error: 'key_required' }])
+    for (const change of [
+      { on: 'false' },
+      { capUsd: 1 },
+      { models: [] },
+      { models: [' '] },
+      { models: ['glm', ' glm '] },
+      { models: [`prefix-${KEY}`] },
+      { key: 'tiny' },
+    ])
+      expect(await save({ ...withKey, ...change })).toMatchObject([400, { error: 'invalid' }])
+    expect(probe.calls).toEqual([])
+    expect(secrets.names).toEqual([])
+    expect(await ports.config.getSubscription(go.id)).toBeUndefined()
+  })
+
+  it('checks once, saves a version at zero cost and returns only the hint beside API providers', async () => {
+    const { api, save, probe, secrets, ports, lines } = await enabled()
+    const [, before] = await api('GET', PROVIDERS)
+    expect(before.subscription).toEqual({ id: go.id, on: false, models: [], key: null })
+    expect(await save(withKey)).toEqual([200, { status: 'saved' }])
+    expect(probe.calls).toEqual(['GET https://opencode.ai/inference/go/v1/usage'])
+    expect(await ports.config.getSubscription(go.id)).toEqual({
+      ...go,
+      keyRef: 'provider/opencode-go:1',
+      keyHint: '7f2a',
+    })
+    expect(await ports.session.getTariff('minimax-m3', go.id)).toEqual({
+      inputMicroPerToken: 0,
+      outputMicroPerToken: 0,
+    })
+    secrets.failing = true
+    expect(await api('GET', PROVIDERS)).toEqual([
+      200,
+      {
+        ...before,
+        subscription: { ...go, key: { source: 'console', hint: '7f2a' } },
+      },
+    ])
+    const log = lines.find(line => line.includes('console setting saved'))
+    expect(JSON.parse(log!)).toMatchObject({
+      actor: ada.id,
+      fields: expect.arrayContaining(['key', 'on', 'models']),
+    })
+    expect(log).not.toMatch(/sentinel|minimax-m3|7f2a/)
+  })
+
+  it.each([
+    [401, 'key_refused'],
+    [503, 'key_unreachable'],
+  ])('keeps the old version on probe HTTP %i', async (status, error) => {
+    const { save, probe, ports, secrets } = await enabled()
+    await save(withKey)
+    const before = await ports.config.getSubscription(go.id)
+    probe.status = status
+    expect(await save({ ...go, key: 'replacement' })).toEqual([422, { error }])
+    expect(secrets.names).toEqual(['provider/opencode-go'])
+    expect(await ports.config.getSubscription(go.id)).toEqual(before)
+  })
+
+  it('keeps the active version and prices if either store fails during rotation', async () => {
+    const { save, secrets, ports } = await enabled(() => sqlite(true))
+    await save(withKey)
+    const before = await ports.config.getSubscription(go.id)
+    const rotate = () => save({ ...go, key: 'replacement', models: ['other'] })
+    secrets.failing = true
+    expect(await rotate()).toEqual([503, { error: 'unavailable' }])
+    secrets.failing = false
+    expect(await rotate()).toEqual([503, { error: 'unavailable' }])
+    expect(secrets.names).toHaveLength(2)
+    expect(await ports.config.getSubscription(go.id)).toEqual(before)
+    expect(await ports.session.getTariff('other', go.id)).toBeUndefined()
+  })
+
+  it('offers Go only to pi and invalidates the binding immediately on keyless disable', async () => {
+    const { api, save, probe, secrets, ports } = await enabled()
+    const path = '/api/environments'
+    const binding = { name: 'Go', agent: 'pi', provider: go.id, model: 'minimax-m3' }
+    await save(withKey)
+    expect(await api('PUT', path, { ...binding, agent: 'managed-agents' })).toMatchObject([
+      422,
+      { field: 'provider' },
+    ])
+    expect(await api('PUT', path, { ...binding, model: 'other' })).toMatchObject([
+      422,
+      { field: 'model' },
+    ])
+    expect(await api('PUT', path, binding)).toMatchObject([200, { status: 'saved' }])
+    expect((await api('GET', path))[1].agents.pi).toContainEqual({
+      provider: go.id,
+      models: go.models,
+    })
+    expect((await api('GET', '/api/channels'))[1].channels[0].allowed.models).toEqual(['claude-x'])
+    secrets.failing = true
+    expect(await save({ ...go, on: false })).toEqual([200, { status: 'saved' }])
+    expect(probe.calls).toHaveLength(1)
+    expect(await ports.config.getSubscription(go.id)).toMatchObject({
+      on: false,
+      keyRef: 'provider/opencode-go:1',
+    })
+    expect((await api('GET', path))[1].environments).toMatchObject([
+      { invalid: { field: 'provider' } },
     ])
   })
 })

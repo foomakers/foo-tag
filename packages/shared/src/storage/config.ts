@@ -66,6 +66,15 @@ export const subscriptionSettingsSchema = z.strictObject({
 })
 export type SubscriptionSettings = z.infer<typeof subscriptionSettingsSchema>
 
+/** Keep the submitted id for the shared-use check, including named refusals. */
+export const subscriptionChangeSchema = subscriptionSettingsSchema
+  .pick({ on: true, models: true })
+  .extend({ id: z.string().min(1), key: newKeySchema.optional() })
+  .refine(({ key, models }) => !key || !models.some(model => model.includes(key)), {
+    path: ['key'],
+    message: 'key in model id',
+  })
+
 export interface SubscriptionStore {
   /** All-or-nothing write of settings and, when on, zero prices. Keep prior prices for running jobs. */
   saveSubscription(settings: SubscriptionSettings): Promise<void>

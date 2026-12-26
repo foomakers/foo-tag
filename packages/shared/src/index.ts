@@ -303,6 +303,7 @@ export {
   slackTokensSchema,
   channelBindingItemSchema,
   channelDefaultsSchema,
+  subscriptionChangeSchema,
   subscriptionProviderId,
   subscriptionSettingsSchema,
   githubAppSchema,

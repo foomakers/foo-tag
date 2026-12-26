@@ -1,3 +1,4 @@
+import { checkSubscription } from '@learnn/execution'
 import {
   keyHint,
   providerChangeSchema,
@@ -5,6 +6,8 @@ import {
   providerIsOn,
   savedInConsole,
   providerSettingsItemSchema,
+  subscriptionChangeSchema,
+  subscriptionProviderId,
   type BudgetStore,
   type ConfigStore,
   type Logger,
@@ -14,6 +17,7 @@ import {
   type ProviderId,
   type ProviderSettings,
   type SecretStore,
+  type SubscriptionStore,
 } from '@learnn/shared'
 import type { KeyVerdict } from './providers/key-check.js'
 
@@ -172,4 +176,51 @@ export async function saveProvider(
   deps.logger.info({ actor, target: `provider ${id}`, fields }, 'console setting saved')
   const { defaultModel } = next
   return { status: 'saved', ...(defaultModel !== settings.defaultModel && { defaultModel }) }
+}
+
+export interface SubscriptionAdminDeps extends Pick<ProviderAdminDeps, 'secrets' | 'logger'> {
+  config: SubscriptionStore
+  checkKey: (key: string) => Promise<KeyVerdict>
+}
+
+export async function viewSubscription({ config }: SubscriptionAdminDeps) {
+  const id = subscriptionProviderId
+  const stored = await config.getSubscription(id)
+  if (!stored) return { id, on: false, models: [], key: null }
+  const { on, models, keyHint: hint } = stored
+  return { id, on, models, key: { source: 'console', hint } }
+}
+
+type Refusal = Extract<ReturnType<typeof checkSubscription>, { ok: false }>['reason']
+export type SubscriptionSaveOutcome = ProviderSaveOutcome | { status: Refusal | 'unavailable' }
+
+/** A successful probe allows one new version. Only the atomic settings write makes it effective. */
+export async function saveSubscription(
+  deps: SubscriptionAdminDeps | undefined,
+  actor: string,
+  request: unknown,
+): Promise<SubscriptionSaveOutcome> {
+  const { data: change, error } = subscriptionChangeSchema.safeParse(request)
+  if (!change) return invalid(error.issues[0]?.path[0])
+  const { on, models, key } = change
+  const check = checkSubscription(change.id, key)
+  if (!check.ok) return { status: check.reason }
+  if (!deps) return { status: 'unavailable' }
+  const { provider: id } = check
+  const before = await deps.config.getSubscription(id)
+  const verdict = key ? await deps.checkKey(key) : 'accepted'
+  if (verdict !== 'accepted') return { status: `key-${verdict}` }
+
+  const access = key
+    ? { keyRef: await deps.secrets.put(`provider/${id}`, key), keyHint: keyHint(key) }
+    : before
+  if (!access) return { status: 'key-required' }
+  const { keyRef, keyHint: hint } = access
+  await deps.config.saveSubscription({ id, on, models, keyRef, keyHint: hint })
+  const fields: string[] = (['on', 'models'] as const).filter(
+    field => JSON.stringify(before?.[field]) !== JSON.stringify(change[field]),
+  )
+  if (key) fields.push('key')
+  deps.logger.info({ actor, target: `subscription ${id}`, fields }, 'console setting saved')
+  return { status: 'saved' }
 }
