@@ -9,5 +9,14 @@ steps:
     kind: brainstorm
     escalate: { failed: stop, blocked: stop, needs-decision: stop }
   refine:
-    uses: refinement
+    kind: refine-story
     each: cards
+    alias: judge
+    state: none
+    with: { mode: autonomous }
+    escalate: { needs-decision: stop }
+  tasks:
+    kind: plan-tasks
+    each: cards
+    alias: build
+    escalate: { needs-decision: stop }
