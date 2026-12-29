@@ -154,3 +154,23 @@ describe('NodeDockerRuntime', () => {
     expect(calls[2]).toEqual(['rm', '--force', 'abc123'])
   })
 })
+
+it('quiesce ends every process of the container but its first; none left is fine', async () => {
+  const exec = vi.fn(async (_args: readonly string[]) => '')
+  await new NodeDockerRuntime(exec).quiesce('box')
+  const args = exec.mock.calls[0]![0]
+  expect(args.slice(0, 6)).toEqual(['exec', '--workdir', '/', 'box', 'node', '-e'])
+  // Runs against a stub: the real call would end every process of this user.
+  const outcome = (code?: string) => {
+    const kill = vi.fn(() => {
+      if (code) throw Object.assign(new Error(code), { code })
+    })
+    const run = () => new Function('process', args[6]!)({ kill })
+    return { kill, run }
+  }
+  const { kill, run } = outcome()
+  run()
+  expect(kill).toHaveBeenCalledExactlyOnceWith(-1, 'SIGKILL')
+  expect(outcome('ESRCH').run).not.toThrow()
+  expect(outcome('EPERM').run).toThrow('EPERM')
+})

@@ -18,20 +18,62 @@ export {
 export {
   generateReply,
   RealAnthropicClient,
-  type AnthropicClient,
+  type ModelClient,
+  type AnswerTool,
+  type AnswerTools,
   type ReplyResult,
 } from './coordinator.js'
+export { allowedModels, resolveModel, type ModelChoice } from './model-settings.js'
+export {
+  applySettingsCommand,
+  type ModelAccess,
+  type ModelSettingsDeps,
+} from './settings-command.js'
+export { OpenAiCompatibleClient } from './providers/openai-compatible.js'
+export { checkProviderKey } from './providers/key-check.js'
+export {
+  listProviders,
+  saveProvider,
+  saveSubscription,
+  viewSubscription,
+  type KeyVerdict,
+  type ProviderAdminDeps,
+  type ProviderSaveOutcome,
+  type ProviderView,
+  type SubscriptionAdminDeps,
+  type SubscriptionSaveOutcome,
+} from './provider-admin.js'
 export { SandboxQueue } from './sandbox-queue.js'
 export {
+  currentState,
+  endCrashedSandboxes,
+  endSandbox,
+  recordRunEnd,
+  stopIdleSandbox,
+  type ThreadSandboxes,
+} from './thread-sandbox.js'
+export {
   handleMention,
+  threadContext,
   handleMessageChange,
   handlePassiveReply,
   routeFollowingMessage,
   parseRepo,
+  type BacklogTracker,
+  type ConnectorTools,
   type MentionPipelineDeps,
+  type RepositoryDeps,
   type LifecycleDeps,
   type JobStore,
 } from './pipeline.js'
+export {
+  lockThread,
+  runConversation,
+  sandboxPlanner,
+  type ConversationRun,
+  type SandboxPlanner,
+} from './sandbox-start.js'
+export { mayHaveSandbox } from './thread-repository.js'
 export {
   stopJob,
   resumeJob,
@@ -104,6 +146,8 @@ export {
 export { PilotActivity, readPilotActivity } from './metrics/activity.js'
 export { SessionTimings, readTimings, type TimingKind } from './metrics/latency.js'
 export { composeNextRunInput, ThreadRuns } from './next-run-input.js'
+export { jobKey } from './job-key.js'
+export { threadRunRecorder, type ThreadRunWrites } from './thread-runs.js'
 export {
   confirmedWrites,
   linearRefinementProposal,

@@ -3,8 +3,9 @@ import { createRequire } from 'node:module'
 import type { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs'
 import type { SQSEvent } from 'aws-lambda'
 import { beforeAll, expect, it, onTestFinished, vi } from 'vitest'
+import { FakeInstallationTokenProvider } from '@learnn/connectors/test-utils'
 import { setLimit, setTariff } from '@learnn/session'
-import { recordingLogger } from '@learnn/session/test-utils'
+import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
 import type { StoragePorts } from '@learnn/shared'
 import { boundChannel, makeTestConfig } from '@learnn/shared/test-utils'
 import type { RawBoltEvent } from '@learnn/slack'
@@ -29,6 +30,8 @@ const base = makeTestConfig()
 const slack = { ...base.slack!, botName: 'FooTag' }
 const channel = { ...boundChannel(base), allowlist: [alex, bea] }
 const config = makeTestConfig({ slack, channel: slack, channels: [channel] })
+const installUrl = 'https://github.com/apps/footag-test/installations/new'
+const githubAppConfig = { ...config, github: { app: { id: '123', privateKey: 'fixture-key' } } }
 const thread = { teamId, channelId: channel.channelId, threadTs: ts(0) }
 const noSkills = 'No runnable skills are available in this repository.'
 const correction = 'The HTTPS health check uses port 443.'
@@ -79,19 +82,26 @@ const safeRuntime = () => ({
   },
 })
 
-async function socketReplay(ports: StoragePorts, runtime: ReturnType<typeof safeRuntime>) {
+async function socketReplay(
+  ports: StoragePorts,
+  runtime: ReturnType<typeof safeRuntime>,
+  appConfig = config,
+  githubTokens?: FakeInstallationTokenProvider,
+) {
   const { createSlackApp } = await import('../../../../packages/slack/src/index.js')
   const clients: ChatClients = {}
   let app: FakeBoltApp | undefined
-  await compose(config, recordingLogger().logger, routeChat(clients), {
+  await compose(appConfig, recordingLogger().logger, routeChat(clients), {
     storage: () => ({ ports, dataDir: '/tmp' }),
     runtime,
     recovery: false,
+    ...(githubTokens && { githubTokens }),
     attach: ({ dispatch, hooks }) => {
       const connected = createSlackApp({
-        config: { ...config, slack },
+        config: { ...appConfig, slack },
         rawEvents: ports.slack.rawEvents,
         process: dispatch,
+        processDuplicate: message => dispatch({ ...message, repositoryNoticeOnly: true }),
         ...hooks,
       })
       clients.slack = connected
@@ -107,16 +117,22 @@ async function socketReplay(ports: StoragePorts, runtime: ReturnType<typeof safe
   }
 }
 
-async function fifoReplay(ports: StoragePorts, runtime: ReturnType<typeof safeRuntime>) {
+async function fifoReplay(
+  ports: StoragePorts,
+  runtime: ReturnType<typeof safeRuntime>,
+  appConfig = config,
+  githubTokens?: FakeInstallationTokenProvider,
+) {
   const { createSlackWebClients } = await import('../../../../packages/slack/src/index.js')
   const logger = recordingLogger().logger
   const chat = createSlackWebClients(slack.botToken, logger)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
-  const core = await compose(config, logger, routeChat({ slack: chat }), {
+  const core = await compose(appConfig, logger, routeChat({ slack: chat }), {
     storage: () => ({ ports, dataDir: '/tmp' }),
     runtime,
     recovery: false,
     continuation: control,
+    ...(githubTokens && { githubTokens }),
   })
   const seen = new Set<string>()
   const pending: Array<{ body: string }> = []
@@ -339,12 +355,138 @@ it.each([
   await replay(ports, connect)
 })
 
+it.each([
+  ['Socket Mode', socketReplay],
+  ['Lambda FIFO', fifoReplay],
+] as const)('keeps chat-only replies author-specific through %s', async (_name, connect) => {
+  const { ports, close } = openSqliteStorage()
+  vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(origin + 10 * minute)
+  onTestFinished(async () => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    await close()
+  })
+  const requests: ModelRequest[] = []
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const request = new Request(input, init)
+    const path = new URL(request.url).pathname
+    if (path === `/v1/models/${config.anthropic.model}`)
+      return Response.json({ id: config.anthropic.model, max_input_tokens: 100_000 })
+    if (path === '/v1/messages/count_tokens') return Response.json({ input_tokens: 10 })
+    if (path !== '/v1/messages') throw new Error(`Unexpected request: ${path}`)
+    const body = (await request.json()) as ModelRequest
+    requests.push(body)
+    const text = isClassifyPrompt(body.messages[0]?.content ?? '')
+      ? '{"verdict":"answerable","confidence":"high"}'
+      : 'Start with a short introduction.'
+    return Response.json({
+      content: [{ type: 'text', text }],
+      usage: { input_tokens: 10, output_tokens: 2 },
+    })
+  })
+  await setTariff(ports.session, config.anthropic.model, {
+    inputMicroPerToken: 1,
+    outputMicroPerToken: 2,
+  })
+  const { channelId, admins, allowlist } = channel
+  const runtime = safeRuntime()
+  const deliver = await connect(ports, runtime, {
+    ...config,
+    channels: [{ channelId, admins, allowlist }],
+  })
+  const prompt = 'How do we open a team workshop?'
+  const mention = delivery(0, turn(alex, `<@${slack.botUserId}> ${prompt}`), '')
+  mention.event.type = 'app_mention'
+  await deliver(mention, false)
+  expect(post.mock.calls.map(([p]) => p.text)).toEqual(['Start with a short introduction.'])
+  const { inputs } = ports.collaboration
+  expect(await inputs.isFollowing(thread, origin + minute, day * minute)).toBe(false)
+
+  // A follow window can survive removal of a repository binding.
+  await inputs.recordMention(thread, origin)
+  await deliver(delivery(1, turn(bea, 'How many minutes?'), thread.threadTs), false)
+  await deliver(delivery(2, turn('U_DENIED', 'How many minutes?'), thread.threadTs), false)
+  const followup = 'What about a remote team?'
+  await deliver(delivery(3, turn(alex, followup), thread.threadTs), true)
+  expect(react.mock.calls.map(([r]) => r.timestamp)).toEqual([ts(0), ts(3)])
+  expect(post.mock.calls.map(([p]) => [p.thread_ts, p.text])).toEqual(
+    Array.from({ length: 2 }, () => [thread.threadTs, 'Start with a short introduction.']),
+  )
+  expect(requests).toHaveLength(4)
+  expect(requests.at(-1)?.messages[0]?.content).toContain(prompt)
+  expect(requests.at(-1)?.messages[0]?.content).toContain(followup)
+  for (const request of requests) expect(request).not.toHaveProperty('tools')
+  expect(runtime.executor.run).not.toHaveBeenCalled()
+})
+
 it.skipIf(!testEndpoint())(
   'replays followed Slack threads through Lambda FIFO on DynamoDB',
   async () => {
     const table = await openTestTable()
     onTestFinished(() => table.drop())
     await replay(createStoragePorts(table.table), fifoReplay)
+  },
+)
+
+async function replayAppRefusal(ports: StoragePorts, connect: typeof fifoReplay) {
+  vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  vi.setSystemTime(origin)
+  await setTariff(ports.session, config.anthropic.model, {
+    inputMicroPerToken: 1,
+    outputMicroPerToken: 2,
+  })
+  const model = scriptModel()
+  const runtime = safeRuntime()
+  const tokens = new FakeInstallationTokenProvider({
+    ok: false,
+    reason: 'app-missing',
+    cause: 'not-installed',
+    installUrl,
+  })
+  const send = await connect(ports, runtime, githubAppConfig, tokens)
+  vi.setSystemTime(origin - 2 * minute)
+  await send(delivery(-2, turn('U_OTHER', rootMention), thread.threadTs), false)
+  vi.setSystemTime(origin - minute)
+  await send(delivery(-1, thanks, thread.threadTs), true)
+  expect(tokens.calls).toEqual([])
+  expect(model.generate).toEqual([])
+  expect(post).toHaveBeenCalledTimes(1)
+
+  vi.setSystemTime(origin)
+  await send(delivery(0, turn(alex, rootMention), ''), true)
+  vi.setSystemTime(origin + minute)
+  await send(delivery(1, claim, thread.threadTs), true)
+  expect(tokens.calls).toHaveLength(1)
+  expect(post.mock.calls.slice(1).map(([p]) => [p.thread_ts, p.text])).toEqual([
+    [thread.threadTs, expect.stringContaining(installUrl)],
+    [thread.threadTs, correction],
+  ])
+  expect(react.mock.calls.map(([r]) => r.timestamp)).toEqual([thread.threadTs])
+  expect(model.generate).toHaveLength(1)
+  expect(JSON.parse(model.generate[0]!.messages[0]!.content)).toEqual({ current: claim, prior: [] })
+  expect(runtime.executor.run).not.toHaveBeenCalled()
+  expect(await ports.collaboration.pendingInputs.takeNext(thread)).toBeUndefined()
+}
+
+it('keeps App refusals out of passive Slack context through Socket Mode on SQLite', async () => {
+  const { ports, close } = openSqliteStorage()
+  onTestFinished(close)
+  await replayAppRefusal(ports, socketReplay)
+})
+
+it.skipIf(!testEndpoint())(
+  'keeps App refusals out of passive Slack context through Lambda FIFO on DynamoDB',
+  async () => {
+    const table = await openTestTable()
+    onTestFinished(() => table.drop())
+    await replayAppRefusal(createStoragePorts(table.table), fifoReplay)
   },
 )
 

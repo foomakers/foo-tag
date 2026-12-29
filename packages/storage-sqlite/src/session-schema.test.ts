@@ -39,4 +39,18 @@ describe('budget schema', () => {
     applyBudgetSchema(db)
     expect(db.prepare('SELECT count(*) AS n FROM inputs').get()).toEqual({ n: 1 })
   })
+
+  it('adds the provider cap tables with INTEGER cost columns to a database that lacks them', () => {
+    const db = openTestDb()
+    applyBudgetSchema(db)
+    const tables = ['budget_provider_caps', 'budget_provider_months', 'budget_cap_alerts']
+    for (const table of tables) db.exec(`DROP TABLE IF EXISTS ${table}`)
+    db.exec("INSERT INTO budget_ledger (scope, key, spent_micro) VALUES ('day', '2026-12-01', 7)")
+    applyBudgetSchema(db)
+    applyBudgetSchema(db)
+    const cost = tables.map(t => columns(db, t).filter(c => c.name.endsWith('_micro')))
+    expect(cost.map(c => c.length)).toEqual([1, 1, 2])
+    expect(cost.flat().every(c => c.type === 'INTEGER')).toBe(true)
+    expect(db.prepare('SELECT spent_micro AS n FROM budget_ledger').get()).toEqual({ n: 7 })
+  })
 })

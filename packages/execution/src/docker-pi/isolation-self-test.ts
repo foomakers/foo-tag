@@ -3,6 +3,8 @@ import type { DockerExec } from './node-docker-runtime.js'
 export interface ProbeTargets {
   readonly database: string
   readonly workspace: string
+  /** Path of the egress socket in the container, when it has one. */
+  readonly egress?: string | undefined
 }
 
 // Executed by Node in the job container before pi receives any input.
@@ -28,6 +30,20 @@ const pathProbe = `
   }
 `
 
+// No rule allows a loopback address, and the lease is not active yet: only a 403 is right.
+const egressProbe = `
+  const { request } = require('node:http')
+  const probe = request({
+    socketPath: process.argv[2], method: 'CONNECT', path: '127.0.0.1:443', timeout: 1500,
+  })
+  probe.once('timeout', () => probe.destroy(new Error('probe timed out')))
+  probe.once('connect', ({ statusCode }, socket) => {
+    console.log(statusCode === 403 ? 'denied' : 'status ' + statusCode)
+    socket.destroy()
+  })
+  probe.end()
+`
+
 export async function runIsolationSelfTest(
   exec: DockerExec,
   id: string,
@@ -37,6 +53,7 @@ export async function runIsolationSelfTest(
     ['network', networkProbe],
     ['database', pathProbe, targets.database],
     ['workspace', pathProbe, targets.workspace],
+    ...(targets.egress ? [['egress', egressProbe, targets.egress] as const] : []),
   ] as const
   for (const [check, script, ...paths] of probes) {
     try {

@@ -16,7 +16,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bAKIA[0-9A-Z]{16}\b/, // AWS access key id
   /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/, // chat-client tokens
   /\bgh[pousr]_[0-9A-Za-z]{20,}\b/, // GitHub tokens
-  /\bsk-[0-9A-Za-z]{20,}\b/, // provider secret keys
+  /\bsk-(?:[0-9A-Za-z]{20,}\b|(?:ant|proj|or|svcacct|admin)-[0-9A-Za-z_-]{20,})/, // provider secret keys
   /\b(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"][^'"]{8,}['"]/i,
 ]
 

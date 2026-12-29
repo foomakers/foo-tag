@@ -23,6 +23,34 @@ describe('classifyMention (T-1)', () => {
     })
   })
 
+  it.each([
+    { chatOnly: true, backlog: true, expected: { backlog: true } },
+    { chatOnly: true, backlog: false, expected: {} },
+    { chatOnly: true, backlog: 'true', expected: {} },
+    { chatOnly: true, backlog: undefined, expected: {} },
+    { chatOnly: false, backlog: true, expected: {} },
+  ])(
+    'keeps wrapped deferral low-confidence (chatOnly=$chatOnly, backlog=$backlog, expected=$expected)',
+    async ({ chatOnly, backlog, expected }) => {
+      const verdict = {
+        verdict: 'needs-sandbox',
+        confidence: 'high',
+        deferred: 'read #12',
+        backlog,
+      }
+      const client = new FakeAnthropicClient({ reply: `Here: ${JSON.stringify(verdict)}` })
+
+      expect(
+        await classifyMention(client, 'Can you summarize #12?', undefined, { chatOnly }),
+      ).toEqual({
+        kind: 'needs-sandbox',
+        confidence: 'low',
+        deferred: 'read #12',
+        ...expected,
+      })
+    },
+  )
+
   it('returns mixed when one part is answerable and one needs a sandbox', async () => {
     const client = new FakeAnthropicClient({
       reply: 'Here: {"verdict":"mixed","confidence":"high","deferred":"open a PR"} ok',

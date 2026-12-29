@@ -1,23 +1,60 @@
 ---
 title: 'In Slack nutzen'
 description: 'Erwähne den Bot, arbeite im Thread weiter, steuere den Job mit Befehlen.'
-sourceRevision: 16ec6edebbe2
+sourceRevision: b9de3fadfa34
 ---
 
 ## Erst erwähnen, dann Thread
 
-**Erwähne** den Bot in einem Kanal, der mit einem Repository verbunden ist. Er bestätigt innerhalb von Sekunden, dass er die Nachricht erhalten hat, und dann:
+Erwähne den Bot in einem konfigurierten Kanal. Er bestätigt den Empfang innerhalb von Sekunden und reagiert je nach Anfrage.
 
-- beantwortet er **einfache Anfragen** direkt, ohne Sandbox;
-- öffnet **Arbeit am Repository** einen **Job** und einen **Thread**. Der Job bekommt eine Sandbox mit einem Klon des Repositorys und seinen Skills.
+- Der Bot beantwortet **einfache Anfragen** direkt, ohne Sandbox.
+- **Arbeit am Repository** in einem angebundenen Kanal öffnet einen **Job**. Er erhält eine Sandbox mit einem Klon des Repositorys und seinen Skills.
 
-Eine berechtigte Erwähnung im ersten Beitrag oder in einer Antwort startet oder verlängert das Zeitfenster standardmäßig auf **24 Stunden**. In dieser Zeit prüft der Bot gewöhnliche Antworten aller Personen auf der Zulassungsliste des Kanals mit bis zu zehn früheren geeigneten Beiträgen in Sendereihenfolge. Eine nützliche Antwort, Korrektur oder Empfehlung erscheint einmal im Thread. Bei Dank, Plauderei oder fehlgeschlagener Prüfung bleiben Nachricht, Reaktion und Fortschrittsanzeige aus. Der Bot überspringt `//`-Notizen. Nach Ablauf ignoriert er gewöhnliche Antworten bis zur nächsten berechtigten Erwähnung.
+In einem Kanal mit Repository startet oder verlängert eine berechtigte Erwähnung im ersten Beitrag oder in einer Antwort das Zeitfenster standardmäßig auf **24 Stunden**. In dieser Zeit prüft der Bot gewöhnliche Antworten aller Personen auf der Zulassungsliste des Kanals mit bis zu zehn früheren geeigneten Beiträgen in Sendereihenfolge. Eine nützliche Antwort, Korrektur oder Empfehlung erscheint einmal im Thread. Bei Dank, Plauderei oder fehlgeschlagener Prüfung bleiben Nachricht, Reaktion und Fortschrittsanzeige aus. Der Bot überspringt `//`-Notizen. Nach Ablauf ignoriert er gewöhnliche Antworten bis zur nächsten berechtigten Erwähnung.
 
 Befehle und Eingaben für aktive Jobs werden wie gewohnt verarbeitet. Passive Prüfungen nutzen das gemeinsame Budget des Threads, auch wenn der Modellaufruf zu keiner Antwort führt. Sie verwenden weder Tools noch eine Sandbox.
+
+Wenn eine GitHub App konfiguriert ist, kann eine berechtigte Erwähnung das Zeitfenster auch dann öffnen, wenn die App keinen Zugriff auf das Repository hat. Der Bot erklärt den fehlenden Zugriff im Thread und startet keinen Job. Ist GitHub nicht erreichbar, sagt er das und bittet das Mitglied, die Anfrage erneut zu senden; nichts wird eingereiht oder fortgesetzt. Passive Antworten verwenden geeignete Nachrichten aus dem Thread und lassen die abgelehnte Anfrage aus.
 
 In diesem nachgestellten Verlauf bleibt Beas Dank unbeantwortet und FooTag korrigiert einmal den HTTPS-Port. Die Erwähnung um 10:05 Uhr hält das Zeitfenster bis 10:05 Uhr am nächsten Tag offen.
 
 ![Nachgestellter Slack-Thread mit unbeantwortetem Dank, einer Korrektur auf Port 443, Ablauf am Folgetag um 10:05 Uhr und Neustart durch eine neue Erwähnung.](/images/slack-follow-replay.png)
+
+### Einen Chat-Thread ausprobieren
+
+[Konfiguriere einen Kanal ohne `repo`](/docs/operations/onboarding). Ein [in der Konsole verbundener](/docs/operations/onboarding#einen-kanal-in-der-konsole-verbinden) Kanal beginnt ohne Repository. Frage FooTag mit einem berechtigten Konto, wie ihr einen Teamworkshop beginnen könnt. Die Antwort kommt ohne Sandbox im Thread. Frage danach, was im Backlog steht. Der Bot fragt nach dem Repository. Bitte einen Admin, ein autorisiertes Repository zuzuordnen und die aktualisierte Dienstumgebung anzuwenden. Wiederhole danach die Frage. Dann gelten die Tracker-Regeln des Repositorys. Bei gemischten Anfragen beantwortet der Bot auch den allgemeinen Teil.
+
+In einem reinen Chat-Kanal verarbeitet der Bot gewöhnliche Antworten von Personen auf der Zulassungsliste, die ihn in diesem Thread bereits angesprochen haben.
+
+![Synthetische Wiedergabe eines Slack-Threads mit Workshop-Antwort und einer Repository-Frage zum Backlog](/images/chat-only/slack-thread.png)
+
+### Das Repository wählen
+
+Ein Kanal kann [mehrere Repositorys erlauben](/docs/operations/onboarding#die-repositorys-wählen). Jeder Thread arbeitet an einem davon:
+
+- **Nenne es** in einer Nachricht an den Bot, als `owner/name` oder mit dem Kurznamen, wenn kein anderes erlaubtes Repository so heißt. Der Bot bestätigt es. Es gilt das zuletzt genannte, bevor die Sandbox startet.
+- **Nenne keines**, und der Thread nutzt den Standard des Kanals. Der Bot sagt das, wenn die Arbeit am Code beginnt.
+- **Unklarer Name**: Jedes andere `x/y`, etwa `auth/login`, kann ein Branch oder ein nicht erlaubtes Repository sein. Solange es keine Sandbox gibt, startet der Bot nichts und fragt, ob er das erlaubte nutzen soll. Codepfade wie `src/index.ts` sind keine Namen.
+- **Ohne Standard**: Deutet das Gespräch auf ein erlaubtes Repository hin, schlägt der Bot es vor und wartet. Die anfragende Person oder ein Kanal-Admin drückt **Use it**. Sonst fragt er, welches es sein soll, mit der Liste der erlaubten.
+
+**Use it** startet auch die wartende Anfrage: Du musst sie nicht erneut senden.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+Nach **No** oder wenn die Frage abläuft, wird nichts gesetzt. Ein Repository ohne die GitHub App wird mit dem Installationslink abgelehnt. Auch [Tune](#einen-thread-mit-tune-einstellen) ändert das Repository: **nessuno** lässt den Thread ohne eines, auch ohne den Standard, bis jemand eines nennt.
+
+Sobald die Sandbox existiert, behält der Thread sein Repository und seine Umgebung. Für andere öffne einen neuen Thread.
+
+![Tune eines Threads mit einer pi-Sandbox: Das Feld „Sandbox creata“ mit dem Etikett „Bloccato“ (gesperrt) zeigt Repo example-org/api und Ambiente Web app deaktiviert, mit dem Hinweis, für andere einen neuen Thread zu öffnen](/images/console/tune-pi.png)
 
 ## Befehle
 
@@ -25,20 +62,184 @@ Schreibe sie in den Thread (oder nach einer Erwähnung):
 
 | Befehl                   | Wirkung                                             |
 | ------------------------ | --------------------------------------------------- |
-| `run <skill>: <anfrage>` | Führt eine Skill des Repositorys explizit aus       |
-| `skills`                 | Listet die Skills des Repositorys auf               |
-| `status`                 | Zeigt Status und Fortschritt des Jobs               |
-| `stop`                   | Stoppt den laufenden Job                            |
+| `run <skill>: <anfrage>` | Führt eine Skill des Repositorys oder eines Plugins explizit aus |
+| `skills`                 | Listet die im Kanal verfügbaren Skills auf          |
+| `status`                 | Zeigt den Status des Jobs, die Sandbox und den Fortschritt |
+| `stop`                   | Stoppt den laufenden Job oder die untätige Sandbox |
 | `resume`                 | Setzt einen gestoppten Job fort                     |
+| `restore <name>`         | Startet eine neue Sandbox mit einem gespeicherten Patch |
 | `redo`                   | Wiederholt den letzten Schritt                      |
 | `close` / `reopen`       | Schließt den Job des Threads oder öffnet ihn wieder |
+| `model` / `effort`       | Zeigt oder ändert, was im Thread antwortet          |
+| `tune`                   | Modell, Effort, Connectors, Repository und Umgebung auf einer Seite ändern |
+| `link` / `unlink`        | Verknüpft dein Google-Konto oder löst die Verknüpfung |
 
-`run`, `stop` und `resume` brauchen eine ausdrückliche Berechtigung durch einen Operator.
+`run`, `stop`, `resume`, `redo`, `close` und `reopen` erfordern eine Berechtigung durch einen Operator. In einem reinen Chat-Kanal erklären diese Befehle und `skills`, wie du ein Repository einrichtest.
+
+### Skills aus Plugins
+
+`skills` und `run` umfassen auch die [Plugins](/docs/concepts/how-it-works#skills-aus-plugins), die ein Org-Admin für den Kanal eingeschaltet hat. Derselbe Befehl kann daher in zwei Kanälen unterschiedlich antworten. Eine Skill des Repositorys hat Vorrang vor einer gleichnamigen Plugin-Skill, und einen Namen, den zwei Plugins teilen, liefert keines von beiden.
+
+![Dialog des Plugins release-notes: Attivazione steht auf ausgewählten Kanälen, #product ist angekreuzt und #eng nicht](/images/console/plugin-scope.png)
+
+Mit `planning` in allen Kanälen und `release-notes` nur in `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Startet eine Sandbox ohne einige Plugin-Skills, nennt der Bot sie im Thread. Ein `run`, das eine davon verlangt, startet nicht.
+
+### Modell und Effort
+
+Wer auf der Allowlist des Kanals steht, kann Modell und Effort für die nächsten Chat-Antworten in einem Thread wählen. Andere Threads behalten ihre Einstellungen. Ein Thread ohne eigene Wahl nutzt den [Kanalstandard](/docs/operations/configuration#kanalstandards), danach den Standard der Organisation. Die erlaubten Modelle stammen aus der [Konfiguration](/docs/operations/configuration#modell-und-budget); der Effort ist `low`, `medium` oder `high`.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `model` / `effort` | Zeigt den aktuellen Wert, seine Herkunft (`thread`, `channel` oder `default`) und die erlaubten Werte |
+| `model <id>` / `effort <stufe>` | Setzt den Wert für diesen Thread |
+| `model default` / `effort default` | Löscht die Wahl des Threads; es gilt wieder der Kanalstandard oder, wenn der Kanal keinen hat, der Standard der Organisation |
+
+![Nachgestellter Slack-Thread: model listet die erlaubten Werte auf, model gpt-example wird gespeichert, ein unbekanntes Modell nicht, und model default löscht die Wahl.](/images/providers/model-commands.png)
+
+- Ein Wert außerhalb der Liste wird nicht gespeichert, und die Antwort nennt die erlaubten Werte.
+- Manche Modelle nehmen keinen Effort an. Die Wahl bleibt erhalten, die Antwort weist darauf hin, dass sie nicht gesendet wird, und sie gilt wieder, sobald der Thread zu einem passenden Modell wechselt.
+- Wird das Modell des Threads aus der Konfiguration entfernt, lehnt der Bot die nächste Frage ab und nennt die erlaubten Modelle. Kein anderes Modell antwortet an seiner Stelle. Wähle eines oder sende `model default`.
+- Ist der Kanalstandard nicht mehr erlaubt, werden Threads ohne eigene Wahl genauso abgelehnt. `model default` hilft dann nicht: Wähle ein Modell für den Thread oder bitte einen Kanal-Admin, den Standard zu ändern.
+
+Diese Befehle legen auch Modell und Effort der Sandbox des Threads fest. Ohne sie nutzt die Sandbox die Werte ihrer [Umgebung](/docs/operations/configuration#umgebungen). Mit [Managed Agents](/docs/operations/sandbox-managed-agents) stehen sie fest, sobald die Sandbox existiert; mit pi gilt eine Änderung ab dem nächsten Lauf. [Abonnements](https://github.com/foomakers/foo-tag/issues/170) gehören nicht zu dieser Wahl.
+
+### Die Sandbox zwischen zwei Anfragen
+
+Die Sandbox eines Threads wartet auf die nächste Anfrage, die Code braucht. `status` zeigt sie als `none`, `active`, `idle` oder `stopped`. Wie lange sie wartet, hängt vom Agent ab: [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+Die erste Zeile der Fortschrittsnachricht sagt, wo ein Lauf arbeitet:
+
+| Erste Zeile | Bedeutung |
+| --- | --- |
+| `Session resumed, with its files and history.` | Dieselbe Managed-Agents-Sitzung geht weiter |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | Die alte Sandbox gibt es nicht mehr. Die neue kennt die Anfragen und Ergebnisse des Threads, nicht die geänderten Dateien |
+| Nichts | Die erste Sandbox des Threads oder eine pi-Sandbox, die mit ihren Dateien noch da ist |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (am nächsten Tag, mit Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+### Änderungen in der Sandbox wiederherstellen
+
+1. Bitte FooTag, eine Testdatei zu ändern. Zwischen zwei Läufen kann ein Operator mit `stop` die wartende Sandbox beenden, ohne die nächste Anfrage zu blockieren. Auch ein bestätigtes `close`, der Ablauf der Wartezeit oder das Laufzeitlimit können die Sandbox beenden. Warte auf den Patchnamen und die Ablaufzeit in UTC. Ohne Änderungen erscheint keine Patchmeldung.
+2. Kopiere `restore <name>` aus der Meldung. Erwähne FooTag mit diesem Befehl in einem neuen Thread im **selben Kanal**. Solange das Repository zugelassen ist, kann jedes Mitglied mit einer freigegebenen Benutzer-ID im Kanal den Patch wiederherstellen.
+3. Prüfe in der Antwort den Patchnamen und den Basis-Commit. Die neue Sandbox enthält Änderungen, neue und gelöschte Dateien sowie lokale Commits als einen Diff. Von Git ignorierte Dateien und alle `.env*`-Pfade bleiben ausgeschlossen. Es gibt keinen Push. `resume` hebt einen manuellen Stopp auf und wendet nie einen Patch an.
+
+In dieser Simulation stoppt Ada die Sandbox und Bea stellt den Patch wieder her. Ada versucht es nach Ablauf erneut.
+
+![Slack-Threads mit einem bis 1. Dezember gespeicherten Patch, der Wiederherstellung auf Commit d86e3a5 und der Ablehnung am 2. Dezember](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Prüfe den Namen und kehre in den Kanal zurück, in dem die Meldung erschien.
+- **This patch has expired.** Prüfe die UTC-Frist in der ursprünglichen Meldung. Die Standardfrist beträgt 30 Tage.
+- Wenn eine Sandbox läuft oder wartet oder der Thread ein anderes Repository verwendet, öffne einen neuen Thread. Fehlt der Basis-Commit oder gibt es Konflikte, scheitert der Start. Der Patch bleibt bis zum Ablauf erhalten.
+- Bei „not saved“ bitte den Operator, den Speicher und die Größenbegrenzung (standardmäßig 5 MB) zu prüfen. pi behält das Arbeitsverzeichnis zur Wiederherstellung. Bei Managed Agents gibt es keine lokale Kopie.
+
+## Dein Google-Konto verknüpfen
+
+`link` verknüpft deinen Slack- oder Telegram-Benutzer mit dem Google-Konto, das du für die [Webkonsole](/docs/operations/configuration) verwendest. Alle auf der Allowlist des Kanals können es nutzen, nur für den eigenen Benutzer. Die Verknüpfung gibt keine zusätzlichen Rechte.
+
+1. Schreibe `link` in den Thread (erwähne bei Bedarf den Bot). Er antwortet mit einer persönlichen Adresse, die einmal und standardmäßig 10 Minuten gültig ist.
+2. Öffne sie, melde dich mit Google an und prüfe den angezeigten Chat-Benutzer und das Konto. Wähle **Conferma utente chat** (bestätigen) oder **Annulla** (abbrechen).
+3. Kehre in den Thread zurück und wähle **Confirm**. Nur du kannst antworten, auch Kanal-Admins nicht. **Cancel** verknüpft nichts.
+
+![Konsolenseite, die fragt, ob der Slack-Benutzer U0123 mit ada@example.com verknüpft werden soll, mit Bestätigungsschaltfläche und Link zum Abbrechen](/images/console/link.png)
+
+Ist die Adresse oder die Frage abgelaufen oder hat jemand anderes die Adresse benutzt, wird nichts verknüpft: Schreibe erneut `link`. In jedem Workspace gehört ein Chat-Benutzer zu genau einem Google-Konto. Hast du bereits eines, zeigt `link` es an.
+
+Um das Konto zu wechseln, schreibe `unlink`, wähle im Thread **Unlink** und beginne wieder mit `link`. Adressen und Fragen aus der Zeit vor dem `unlink` funktionieren nicht mehr.
+
+Derselbe Ablauf im Thread, mit synthetischen Daten:
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
+
+## Einen Thread mit Tune einstellen
+
+`tune` öffnet eine Seite der [Konsole](/docs/operations/configuration#webkonsole) mit Modell, Effort, Connectors, [Repository](#das-repository-wählen) und [Umgebung](/docs/operations/configuration#umgebungen) eines Threads. Alle auf der Allowlist des Kanals können es nutzen.
+
+1. Schreibe `tune` im Thread (erwähne den Bot, falls nötig). Die Antwort enthält einen persönlichen Link für diesen Thread. Er gilt standardmäßig 10 Minuten, beliebig oft.
+2. Öffne ihn und melde dich mit Google an. Ist dein Chat-Benutzer noch nicht verknüpft, führt dich die Seite zuerst zur [Kontoverknüpfung](#dein-google-konto-verknüpfen); öffne danach den Tune-Link erneut.
+3. Wähle die Werte und drücke **Salva**. Die Änderung gilt ab der nächsten Antwort.
+
+![Tune-Seite: Modell auf dem Org-Standard, Effort high, Repository example-org/api, Connector linear und Umgebung Managed Agents für diesen Thread gesetzt, dazu die Schaltfläche Salva](/images/console/tune.png)
+
+Das Etikett neben jedem Feld zeigt, woher der Wert kommt: **Thread** ist die Wahl dieses Threads, **Canale** der Standard des Kanals, **Org** der Standard der Organisation, in dieser Rangfolge. Connectors haben keinen Org-Standard: Ohne Wahl im Thread und ohne [Kanalstandard](/docs/operations/configuration#kanalstandards) nutzt der Thread alle für den Kanal aktivierten. Wählbar sind nur erlaubte Modelle und aktivierte Connectors.
+
+Manche Modelle nehmen keinen Effort an. Deine Wahl bleibt erhalten, wird aber nicht gesendet; die Seite und die Notiz des Bots weisen darauf hin. Sie gilt wieder, sobald der Thread ein passendes Modell nutzt.
+
+**Eine Wahl zurücknehmen.** Wähle **Default (…)** im Menü für Modell oder Effort, oder setze das Häkchen bei **Usa il default** für die Connectors, und speichere. Der Thread folgt wieder dem Standard.
+
+Speichervorgänge warten im Thread, bis sie an der Reihe sind; der letzte gilt. Der Bot schreibt eine einzige Notiz in den Thread, für alle dort sichtbar: wer was geändert hat. Speichern ohne Änderung veröffentlicht nichts.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
+        (Ada wählt Effort high, behält nur linear und speichert)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada setzt beides auf den Standard zurück und speichert)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**Der Link ist abgelaufen.** Die Seite zeigt nichts über den Thread, und nichts ändert sich. Dasselbe gilt für den Link einer anderen Person, ein anderes Google-Konto oder wenn du nicht mehr auf der Allowlist stehst; sie wird bei jedem Öffnen und Speichern erneut geprüft. Schreibe `tune` für einen neuen Link.
+
+![Tune-Seite bei abgelaufenem Link: Sie fordert auf, im Chat tune für einen neuen zu schreiben, und zeigt keine Einstellungen](/images/console/tune-refused.png)
+
+Hast du gespeichert und es erscheint keine Notiz, ist eine Prüfung fehlgeschlagen oder es gab keinen Unterschied. Schreibe erneut `tune`, um die aktuellen Werte zu sehen.
 
 ## Wohin die Ergebnisse gehen
 
-Der Issue-Tracker ist der, den das Repository festlegt (Linear oder GitHub Issues). Eine Verfeinerung aktualisiert das Issue und verlinkt den Slack-Thread. Legt das Repository keinen Tracker fest, fragt der Agent im Thread nach und merkt sich die Antwort für diesen Kanal.
+Der Issue-Tracker ist der, den das Repository des Threads festlegt (Linear oder GitHub Issues). Eine Verfeinerung aktualisiert das Issue und verlinkt den Slack-Thread. Legt das Repository keinen Tracker fest, fragt der Agent im Thread nach, bevor er den Backlog liest oder schreibt, und merkt sich die Antwort für dieses Repository. Nach einem anderen Repository desselben Kanals fragt er gesondert.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+Im Serverless-Stack kann die Frage länger offen sein als die Anfrage. Der Bot sagt dann, dass der Tracker gespeichert ist, und bittet dich, die Anfrage erneut zu senden.
 
 ## Zugriff
 
-Jeder Kanal hat **Admins** und eine **Allowlist**. Ein Kanal ohne Berechtigungen lehnt jede Erwähnung ab. Erwähnungen von Personen außerhalb der Allowlist werden abgelehnt, ohne einen Job anzulegen.
+Jeder Kanal hat **Admins** und eine **Allowlist**. Ein Kanal ohne Berechtigungen lehnt jede Erwähnung ab. Erwähnungen von Personen außerhalb der Allowlist werden abgelehnt, ohne einen Job anzulegen. Im Serverless-Stack verwaltest du beides auf der Konsolenseite [**Canali**](/docs/operations/onboarding#einen-kanal-in-der-konsole-verbinden).

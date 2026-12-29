@@ -15,12 +15,20 @@ import type { IntegrityStore, StoragePorts } from '@learnn/shared'
 
 /** Always an `ObjectStore`: without full `S3_*` env, every write fails so a run is never reported done unarchived. */
 export function objectStoreFromEnv(env: NodeJS.ProcessEnv = process.env): ObjectStore {
-  const endpoint = env['S3_ENDPOINT']?.trim()
-  const bucket = env['S3_BUCKET']?.trim()
-  const accessKeyId = env['S3_ACCESS_KEY_ID']?.trim()
-  const secretAccessKey = env['S3_SECRET_ACCESS_KEY']?.trim()
+  const read = (key: string) => env[key]?.trim()
+  const endpoint = read('S3_ENDPOINT')
+  const bucket = read('S3_BUCKET')
+  const region = read('S3_REGION')
+  const accessKeyId = read('S3_ACCESS_KEY_ID')
+  const secretAccessKey = read('S3_SECRET_ACCESS_KEY')
   if (endpoint && bucket && accessKeyId && secretAccessKey)
-    return createS3ObjectStore({ endpoint, bucket, accessKeyId, secretAccessKey })
+    return createS3ObjectStore({
+      endpoint,
+      bucket,
+      accessKeyId,
+      secretAccessKey,
+      ...(region && { region }),
+    })
   const unconfigured = async (): Promise<never> => {
     throw new Error(
       'object storage is not configured (S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY)',

@@ -6,7 +6,7 @@
 
 ## Status
 
-Active
+Active. Superseded in part (2026-12-24): "skills **only** from the clone" no longer holds, enabled plugins are a second source ([ADR-023](../tech/adr/adr-023-plugins-second-skill-source.md)). Repository skills are still read only from the clone.
 
 ## Category
 

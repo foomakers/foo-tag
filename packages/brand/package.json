@@ -10,6 +10,7 @@
       "import": "./src/index.ts"
     },
     "./colors": "./src/tokens/colors.ts",
+    "./fonts.css": "./src/fonts/fonts.css",
     "./tokens.css": "./src/tokens/tokens.css",
     "./tailwind-preset": "./src/tailwind-preset.ts"
   },

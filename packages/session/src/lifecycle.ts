@@ -12,11 +12,13 @@ import {
   presentAlreadyClosed,
   presentCloseNeedsStop,
   presentClosed,
+  presentIdleSandboxStopped,
   presentNoJob,
   presentSaveFailed,
 } from '@learnn/collaboration'
 import type { LifecycleCommand } from '@learnn/collaboration'
 import { serializeCommand, type JobState } from './stop-resume.js'
+import { jobKey } from './job-key.js'
 
 export type SaveResult =
   | { readonly verified: true }
@@ -135,15 +137,25 @@ export function archiveReply(outcome: ArchiveOutcome): string {
  * save, else keep the job and workspace untouched and report why.
  */
 export async function archiveThread(
-  deps: SaveDeps & { jobs: ArchiveStore; publish(text: string): Promise<void> },
-  threadTs: string,
+  deps: SaveDeps & {
+    jobs: ArchiveStore
+    publish(text: string): Promise<void>
+    /** Ends the sandbox that waits for the thread's next run; false when none waits. */
+    endSandbox?(): Promise<boolean>
+  },
+  key: string,
 ): Promise<void> {
-  const result = await serializeCommand(deps.jobs, threadTs, async () => {
-    const archived = await archiveJob(deps, deps.jobs.get(threadTs))
-    if (archived.outcome === 'archived') deps.jobs.set(threadTs, archived.job)
+  const result = await serializeCommand(deps.jobs, key, async () => {
+    const archived = await archiveJob(deps, deps.jobs.get(key))
+    if (archived.outcome === 'archived') deps.jobs.set(key, archived.job)
     return archived
   })
-  await deps.publish(archiveReply(result))
+  // Without a job here, another worker held it: its idle sandbox is left to end.
+  const ends = result.outcome === 'archived' || result.outcome === 'no_job'
+  const ended = ends && (await deps.endSandbox?.())
+  await deps.publish(
+    ended && result.outcome === 'no_job' ? presentIdleSandboxStopped() : archiveReply(result),
+  )
 }
 
 /** The seams `redo`/`close`/`reopen` need beyond the job store: a verified save and the close button. */
@@ -188,7 +200,7 @@ const say = (reply: string | undefined): LifecycleResult => ({
 function reopenReply(run: LifecycleRun, ctx: LifecycleCtx, job: JobState): string {
   const result = reopenJob(job)
   if (result.outcome !== 'reopened') return presentNotClosed()
-  run.jobs.set(ctx.threadTs, result.job)
+  run.jobs.set(jobKey(ctx), result.job)
   return presentReopened(result.generation)
 }
 
@@ -226,8 +238,9 @@ async function redoResult(
   )
   if (result.outcome === 'stop_failed') return say(presentRedoStopFailed())
   if (result.outcome === 'save_failed') return say(presentSaveFailed('redo', result.reason))
-  const current = run.jobs.get(ctx.threadTs) ?? job
-  run.jobs.set(ctx.threadTs, {
+  const key = jobKey(ctx)
+  const current = run.jobs.get(key) ?? job
+  run.jobs.set(key, {
     ...current,
     status: 'done',
     blocks: [],
@@ -238,13 +251,16 @@ async function redoResult(
   return { reply: presentRedoStarted(), startRun: true }
 }
 
+/** Commands that act on the thread's job; `close refusal` acts on its refusals instead. */
+export type JobCommand = Exclude<LifecycleCommand, { kind: 'close-refusal' }>
+
 /** Run one lifecycle command against the thread's job. Call under the thread's command lock. */
 export async function runLifecycleCommand(
   run: LifecycleRun,
-  command: LifecycleCommand,
+  command: JobCommand,
   ctx: LifecycleCtx,
 ): Promise<LifecycleResult> {
-  const job = run.jobs.get(ctx.threadTs)
+  const job = run.jobs.get(jobKey(ctx))
   if (job === null) return say(presentNoJob())
   if (command.kind === 'reopen') return say(reopenReply(run, ctx, job))
   if (job.status === 'closed') return say(presentAlreadyClosed())

@@ -57,6 +57,20 @@
     "@learnn/website#lint": {
       "inputs": ["$TURBO_DEFAULT$"]
     },
+    "@learnn/console#build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/brand/{src,public}/**"],
+      "outputs": ["dist/**"]
+    },
+    "@learnn/console#test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/brand/src/**"],
+      "outputs": []
+    },
+    "@learnn/console#ts:check": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/brand/src/**"]
+    },
+    "@learnn/console#lint": {
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
     "@learnn/brand#test": {
       "inputs": [
         "$TURBO_DEFAULT$",

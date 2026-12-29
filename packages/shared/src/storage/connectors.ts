@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { Readable } from '../read.js'
 import type { TrackerId } from '../tracker.js'
 
@@ -58,11 +59,11 @@ export interface WorkQueue {
   blocked(connector: string): Promise<number>
 }
 
-/** The tracker a channel answered in its thread, persisted across restarts. */
+/** The tracker answered in a thread for one repository of a channel, persisted across restarts. */
 export interface ChannelTrackerStore {
-  get(teamId: string, channelId: string): Promise<TrackerId | undefined>
+  get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined>
   /** Upsert: the latest answer wins. */
-  set(teamId: string, channelId: string, tracker: TrackerId): Promise<void>
+  set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void>
 }
 
 export interface ConnectorSummary {
@@ -79,10 +80,37 @@ export interface ConnectorReads {
   states(): Promise<Readable<ConnectorSummary[]>>
 }
 
+/** One audited Connector tool call: names and outcome only, never arguments, bodies or keys. */
+export const connectorCallRecordSchema = z.strictObject({
+  channelId: z.string().min(1),
+  threadTs: z.string().min(1),
+  userId: z.string().min(1),
+  connector: z.string().min(1),
+  tool: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  outcome: z.enum([
+    'ok',
+    'rejected-grant',
+    'rejected-no-key',
+    'upstream-error',
+    'not-sent',
+    'uncertain',
+  ]),
+  at: z.iso.datetime(),
+})
+export type ConnectorCallRecord = z.infer<typeof connectorCallRecordSchema>
+
+export interface ConnectorAuditLog {
+  /** Rejects (nothing written) a record failing the schema. */
+  append(record: ConnectorCallRecord): Promise<void>
+  /** Records in append order. */
+  list(): Promise<ConnectorCallRecord[]>
+}
+
 /** Connector ports: availability, durable work queue, channel tracker answers, reads. */
 export interface ConnectorsStore {
   readonly state: ConnectorStateStore
   readonly queue: WorkQueue
   readonly channelTrackers: ChannelTrackerStore
   readonly reads: ConnectorReads
+  readonly audit: ConnectorAuditLog
 }

@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { execFile } from 'node:child_process'
+import { createServer } from 'node:net'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { temporaryRoot } from '../egress-proxy/__tests__/client.js'
+import { createEgressProxy } from '../egress-proxy/socket.js'
 import { runIsolationSelfTest } from './isolation-self-test.js'
 
 const targets = { database: '/host/service.sqlite', workspace: '/host/jobs/other' }
@@ -27,4 +33,44 @@ describe('running-container isolation checks', () => {
       await expect(runIsolationSelfTest(exec, 'job-id', targets)).rejects.toThrow(check)
     },
   )
+})
+
+describe('the egress socket check', () => {
+  /** Runs the egress probe on this host; the other checks need a container. */
+  const probe = (egress: string) =>
+    runIsolationSelfTest(
+      async args => {
+        if (!args.includes('egress')) return 'denied'
+        const [, ...script] = args.slice(args.indexOf('node'))
+        return (await promisify(execFile)(process.execPath, script)).stdout
+      },
+      'job-id',
+      { ...targets, egress },
+    )
+
+  it('passes when the proxy of the job answers with a refusal', async () => {
+    const denials: unknown[] = []
+    const lease = await createEgressProxy({
+      socketRoot: await temporaryRoot(),
+      denials: { append: async row => void denials.push(row) },
+      logger: { warn: () => {}, error: () => {} },
+    }).open({ level: 'open' })
+    onTestFinished(() => lease.close())
+    await probe(lease.socket.hostPath)
+    expect(denials).toEqual([])
+  })
+
+  it.each([
+    ['nothing listens', undefined],
+    ['the proxy lets a loopback address through', 'HTTP/1.1 200 OK\r\n\r\n'],
+    ['the proxy leaves without an answer', ''],
+  ])('fails when %s', async (_, answer) => {
+    const path = join(await temporaryRoot(), 's')
+    if (answer !== undefined) {
+      const server = createServer(socket => void socket.on('error', () => {}).end(answer))
+      await new Promise<void>(ready => server.listen(path, ready))
+      onTestFinished(() => void server.close())
+    }
+    await expect(probe(path)).rejects.toThrow('egress isolation check failed')
+  })
 })

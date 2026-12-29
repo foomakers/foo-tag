@@ -5,8 +5,20 @@ import {
   DescribeTableCommand,
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb'
-import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
-import { createDocClient, Table, type DynamoConfig } from './client.js'
+import { paginateScan, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
+import { createDocClient, Table, type DynamoConfig, type Item } from './client.js'
+
+/** Intercept writes while keeping reads and the supplied write operation on the real table. */
+export function interceptWrites(
+  table: Table,
+  write: <T>(apply: () => Promise<T>) => Promise<T>,
+): Table {
+  return Object.assign(new Table(table.doc, table.name), {
+    put: (...args: Parameters<Table['put']>) => write(() => table.put(...args)),
+    update: (...args: Parameters<Table['update']>) => write(() => table.update(...args)),
+    transact: (...args: Parameters<Table['transact']>) => write(() => table.transact(...args)),
+  })
+}
 
 /** Local DynamoDB endpoint for tests; unset ⇒ DynamoDB suites skip (CI always sets it). */
 export const testEndpoint = (): string | undefined => process.env['DYNAMODB_ENDPOINT']
@@ -43,6 +55,8 @@ export async function tableExists(doc: DynamoDBDocumentClient, name: string): Pr
 export interface TestTable {
   readonly table: Table
   readonly config: DynamoConfig
+  /** Every item in the table. */
+  scan(): Promise<Item[]>
   drop(): Promise<void>
 }
 
@@ -56,6 +70,12 @@ export async function openTestTable(): Promise<TestTable> {
   return {
     table: new Table(doc, config.table),
     config,
+    scan: async () => {
+      const items: Item[] = []
+      for await (const page of paginateScan({ client: doc }, { TableName: config.table }))
+        items.push(...((page.Items ?? []) as Item[]))
+      return items
+    },
     drop: async () => {
       await doc.send(new DeleteTableCommand({ TableName: config.table })).catch(() => undefined)
     },

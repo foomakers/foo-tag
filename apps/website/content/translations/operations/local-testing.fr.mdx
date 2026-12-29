@@ -1,7 +1,7 @@
 ---
 title: 'Tester en local, pas à pas'
 description: 'D’un Mac vierge à un bot testé, sans connaissances préalables.'
-sourceRevision: 4732e6842314
+sourceRevision: d51ee5551255
 ---
 
 Suivez les niveaux dans l’ordre. Chacun fonctionne seul et se termine par une vérification. Lancez chaque commande dans l’application **Terminal**, depuis le dossier du projet.
@@ -94,16 +94,9 @@ Utilisez un espace Slack et un dépôt **de test**.
    S3_ACCESS_KEY_ID=test
    S3_SECRET_ACCESS_KEY=test
    STORAGE_ENDPOINT=http://127.0.0.1:4566/_floci/health
-   PI_CREDENTIAL_PROXY_SOCKET=/tmp/learnn-credential-proxy.sock
    ```
 
-4. Créez le fichier socket exigé par la sandbox :
-
-   ```bash
-   python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/tmp/learnn-credential-proxy.sock')"
-   ```
-
-5. Compilez, vérifiez et démarrez :
+4. Compilez, vérifiez et démarrez :
 
    ```bash
    pnpm build
@@ -114,7 +107,7 @@ Utilisez un espace Slack et un dépôt **de test**.
 
    Chaque ligne de `init` doit commencer par `PASS`. Le journal est dans `var/service.log`.
 
-6. Dans le canal Slack, écrivez `@FooTag skills`, puis `@FooTag run <skill>: <demande>`.
+5. Dans le canal Slack, écrivez `@FooTag skills`, puis `@FooTag run <skill>: <demande>`.
 
 **Réussi :** le bot répond dans un fil et `docker ps` montre un conteneur sandbox pendant son travail.
 

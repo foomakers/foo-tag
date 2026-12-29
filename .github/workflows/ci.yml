@@ -80,6 +80,9 @@ jobs:
       - name: Website component tests (axe)
         run: pnpm --filter @learnn/website ct
 
+      - name: Console component tests (axe)
+        run: pnpm --filter @learnn/console ct
+
       - name: Website docs staleness and translation coverage
         run: pnpm --filter @learnn/website docs:staleness
 

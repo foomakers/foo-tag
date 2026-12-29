@@ -24,12 +24,19 @@ export interface ProgressSink {
 export class CoalescedProgress {
   private messageTs: string | undefined
   private body = ''
+  private lead: string | undefined
   private deleted = false
 
   constructor(
     private readonly sink: ProgressSink,
     private readonly target: ProgressTarget,
   ) {}
+
+  /** Show a line now, and keep it above every later text. */
+  async leadWith(line: string): Promise<void> {
+    this.lead = line
+    await this.render(this.body)
+  }
 
   /** Append a streamed output chunk and re-render the coalesced message. */
   async append(chunk: string): Promise<void> {
@@ -48,8 +55,9 @@ export class CoalescedProgress {
     await this.render(this.body.length > 0 ? `${this.body}\n\n${text}` : text)
   }
 
-  private async render(text: string): Promise<void> {
+  private async render(content: string): Promise<void> {
     if (this.deleted) return
+    const text = [this.lead, content].filter(Boolean).join('\n\n')
     if (this.messageTs === undefined) this.messageTs = await this.sink.open(this.target, text)
     else this.deleted = (await this.sink.update(this.target, this.messageTs, text)) === false
   }

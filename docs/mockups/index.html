@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="it">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1" /><title>LearnnTag mockup</title
+  ><style>
+    /* LearnnTag brand design tokens - CSS custom properties. Values mirror colors.ts. */
+
+    :root {
+      /* Light mode (default) */
+      --tag-primary: #6d28d9;
+      --tag-primary-fg: #ffffff;
+      --tag-secondary: #047857;
+      --tag-secondary-fg: #ffffff;
+      --tag-bg: #fafafc;
+      --tag-text: #16131f;
+      --tag-muted: #5b5670;
+      --tag-border: #e4e1ee;
+
+      /* Typography */
+      --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+      --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+
+      /* Transitions */
+      --ease-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+      /* Spacing */
+      --tag-gap: 1rem;
+      --tag-radius: 1rem;
+    }
+
+    /* Dark mode */
+    .dark {
+      --tag-primary: #c4b5fd;
+      --tag-primary-fg: #16131f;
+      --tag-secondary: #6ee7b7;
+      --tag-secondary-fg: #022c22;
+      --tag-bg: #121019;
+      --tag-text: #f4f2fa;
+      --tag-muted: #a9a3bc;
+      --tag-border: #2f2a3d;
+    }
+
+    /* Card glass: translucent token bg (higher specificity than bg utility) */
+    .tag-card.tag-glass {
+      background-color: color-mix(in srgb, var(--tag-bg) 70%, transparent);
+    }
+
+    /* Card hover glow (no motion when reduced motion is requested) */
+    .tag-glow {
+      border-color: var(--tag-primary);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tag-glow {
+        transition:
+          box-shadow 0.3s ease,
+          transform 0.3s ease;
+      }
+
+      .tag-glow:hover {
+        box-shadow: 0 0 30px color-mix(in srgb, var(--tag-primary) 25%, transparent);
+        transform: translateY(-2px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tag-glow:hover {
+        box-shadow: 0 0 30px color-mix(in srgb, var(--tag-primary) 25%, transparent);
+      }
+    }
+
+    /* Logo: the tag swings on hover only when motion is welcome */
+    .tag-logo-mark {
+      transform-box: fill-box;
+      transform-origin: 20% 50%;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tag-logo-mark {
+        transition: transform 0.3s var(--ease-elastic);
+      }
+
+      .tag-logo:hover .tag-logo-mark {
+        transform: rotate(-10deg);
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font: 14px/1.5 var(--font-sans);
+      background: var(--tag-bg);
+      color: var(--tag-text);
+      display: flex;
+      min-height: 100vh;
+    }
+    aside {
+      width: 220px;
+      border-right: 1px solid var(--tag-border);
+      padding: 20px 12px;
+      flex: none;
+    }
+    aside svg {
+      width: 170px;
+      height: auto;
+      margin: 0 8px 20px;
+    }
+    aside a {
+      display: block;
+      padding: 8px 12px;
+      border-radius: 10px;
+      color: var(--tag-muted);
+      text-decoration: none;
+    }
+    aside a.on {
+      background: var(--tag-primary);
+      color: var(--tag-primary-fg);
+    }
+    main {
+      flex: 1;
+      padding: 28px 32px;
+      max-width: 1100px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+    }
+    h3 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+    small,
+    header p {
+      color: var(--tag-muted);
+      margin: 0;
+    }
+    .card {
+      border: 1px solid var(--tag-border);
+      border-radius: var(--tag-radius);
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .g2,
+    .g3,
+    .g4 {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .g3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .g4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+    .kpi strong {
+      display: block;
+      font-size: 24px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 6px;
+    }
+    th {
+      text-align: left;
+      color: var(--tag-muted);
+      font-size: 12px;
+    }
+    td,
+    th {
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--tag-border);
+    }
+    button {
+      font: inherit;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--tag-border);
+      background: transparent;
+      color: var(--tag-text);
+    }
+    button.p {
+      background: var(--tag-primary);
+      border-color: var(--tag-primary);
+      color: var(--tag-primary-fg);
+    }
+    .b {
+      display: inline-block;
+      font-size: 12px;
+      padding: 1px 8px;
+      border-radius: 99px;
+      border: 1px solid var(--tag-border);
+      color: var(--tag-muted);
+    }
+    .b.ok {
+      color: var(--tag-secondary);
+      border-color: currentColor;
+    }
+    .b.warn {
+      color: var(--tag-primary);
+      border-color: currentColor;
+      font-weight: 700;
+    }
+    label {
+      display: block;
+      margin-bottom: 10px;
+      color: var(--tag-muted);
+    }
+    select,
+    textarea {
+      display: block;
+      width: 100%;
+      font: inherit;
+      padding: 7px;
+      border-radius: 10px;
+      border: 1px solid var(--tag-border);
+      background: var(--tag-bg);
+      color: var(--tag-text);
+    }
+    textarea {
+      font-family: var(--font-mono);
+      height: 44px;
+    }
+    select:disabled {
+      opacity: 0.55;
+    }
+    .bar {
+      display: grid;
+      grid-template-columns: 100px 1fr 90px;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .bar i {
+      height: 8px;
+      background: var(--tag-border);
+      border-radius: 9px;
+      overflow: hidden;
+    }
+    .bar b {
+      display: block;
+      height: 100%;
+      background: var(--tag-secondary);
+    }
+    .bar b.hot {
+      background: var(--tag-primary);
+    }
+    .theme {
+      margin: 16px 8px;
+    }
+  </style>
+  <!-- prettier-ignore: spaces between inline links shift the approved layout -->
+  <!-- prettier-ignore -->
+  <aside><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40">
+  <title>LearnnTag</title>
+  <style>
+    .m{fill:#6D28D9;fill-rule:evenodd}
+    .t{fill:#16131F;font-family:'Manrope',system-ui,-apple-system,sans-serif;font-weight:800}
+    .a{fill:#6D28D9}
+    @media (prefers-color-scheme: dark){.m{fill:#C4B5FD}.t{fill:#F4F2FA}.a{fill:#C4B5FD}}
+  </style>
+  <g transform="scale(0.625)"><path class="m" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z"/></g>
+  <text class="t" x="46" y="29" font-size="26" letter-spacing="-0.5">Learnn<tspan class="a">Tag</tspan></text>
+</svg><a href="#dashboard" data-k="dashboard">Dashboard</a><a href="#providers" data-k="providers">Provider AI</a><a href="#envs" data-k="envs">Ambienti</a><a href="#connectors" data-k="connectors">Connectors</a><a href="#plugins" data-k="plugins">Plugins e Agents</a><a href="#channels" data-k="channels">Canali</a><a href="#users" data-k="users">Utenti e ruoli</a><a href="#tune" data-k="tune">Tune (dal thread)</a><button class="theme" onclick="document.documentElement.classList.toggle('dark')">Tema chiaro/scuro</button></aside>
+  <main></main>
+  <script>
+    const S = {
+      dashboard: [
+        'Dashboard',
+        'Stato, attività e costi',
+        '\u003cbutton class="">Ultimi 30 giorni\u003c/button>',
+        '\u003cdiv class="g4">\u003csection class="card kpi">\u003csmall>Servizio\u003c/small>\u003cstrong>Operativo\u003c/strong>\u003csmall>2 client collegati\u003c/small>\u003c/section>\u003csection class="card kpi">\u003csmall>Thread attivi\u003c/small>\u003cstrong>12\u003c/strong>\u003csmall>3 sandbox accese\u003c/small>\u003c/section>\u003csection class="card kpi">\u003csmall>Costo del mese\u003c/small>\u003cstrong>€ 184\u003c/strong>\u003csmall>tetto € 400\u003c/small>\u003c/section>\u003csection class="card kpi">\u003csmall>Errori 24h\u003c/small>\u003cstrong>2\u003c/strong>\u003csmall>1 da controllare\u003c/small>\u003c/section>\u003c/div>\u003cdiv class="g2">\u003csection class="card">\u003ch3>Spesa per provider\u003c/h3>\u003cdiv class="bar">\u003cspan>Anthropic\u003c/span>\u003ci>\u003cb style="width:82%" class="hot">\u003c/b>\u003c/i>\u003cspan>€ 123 / 150\u003c/span>\u003c/div>\u003cdiv class="bar">\u003cspan>OpenAI\u003c/span>\u003ci>\u003cb style="width:31%" class="">\u003c/b>\u003c/i>\u003cspan>€ 47 / 150\u003c/span>\u003c/div>\u003cdiv class="bar">\u003cspan>OpenRouter\u003c/span>\u003ci>\u003cb style="width:14%" class="">\u003c/b>\u003c/i>\u003cspan>€ 14 / 100\u003c/span>\u003c/div>\u003csmall>OpenCode Go: abbonamento, solo uso (64 run)\u003c/small>\u003c/section>\u003csection class="card">\u003ch3>Avvisi\u003c/h3>\u003cp>\u003cspan class="b warn">▲ 82%\u003c/span> Anthropic vicino al tetto\u003c/p>\u003cp>\u003cspan class="b warn">▲\u003c/span> PostHog: chiave scaduta\u003c/p>\u003c/section>\u003c/div>\u003csection class="card">\u003ch3>Sandbox accese\u003c/h3>\u003ctable>\u003ctr>\u003cth>Thread\u003c/th>\u003cth>Ambiente\u003c/th>\u003cth>Repo\u003c/th>\u003cth>Inattiva da\u003c/th>\u003cth>\u003c/th>\u003c/tr>\u003ctr>\u003ctd>#eng · Fix login\u003c/td>\u003ctd>pi · EC2\u003c/td>\u003ctd>learnn\u003c/td>\u003ctd>2 min\u003c/td>\u003ctd>\u003cbutton class="">Spegni\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>#data · Report churn\u003c/td>\u003ctd>Managed Agents\u003c/td>\u003ctd>website\u003c/td>\u003ctd>14 min\u003c/td>\u003ctd>\u003cbutton class="">Spegni\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Telegram · Release\u003c/td>\u003ctd>pi · EC2\u003c/td>\u003ctd>learnn-tag\u003c/td>\u003ctd>1 min\u003c/td>\u003ctd>\u003cbutton class="">Spegni\u003c/button>\u003c/td>\u003c/tr>\u003c/table>\u003c/section>',
+      ],
+      providers: [
+        'Provider AI',
+        'Chiavi, modelli ammessi e tetti di spesa',
+        '\u003cbutton class="p">+ Aggiungi provider\u003c/button>',
+        '\u003csection class="card">\u003ch3>Provider\u003c/h3>\u003ctable>\u003ctr>\u003cth>Provider\u003c/th>\u003cth>Accesso\u003c/th>\u003cth>Modelli ammessi\u003c/th>\u003cth>Tetto mensile\u003c/th>\u003cth>Stato\u003c/th>\u003cth>\u003c/th>\u003c/tr>\u003ctr>\u003ctd>Anthropic\u003c/td>\u003ctd>API key ••••7f2a\u003c/td>\u003ctd>Opus, Sonnet, Haiku\u003c/td>\u003ctd>€ 150\u003c/td>\u003ctd>\u003cspan class="b ok">● attivo\u003c/span>\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>OpenAI\u003c/td>\u003ctd>API key ••••19cd\u003c/td>\u003ctd>GPT, Codex\u003c/td>\u003ctd>€ 150\u003c/td>\u003ctd>\u003cspan class="b ok">● attivo\u003c/span>\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>OpenRouter\u003c/td>\u003ctd>API key ••••a001\u003c/td>\u003ctd>6 modelli\u003c/td>\u003ctd>€ 100\u003c/td>\u003ctd>\u003cspan class="b ok">● attivo\u003c/span>\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>OpenCode Go\u003c/td>\u003ctd>Abbonamento (ambiente)\u003c/td>\u003ctd>Modelli aperti\u003c/td>\u003ctd>—\u003c/td>\u003ctd>\u003cspan class="b ok">● attivo\u003c/span>\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003c/table>\u003csmall>Le chiavi si possono sostituire, mai rileggere.\u003c/small>\u003c/section>',
+      ],
+      envs: [
+        'Ambienti',
+        'Coding agent + provider + impostazioni della sandbox',
+        '\u003cbutton class="p">+ Nuovo ambiente\u003c/button>',
+        '\u003cdiv class="g2">\u003csection class="card">\u003ch3>pi · EC2 \u003cspan class="b ok">default org\u003c/span>\u003c/h3>\u003cp>pi.dev · OpenCode Go · effort medium\u003c/p>\u003cp>Rete: \u003cb>limitata\u003c/b>\u003c/p>\u003cp>Spegnimento dopo 30 min\u003c/p>\u003cbutton class="">Modifica\u003c/button>\u003c/section>\u003csection class="card">\u003ch3>Managed Agents\u003c/h3>\u003cp>Claude · API key Anthropic · effort high\u003c/p>\u003cp>Rete: \u003cb>limitata\u003c/b>\u003c/p>\u003cp>Spegnimento automatico\u003c/p>\u003cbutton class="">Modifica\u003c/button>\u003c/section>\u003c/div>\u003csection class="card">\u003ch3>Modifica: pi · EC2\u003c/h3>\u003cdiv class="g2">\u003cdiv>\u003clabel>Agent\u003cselect >\u003coption>pi.dev\u003c/option>\u003coption>Claude Code (API key)\u003c/option>\u003c/select>\u003c/label>\u003clabel>Provider\u003cselect >\u003coption>OpenCode Go\u003c/option>\u003coption>Anthropic\u003c/option>\u003coption>OpenAI\u003c/option>\u003c/select>\u003c/label>\u003clabel>Modello di default\u003cselect >\u003coption>GLM\u003c/option>\u003coption>Sonnet\u003c/option>\u003c/select>\u003c/label>\u003clabel>Effort\u003cselect >\u003coption>medium\u003c/option>\u003coption>low\u003c/option>\u003coption>high\u003c/option>\u003c/select>\u003c/label>\u003c/div>\u003cdiv>\u003clabel>Rete\u003cselect >\u003coption>Limitata\u003c/option>\u003coption>Nessuna\u003c/option>\u003coption>Completa\u003c/option>\u003c/select>\u003c/label>\u003clabel>Domini consentiti\u003ctextarea>github.com, registry.npmjs.org\u003c/textarea>\u003c/label>\u003clabel>Script di setup\u003ctextarea>pnpm install\u003c/textarea>\u003c/label>\u003clabel>Variabili (non segrete)\u003ctextarea>NODE_ENV=test\u003c/textarea>\u003c/label>\u003c/div>\u003c/div>\u003cbutton class="p">Salva\u003c/button>\u003c/section>',
+      ],
+      connectors: [
+        'Connectors',
+        'Servizi collegati tramite MCP, con chiavi condivise',
+        '\u003cbutton class="p">+ Server MCP\u003c/button>',
+        '\u003cdiv class="g3">\u003csection class="card">\u003ch3>Linear\u003c/h3>\u003cspan class="b ok">● attivo\u003c/span>\u003cp>18 tool · 1 di scrittura abilitato\u003c/p>\u003cbutton class="">Configura\u003c/button>\u003c/section>\u003csection class="card">\u003ch3>PostHog\u003c/h3>\u003cspan class="b warn">▲ chiave scaduta\u003c/span>\u003cp>9 tool · sola lettura\u003c/p>\u003cbutton class="p">Aggiorna chiave\u003c/button>\u003c/section>\u003csection class="card">\u003ch3>Notion\u003c/h3>\u003cspan class="b">○ spento\u003c/span>\u003cp>Dal catalogo\u003c/p>\u003cbutton class="">Attiva\u003c/button>\u003c/section>\u003c/div>\u003csection class="card">\u003ch3>Linear · tool e permessi\u003c/h3>\u003ctable>\u003ctr>\u003cth>Tool\u003c/th>\u003cth>Tipo\u003c/th>\u003cth>Abilitato\u003c/th>\u003c/tr>\u003ctr>\u003ctd>list_issues\u003c/td>\u003ctd>lettura\u003c/td>\u003ctd>\u003cinput type="checkbox" checked>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>get_issue\u003c/td>\u003ctd>lettura\u003c/td>\u003ctd>\u003cinput type="checkbox" checked>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>create_issue\u003c/td>\u003ctd>\u003cb>scrittura\u003c/b>\u003c/td>\u003ctd>\u003cinput type="checkbox" checked>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>delete_issue\u003c/td>\u003ctd>\u003cb>scrittura\u003c/b>\u003c/td>\u003ctd>\u003cinput type="checkbox">\u003c/td>\u003c/tr>\u003c/table>\u003cp>Canali: #eng, #product\u003c/p>\u003c/section>',
+      ],
+      plugins: [
+        'Plugins e Agents',
+        'Pacchetti di skill e coding agent',
+        '\u003cbutton class="p">+ Marketplace git\u003c/button>',
+        '\u003csection class="card">\u003ch3>Marketplace\u003c/h3>\u003ctable>\u003ctr>\u003cth>Sorgente\u003c/th>\u003cth>Versione fissata\u003c/th>\u003cth>\u003c/th>\u003c/tr>\u003ctr>\u003ctd>github.com/learnn-com/skills\u003c/td>\u003ctd>a1b2c3d\u003c/td>\u003ctd>\u003cbutton class="">Aggiorna\u003c/button>\u003c/td>\u003c/tr>\u003c/table>\u003c/section>\u003cdiv class="g3">\u003csection class="card">\u003ch3>pair-next\u003c/h3>\u003cspan class="b ok">● attivo\u003c/span>\u003cp>3 skill · tutti i canali\u003c/p>\u003c/section>\u003csection class="card">\u003ch3>release-notes\u003c/h3>\u003cspan class="b ok">● attivo\u003c/span>\u003cp>1 skill · #product\u003c/p>\u003c/section>\u003csection class="card">\u003ch3>data-analyst\u003c/h3>\u003cspan class="b">○ spento\u003c/span>\u003cp>2 skill\u003c/p>\u003cbutton class="">Attiva\u003c/button>\u003c/section>\u003c/div>\u003csection class="card">\u003ch3>Agents installati\u003c/h3>\u003ctable>\u003ctr>\u003cth>Agent\u003c/th>\u003cth>Stato\u003c/th>\u003c/tr>\u003ctr>\u003ctd>pi.dev \u003cspan class="b ok">default\u003c/span>\u003c/td>\u003ctd>\u003cspan class="b ok">● attivo\u003c/span>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Claude Code (API key)\u003c/td>\u003ctd>\u003cspan class="b">○ spento\u003c/span>\u003c/td>\u003c/tr>\u003c/table>\u003c/section>',
+      ],
+      channels: [
+        'Canali',
+        'Repo, default e accessi per canale',
+        '\u003cbutton class="p">+ Collega canale\u003c/button>',
+        '\u003csection class="card">\u003ch3>Canali\u003c/h3>\u003ctable>\u003ctr>\u003cth>Canale\u003c/th>\u003cth>Client\u003c/th>\u003cth>Repo ammessi (* default)\u003c/th>\u003cth>Ambiente\u003c/th>\u003cth>Connectors\u003c/th>\u003cth>\u003c/th>\u003c/tr>\u003ctr>\u003ctd>#eng\u003c/td>\u003ctd>Slack · Learnn\u003c/td>\u003ctd>learnn*, website\u003c/td>\u003ctd>pi · EC2\u003c/td>\u003ctd>Linear\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>#data\u003c/td>\u003ctd>Slack · Learnn\u003c/td>\u003ctd>website\u003c/td>\u003ctd>Managed Agents\u003c/td>\u003ctd>PostHog\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Release\u003c/td>\u003ctd>Telegram\u003c/td>\u003ctd>learnn-tag*\u003c/td>\u003ctd>default org\u003c/td>\u003ctd>—\u003c/td>\u003ctd>\u003cbutton class="">Modifica\u003c/button>\u003c/td>\u003c/tr>\u003c/table>\u003csmall>Il repo di default è facoltativo.\u003c/small>\u003c/section>',
+      ],
+      users: [
+        'Utenti e ruoli',
+        'Accesso Google limitato al dominio aziendale',
+        '',
+        '\u003csection class="card">\u003ch3>Utenti\u003c/h3>\u003ctable>\u003ctr>\u003cth>Utente\u003c/th>\u003cth>Account chat\u003c/th>\u003cth>Ruolo\u003c/th>\u003c/tr>\u003ctr>\u003ctd>Utente A\u003c/td>\u003ctd>Slack, Telegram\u003c/td>\u003ctd>Admin org\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Utente B\u003c/td>\u003ctd>Slack\u003c/td>\u003ctd>Admin di #eng\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Utente C\u003c/td>\u003ctd>non collegato\u003c/td>\u003ctd>Membro\u003c/td>\u003c/tr>\u003c/table>\u003c/section>\u003csection class="card">\u003ch3>Cosa può fare ogni ruolo\u003c/h3>\u003ctable>\u003ctr>\u003cth>\u003c/th>\u003cth>Membro\u003c/th>\u003cth>Admin canale\u003c/th>\u003cth>Admin org\u003c/th>\u003c/tr>\u003ctr>\u003ctd>Tune del thread\u003c/td>\u003ctd>✓\u003c/td>\u003ctd>✓\u003c/td>\u003ctd>✓\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Default del canale\u003c/td>\u003ctd>—\u003c/td>\u003ctd>✓ (propri)\u003c/td>\u003ctd>✓\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Default dell’org\u003c/td>\u003ctd>—\u003c/td>\u003ctd>—\u003c/td>\u003ctd>✓\u003c/td>\u003c/tr>\u003ctr>\u003ctd>Provider, chiavi, ruoli\u003c/td>\u003ctd>—\u003c/td>\u003ctd>—\u003c/td>\u003ctd>✓\u003c/td>\u003c/tr>\u003c/table>\u003c/section>',
+      ],
+      tune: [
+        'Tune',
+        '#eng · thread “Fix login”',
+        '\u003cbutton class="p">Salva\u003c/button>',
+        '\u003cdiv class="g2">\u003csection class="card">\u003ch3>Prima della sandbox\u003c/h3>\u003clabel>Ambiente\u003cselect >\u003coption>pi · EC2 (default canale)\u003c/option>\u003coption>Managed Agents\u003c/option>\u003c/select>\u003c/label>\u003clabel>Modello\u003cselect >\u003coption>GLM\u003c/option>\u003coption>Sonnet\u003c/option>\u003coption>Opus\u003c/option>\u003c/select>\u003c/label>\u003clabel>Effort\u003cselect >\u003coption>medium\u003c/option>\u003coption>low\u003c/option>\u003coption>high\u003c/option>\u003c/select>\u003c/label>\u003clabel>Repo\u003cselect >\u003coption>learnn\u003c/option>\u003coption>website\u003c/option>\u003coption>nessuno\u003c/option>\u003c/select>\u003c/label>\u003clabel>Connectors\u003cbr>\u003cinput type="checkbox" checked> Linear \u003cinput type="checkbox"> PostHog\u003c/label>\u003c/section>\u003csection class="card">\u003ch3>Sandbox creata \u003cspan class="b warn">bloccato\u003c/span>\u003c/h3>\u003clabel>Ambiente\u003cselect disabled>\u003coption>Managed Agents\u003c/option>\u003c/select>\u003c/label>\u003clabel>Modello\u003cselect disabled>\u003coption>Opus\u003c/option>\u003c/select>\u003c/label>\u003clabel>Effort\u003cselect disabled>\u003coption>high\u003c/option>\u003c/select>\u003c/label>\u003cp>\u003csmall>Su Managed Agents modello ed effort restano fissi. Su pi si possono cambiare. Per un altro ambiente apri un nuovo thread.\u003c/small>\u003c/p>\u003c/section>\u003c/div>',
+      ],
+    }
+    function r() {
+      const q = location.hash.slice(1),
+        k = S[q] ? q : 'dashboard',
+        s = S[k]
+      document.querySelector('main').innerHTML =
+        '<header><div><h1>' + s[0] + '</h1><p>' + s[1] + '</p></div>' + s[2] + '</header>' + s[3]
+      document
+        .querySelectorAll('aside a')
+        .forEach(a => (a.className = a.dataset.k === k ? 'on' : ''))
+    }
+    onhashchange = r
+    r()
+  </script>
+</html>

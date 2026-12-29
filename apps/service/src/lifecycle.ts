@@ -10,7 +10,7 @@ import {
 } from '@learnn/collaboration'
 import type { SandboxProvider } from '@learnn/execution'
 import { archiveRun, hasVerifiedManifest, type ObjectStore } from '@learnn/integrity'
-import { archiveThread, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
+import { archiveThread, jobKey, type LifecycleDeps, type QuestionBroker } from '@learnn/session'
 import type { IntegrityStore } from '@learnn/shared'
 import { objectStoreFromEnv } from './sandbox-result.js'
 
@@ -74,6 +74,8 @@ export function closeClick(o: {
   save: LifecycleDeps['save']
   commandAllowlist: readonly string[]
   publish: (q: Question, text: string) => Promise<void>
+  /** Ends the sandbox that waits for the thread's next run; false when none waits. */
+  endSandbox?: (q: Question) => Promise<boolean>
   onError: (error: unknown) => void
 }) {
   return {
@@ -87,8 +89,9 @@ export function closeClick(o: {
               jobs: o.jobs,
               save: job => o.save(job, q.channelId),
               publish: text => o.publish(q, text),
+              endSandbox: async () => (await o.endSandbox?.(q)) ?? false,
             },
-            q.threadTs,
+            jobKey(q),
           )
         } else await o.publish(q, presentCloseCancelled())
       } catch (error) {

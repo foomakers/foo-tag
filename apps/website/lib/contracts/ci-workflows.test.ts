@@ -28,6 +28,7 @@ describe('CI runs the website gates', () => {
     for (const c of [
       'pnpm --filter @learnn/brand ct',
       'pnpm --filter @learnn/website ct',
+      'pnpm --filter @learnn/console ct',
       'pnpm --filter @learnn/website e2e',
       'pnpm --filter @learnn/website docs:staleness',
     ])

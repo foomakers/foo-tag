@@ -4,7 +4,7 @@ import {
   presentUnauthorized,
   presentUnauthorizedCommand,
 } from '@learnn/collaboration'
-import { setLimit, setTariff } from '@learnn/session'
+import { jobKey, setLimit, setTariff } from '@learnn/session'
 import { isClassifyPrompt, recordingLogger } from '@learnn/session/test-utils'
 import type { ChannelMessage } from '@learnn/shared'
 import {
@@ -200,7 +200,7 @@ it('preserves ordinary command and active-job queue handling before passive usef
   await send(command)
   expect(publisher.replies.at(-1)?.text).toMatch(/Conversation status/)
 
-  core.jobControl.jobs.set(root.ts, {
+  core.jobControl.jobs.set(jobKey(thread), {
     status: 'open',
     blocks: [],
     activeRunId: 'active-run',

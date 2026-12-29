@@ -2,11 +2,13 @@
 
 ## Status
 
-Accepted
+Accepted (amended 2026-12-25 — [ADR-024](./adr-024-agents-plugin-model.md) defines Docker agents sharing a provider, following [ADR-019](./adr-019-environments.md) and [ADR-021](./adr-021-sandbox-start-from-environment.md))
+
+Amended by [ADR-025](./adr-025-sandbox-outlives-its-run.md) for sandbox reuse across runs.
 
 ## Date
 
-2026-10-27
+2026-10-27 (amended 2026-12-24 and 2026-12-25)
 
 ## Context
 
@@ -30,11 +32,13 @@ Accepted
 
 ### Option 3: Provider abstraction with both, Managed Agents first
 
-- **Description**: the `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations, `managed-agents` and `docker-pi`, selected by configuration (global, overridable per channel).
+- **Description**: the `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations, `managed-agents` and `docker-pi`, selected by configuration (global, overridable per channel). _Amended by [ADR-021](./adr-021-sandbox-start-from-environment.md): the agent of the thread's effective environment selects; the configuration seeds the environments once and decides only without any._
 - **Pros**: early delivery with Managed Agents; Docker + pi stays available for multi-model and data-locality needs.
 - **Cons**: two implementations to keep behind one contract.
 
 ## Decision
+
+Under [ADR-024](./adr-024-agents-plugin-model.md), an agent is a definition. Pi and Claude Code share the `docker-pi` provider with separate images, commands and event adapters. Managed Agents needs no image.
 
 Option 3. `managed-agents` is the first provider released; `docker-pi` follows. Invariants for both providers:
 

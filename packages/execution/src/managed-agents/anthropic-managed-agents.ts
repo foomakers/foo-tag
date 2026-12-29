@@ -1,13 +1,20 @@
+import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { memoryTool } from '../propose-memory.js'
 import { PromptDeliveryUnknownError } from '../sandbox-provider.js'
 import { ANTHROPIC_BETA_HEADER_NAME, MANAGED_AGENTS_BETA_HEADER } from './beta.js'
+import { cloudNetworking, type CloudNetworking } from './networking.js'
+import { captureCommand, downloadPatch, PATCH_MOUNT, uploadPatch } from './patch.js'
 import {
   ManagedAgentsSessionError,
   type HistoryEntry,
   type ManagedAgentsEvent,
   type ManagedAgentsSdk,
   type ManagedAgentsSession,
+  type ProvisionEnvironmentRequest,
   type SessionDefinition,
+  type ToolCall,
 } from './sdk.js'
 
 /** The minimal response shape the wrapper consumes — satisfied by the global `fetch`. */
@@ -22,7 +29,7 @@ export interface FetchInit {
   readonly signal?: AbortSignal
   readonly method?: string
   readonly headers?: Record<string, string>
-  readonly body?: string
+  readonly body?: string | FormData
 }
 
 /** The injectable transport (default: global `fetch`); tests pass a fake to capture requests. */
@@ -33,7 +40,7 @@ export interface AnthropicManagedAgentsOptions {
   readonly agentId: string
   readonly environmentId: string
   /** Repository-scoped read grant for private checkouts only. */
-  readonly githubReadToken?: string | undefined
+  readonly githubReadToken?: string | ((repo: string) => Promise<string | undefined>) | undefined
   /** Managed Agents API base (default Anthropic cloud). */
   readonly baseUrl?: string
   /** Anthropic API version header. */
@@ -42,10 +49,10 @@ export interface AnthropicManagedAgentsOptions {
   readonly fetch?: FetchLike
 }
 
-const DEFAULT_BASE_URL = 'https://api.anthropic.com'
+export const DEFAULT_BASE_URL = 'https://api.anthropic.com'
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01'
 
-const defaultFetch: FetchLike = (url, init) => {
+export const defaultFetch: FetchLike = (url, init) => {
   const globalFetch = (globalThis as { fetch?: FetchLike }).fetch
   if (globalFetch === undefined) {
     throw new ManagedAgentsSessionError('no fetch transport available')
@@ -53,13 +60,11 @@ const defaultFetch: FetchLike = (url, init) => {
   return globalFetch(url, init)
 }
 
-function field(value: unknown, key: string): unknown {
+export function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)[key]
     : undefined
 }
-
-type ProposalEvent = Extract<ManagedAgentsEvent, { type: 'memory-proposal' }>
 
 function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
@@ -74,22 +79,18 @@ function requiredCalls(record: Record<string, unknown>): string[] {
     : []
 }
 
-function memoryCall(record: Record<string, unknown>): ProposalEvent | null {
-  return record['name'] === memoryTool.name &&
-    typeof record['id'] === 'string' &&
-    record['id'] !== ''
-    ? { type: 'memory-proposal', id: record['id'], input: record['input'] }
-    : null
+function toolCall({ id, name, input }: Record<string, unknown>): ToolCall | null {
+  if (typeof id !== 'string' || !id || typeof name !== 'string' || !name) return null
+  return name === memoryTool.name
+    ? { type: 'memory-proposal', id, input }
+    : { type: 'connector-call', id, name, input }
 }
 
 /** Older events omit permission. Dispatch those only when the session requests their results. */
-function* pendingCalls(
-  raw: unknown,
-  pending: Map<string, ProposalEvent>,
-): Generator<ProposalEvent> {
+function* pendingCalls(raw: unknown, pending: Map<string, ToolCall>): Generator<ToolCall> {
   const record = recordOf(raw)
   if (record['type'] === 'agent.custom_tool_use') {
-    const call = memoryCall(record)
+    const call = toolCall(record)
     if (call) {
       if (record['evaluated_permission'] === undefined) pending.set(call.id, call)
       else pending.delete(call.id)
@@ -170,12 +171,86 @@ function sessionEvent(raw: unknown, type: unknown): ManagedAgentsEvent | null {
     case 'session.status_terminated':
       return { type: 'failed', reason: type }
     case 'agent.custom_tool_use':
-      return field(raw, 'evaluated_permission') === 'allow' ? memoryCall(recordOf(raw)) : null
+      return field(raw, 'evaluated_permission') === 'allow' ? toolCall(recordOf(raw)) : null
     case 'session.error':
       return sessionError(field(raw, 'error'))
     default:
       return null
   }
+}
+
+function sessionAgent(id: string, { tools, model, pluginSkills }: SessionDefinition['agent']) {
+  const skills = pluginSkills?.map(({ skillId, version }) => ({
+    ...{ type: 'custom', skill_id: skillId, version },
+  }))
+  return tools || model || skills ? { type: 'agent_with_overrides', id, tools, model, skills } : id
+}
+
+/** The API may return the hosts in another order. */
+function sameNetworking(applied: unknown, asked: CloudNetworking): boolean {
+  const sorted = (networking: unknown) => {
+    const hosts = field(networking, 'allowed_hosts')
+    return Array.isArray(hosts)
+      ? { ...recordOf(networking), allowed_hosts: [...hosts].sort() }
+      : networking
+  }
+  return isDeepStrictEqual(sorted(applied), sorted(asked))
+}
+
+const setupStops = new Set([
+  'agent.custom_tool_use',
+  'agent.mcp_tool_use',
+  'session.error',
+  'session.status_terminated',
+  'session.deleted',
+  'user.interrupt',
+])
+
+// Only the server's result for the exact foreground command can confirm setup.
+function confirmedStep(events: unknown[], command: string) {
+  const steps: Record<string, unknown>[] = []
+  for (const raw of events) {
+    const event = recordOf(raw)
+    const type = event['type']
+    if (typeof type !== 'string' || setupStops.has(type))
+      throw new ManagedAgentsSessionError('setup interrupted')
+    if (['agent.tool_use', 'agent.tool_result'].includes(type)) steps.push(event)
+    if (type === 'session.status_idle') {
+      const id = event['id']
+      if (
+        typeof id === 'string' &&
+        toManagedAgentsEvent(raw)?.type === 'completed' &&
+        setupSucceeded(steps, command)
+      )
+        return { cursor: id, content: field(steps[1], 'content') }
+      throw new ManagedAgentsSessionError('unconfirmed setup')
+    }
+  }
+  return undefined
+}
+
+function setupSucceeded(steps: Record<string, unknown>[], command: string) {
+  const [call, result] = steps
+  if (!call || !result || steps.length !== 2) return false
+  const id = call['id']
+  return (
+    call['type'] === 'agent.tool_use' &&
+    typeof id === 'string' &&
+    id !== '' &&
+    isSetupCall(call['name'], call['input'], command) &&
+    result['type'] === 'agent.tool_result' &&
+    result['tool_use_id'] === id &&
+    result['is_error'] === false
+  )
+}
+
+function isSetupCall(name: unknown, input: unknown, command: string) {
+  const args = recordOf(input)
+  return (
+    name === 'bash' &&
+    args['command'] === command &&
+    Object.keys(args).every(key => ['command', 'description', 'timeout'].includes(key))
+  )
 }
 
 /** Parse a `data:`-framed SSE body into the JSON payloads it carries, in order. */
@@ -223,20 +298,21 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
   }
 
   async openSession(definition: SessionDefinition): Promise<ManagedAgentsSession> {
-    const { repo, commit } = definition.environment
-    const { tools } = definition.agent
+    const { repo, commit, cloudId } = definition.environment
+    const { patchFileId } = definition
+    const grant = this.options.githubReadToken
+    const token = typeof grant === 'function' ? await grant(repo) : grant
     const response = await this.post('/v1/sessions', {
-      agent: tools
-        ? { type: 'agent_with_overrides', id: this.options.agentId, tools }
-        : this.options.agentId,
-      environment_id: this.options.environmentId,
+      agent: sessionAgent(this.options.agentId, definition.agent),
+      environment_id: cloudId ?? this.options.environmentId,
       resources: [
         {
           type: 'github_repository',
           url: `https://github.com/${repo}`,
           checkout: { type: 'commit', sha: commit },
-          authorization_token: this.options.githubReadToken,
+          authorization_token: token,
         },
+        ...(patchFileId ? [{ type: 'file', file_id: patchFileId, mount_path: PATCH_MOUNT }] : []),
       ],
     })
     const sessionId = field(await response.json(), 'id')
@@ -249,6 +325,28 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
       throw new ManagedAgentsSessionError('managed-agents open returned no session id')
     }
     return { sessionId }
+  }
+
+  async provisionEnvironment({
+    cloudId,
+    name,
+    network,
+  }: ProvisionEnvironmentRequest): Promise<string> {
+    const networking = cloudNetworking(network)
+    const path = cloudId ? `/v1/environments/${encodeURIComponent(cloudId)}` : '/v1/environments'
+    const response = await this.post(path, { name, config: { type: 'cloud', networking } })
+    const answer = await response.json()
+    const id = field(answer, 'id')
+    const applied = field(field(answer, 'config'), 'networking')
+    if (
+      typeof id !== 'string' ||
+      !id.trim() ||
+      (cloudId !== undefined && id !== cloudId) ||
+      !sameNetworking(applied, networking)
+    ) {
+      throw new ManagedAgentsSessionError('managed-agents did not apply the network rules')
+    }
+    return id
   }
 
   async sendEvent(sessionId: string, text: string): Promise<void> {
@@ -305,16 +403,23 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     } catch (error) {
       // Only an explicit rejection rules out a turn starting before the reply was lost.
       const status = error instanceof ManagedAgentsSessionError ? error.reason : undefined
-      if (typeof status === 'number' && [400, 401, 403, 404, 413, 422, 429].includes(status)) {
+      if (
+        typeof status === 'number' &&
+        [400, 401, 403, 404, 409, 410, 413, 422, 429].includes(status)
+      ) {
         throw error
       }
       throw new PromptDeliveryUnknownError('Prompt delivery unconfirmed', { cause: error })
     }
   }
 
-  private async historyPage(path: string): Promise<unknown> {
+  private async historyPage(path: string, signal?: AbortSignal): Promise<unknown> {
     try {
-      const response = await this.request(path, { method: 'GET', headers: this.headers })
+      const response = await this.request(path, {
+        method: 'GET',
+        headers: this.headers,
+        ...(signal && { signal }),
+      })
       return await response.json()
     } catch {
       // Startup errors reach the channel. Keep the request URL and response body private.
@@ -348,25 +453,90 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
     body: AsyncIterable<Uint8Array>,
     failure: ManagedAgentsEvent | null,
   ): AsyncIterable<ManagedAgentsEvent> {
-    if (failure) {
-      yield failure
+    if (failure?.type === 'failed') {
+      yield { ...failure, beforeTurn: true }
       return
     }
     const decoder = rawDecoder()
     for await (const raw of parseSseData(body)) yield* decoder(raw)
   }
 
+  async runSetup(sessionId: string, command: string): Promise<string> {
+    return (await this.runStep(sessionId, command, AbortSignal.timeout(60_000))).cursor
+  }
+
+  private files(signal: AbortSignal): FetchLike {
+    // Files API with session scoping. FormData must supply its own multipart boundary.
+    const headers = {
+      'x-api-key': this.options.apiKey,
+      'anthropic-version': '2026-10-21',
+      [ANTHROPIC_BETA_HEADER_NAME]: MANAGED_AGENTS_BETA_HEADER,
+    }
+    return (path, init) => this.request(path, { ...init, headers, signal })
+  }
+
+  async uploadPatch(patch: string) {
+    return uploadPatch(this.files(AbortSignal.timeout(60_000)), patch)
+  }
+
+  async capturePatch(sessionId: string, baseCommit: string, maxBytes: number) {
+    const file = `${randomUUID()}.patch`
+    const command = captureCommand(baseCommit, file, maxBytes)
+    const signal = AbortSignal.timeout(60_000)
+    const { content } = await this.runStep(sessionId, command, signal, true)
+    const output = message(content, 'agent.message')
+    if (output?.type !== 'output') throw new ManagedAgentsSessionError('Missing patch digest')
+    return downloadPatch(this.files(signal), sessionId, {
+      file,
+      digest: output.text.trim(),
+      maxBytes,
+    })
+  }
+
+  private async runStep(
+    sessionId: string,
+    command: string,
+    signal: AbortSignal,
+    continued = false,
+  ) {
+    const prompt = `Run only this exact foreground Bash command in the repository, then end the turn:\n\n${command}`
+    await this.request(eventsPath(sessionId), {
+      method: 'POST',
+      headers: this.headers,
+      signal,
+      body: JSON.stringify({ events: [userMessage(prompt)] }),
+    })
+    for (;;) {
+      const history = await this.rawHistory(sessionId, signal)
+      // Capture commands carry a unique filename. An older turn cannot confirm this step.
+      const start = continued
+        ? history.findIndex(raw => {
+            const event = toManagedAgentsEvent(raw)
+            return event?.type === 'input-received' && event.text === prompt
+          })
+        : 0
+      const step = start >= 0 && confirmedStep(history.slice(start), command)
+      if (step) return step
+      await sleep(1000, undefined, { signal })
+    }
+  }
+
   async readHistory(sessionId: string): Promise<readonly HistoryEntry[]> {
-    const path = eventsPath(sessionId)
     const decoder = rawDecoder()
-    const entries: HistoryEntry[] = []
+    const events = await this.rawHistory(sessionId)
+    return events.flatMap<HistoryEntry>(raw => historyEntries(raw, decoder))
+  }
+
+  private async rawHistory(sessionId: string, signal?: AbortSignal) {
+    const path = eventsPath(sessionId)
+    const entries: unknown[] = []
     const query = new URLSearchParams()
     const seen = new Set<string>()
     for (;;) {
-      const page = await this.historyPage(query.size ? `${path}?${query}` : path)
+      const page = await this.historyPage(query.size ? `${path}?${query}` : path, signal)
       const data = field(page, 'data')
       if (!Array.isArray(data)) throw new ManagedAgentsSessionError('invalid session history')
-      for (const raw of data) entries.push(...historyEntries(raw, decoder))
+      entries.push(...data)
       const next = field(page, 'next_page')
       if (next === null || next === undefined) return entries
       if (typeof next !== 'string' || !next || seen.has(next)) {
@@ -402,7 +572,7 @@ export class AnthropicManagedAgentsSdk implements ManagedAgentsSdk {
  * requests their results, and a requires_action with no tool call at all is a failure.
  */
 function rawDecoder(): (raw: unknown) => ManagedAgentsEvent[] {
-  const pending = new Map<string, ProposalEvent>()
+  const pending = new Map<string, ToolCall>()
   let sawCall = false
   return raw => {
     sawCall ||= field(raw, 'type') === 'agent.custom_tool_use'

@@ -1,8 +1,11 @@
 import {
   UNAVAILABLE,
+  connectorCallRecordSchema,
   isTrackerId,
   parseTrackerId,
   type ChannelTrackerStore,
+  type ConnectorAuditLog,
+  type ConnectorCallRecord,
   type ConnectorReads,
   type ConnectorState,
   type ConnectorStateStore,
@@ -32,6 +35,26 @@ export const CONNECTOR_MIGRATIONS: readonly string[] = [
      status TEXT NOT NULL DEFAULT 'queued',
      created_at TEXT NOT NULL DEFAULT (datetime('now'))
    )`,
+  `CREATE TABLE IF NOT EXISTS connector_audit (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     channel_id TEXT NOT NULL,
+     thread_ts TEXT NOT NULL,
+     user_id TEXT NOT NULL,
+     connector TEXT NOT NULL,
+     tool TEXT NOT NULL,
+     outcome TEXT NOT NULL,
+     at TEXT NOT NULL
+   )`,
+  // The tracker answered for one repository of a channel (#161). Rows of the older
+  // `channel_trackers` do not name their repository, so they are not carried over.
+  `CREATE TABLE IF NOT EXISTS repository_trackers (
+     team_id TEXT NOT NULL,
+     channel_id TEXT NOT NULL,
+     repo TEXT NOT NULL,
+     tracker TEXT NOT NULL,
+     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+     PRIMARY KEY (team_id, channel_id, repo)
+   )`,
 ]
 
 export function runConnectorMigrations(db: Db): void {
@@ -52,6 +75,14 @@ const toState = (r: Row): ConnectorState => ({
   updatedAt: r.updated_at,
 })
 
+/** Synchronous, so a caller can include it in its transaction. */
+export function writeAvailable(db: Db, connector: string): void {
+  db.prepare(
+    `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
+         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
+  ).run(connector)
+}
+
 export class SqliteConnectorState implements ConnectorStateStore {
   constructor(private readonly db: Db) {}
 
@@ -65,12 +96,7 @@ export class SqliteConnectorState implements ConnectorStateStore {
   }
 
   async markAvailable(connector: string): Promise<void> {
-    this.db
-      .prepare(
-        `INSERT INTO connector_state (connector, status, reason) VALUES (?, 'available', NULL)
-         ON CONFLICT(connector) DO UPDATE SET status = 'available', reason = NULL, updated_at = datetime('now')`,
-      )
-      .run(connector)
+    writeAvailable(this.db, connector)
   }
 
   async get(connector: string): Promise<ConnectorState> {
@@ -173,21 +199,60 @@ export class SqliteWorkQueue implements WorkQueue {
 export class SqliteChannelTrackers implements ChannelTrackerStore {
   constructor(private readonly db: Db) {}
 
-  async get(teamId: string, channelId: string): Promise<TrackerId | undefined> {
+  async get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined> {
     const row = this.db
-      .prepare('SELECT tracker FROM channel_trackers WHERE team_id = ? AND channel_id = ?')
-      .get(teamId, channelId) as { tracker: string } | undefined
+      .prepare(
+        'SELECT tracker FROM repository_trackers WHERE team_id = ? AND channel_id = ? AND repo = ?',
+      )
+      .get(teamId, channelId, repo) as { tracker: string } | undefined
     const id = row && parseTrackerId(row.tracker)
     return id && isTrackerId(id) ? id : undefined
   }
 
-  async set(teamId: string, channelId: string, tracker: TrackerId): Promise<void> {
+  async set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO channel_trackers (team_id, channel_id, tracker) VALUES (?, ?, ?)
-         ON CONFLICT(team_id, channel_id) DO UPDATE SET tracker = excluded.tracker, updated_at = datetime('now')`,
+        `INSERT INTO repository_trackers (team_id, channel_id, repo, tracker) VALUES (?, ?, ?, ?)
+         ON CONFLICT(team_id, channel_id, repo) DO UPDATE SET tracker = excluded.tracker, updated_at = datetime('now')`,
       )
-      .run(teamId, channelId, tracker)
+      .run(teamId, channelId, repo, tracker)
+  }
+}
+
+export class SqliteConnectorAudit implements ConnectorAuditLog {
+  constructor(private readonly db: Db) {}
+
+  async append(record: ConnectorCallRecord): Promise<void> {
+    const r = connectorCallRecordSchema.parse(record)
+    this.db
+      .prepare(
+        `INSERT INTO connector_audit (channel_id, thread_ts, user_id, connector, tool, outcome, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(r.channelId, r.threadTs, r.userId, r.connector, r.tool, r.outcome, r.at)
+  }
+
+  async list(): Promise<ConnectorCallRecord[]> {
+    const rows = this.db.prepare(`SELECT * FROM connector_audit ORDER BY id`).all() as Array<{
+      channel_id: string
+      thread_ts: string
+      user_id: string
+      connector: string
+      tool: string
+      outcome: ConnectorCallRecord['outcome']
+      at: string
+    }>
+    return rows.map(r =>
+      connectorCallRecordSchema.parse({
+        channelId: r.channel_id,
+        threadTs: r.thread_ts,
+        userId: r.user_id,
+        connector: r.connector,
+        tool: r.tool,
+        outcome: r.outcome,
+        at: r.at,
+      }),
+    )
   }
 }
 
@@ -229,5 +294,6 @@ export function connectorsStore(db: Db): ConnectorsStore {
     queue: new SqliteWorkQueue(db),
     channelTrackers: new SqliteChannelTrackers(db),
     reads: connectorReads(db),
+    audit: new SqliteConnectorAudit(db),
   }
 }

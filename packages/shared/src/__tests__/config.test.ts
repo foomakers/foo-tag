@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_MIN_DISK_BYTES, DEFAULT_MIN_MEMORY_BYTES, loadConfig } from '../config.js'
+import {
+  DEFAULT_MIN_DISK_BYTES,
+  DEFAULT_MIN_MEMORY_BYTES,
+  hostConfig,
+  loadConfig,
+} from '../config.js'
 
 const validEnv = {
   SLACK_BOT_TOKEN: 'xoxb-1',
@@ -87,6 +92,16 @@ describe('loadConfig', () => {
   delete base.FOO_TAG_CHANNEL_ID
   delete base.FOO_TAG_REPO
 
+  it('accepts a chat-only channel alongside a bound one', () => {
+    const chat = { channelId: 'C3', allowlist: ['U3'], admins: [] }
+    const channels = JSON.stringify([chat, two[0]])
+    expect(loadConfig({ ...base, FOO_TAG_CHANNELS: channels }).channels[0]).toStrictEqual(chat)
+  })
+
+  it('still requires a repository for a legacy single channel', () => {
+    expect(() => loadConfig({ ...base, FOO_TAG_CHANNEL_ID: 'C1' })).toThrow(/repo/)
+  })
+
   it('loads two bindings from FOO_TAG_CHANNELS, each channel to its own repo', () => {
     const { channels } = loadConfig({ ...base, FOO_TAG_CHANNELS: JSON.stringify(two) })
     expect(channels.map(b => [b.channelId, b.repo])).toEqual([
@@ -119,7 +134,7 @@ describe('loadConfig', () => {
   })
 
   it('rejects an empty string value', () => {
-    expect(() => loadConfig({ ...validEnv, ANTHROPIC_API_KEY: '' })).toThrowError(/apiKey/)
+    expect(() => loadConfig({ ...validEnv, SLACK_BOT_TOKEN: '' })).toThrowError(/botToken/)
   })
 
   it('defaults the admission thresholds and accepts overrides', () => {
@@ -248,8 +263,16 @@ describe('loadConfig client matrix', () => {
     expect(cfg.channel.botName).toBe('foo-tag')
   })
 
-  it('rejects no client at all', () => {
-    expect(() => loadConfig(withoutSlack)).toThrow(/slack|telegram/i)
+  it('accepts no client at all: the console connects one later (#174)', () => {
+    const cfg = loadConfig(withoutSlack)
+    expect([cfg.slack, cfg.telegram]).toEqual([undefined, undefined])
+    expect(cfg.channel).toEqual({ botUserId: '', botName: '' })
+  })
+
+  it('a host still needs a client: it has no console (#174)', () => {
+    expect(() => hostConfig(loadConfig(withoutSlack))).toThrow(/SLACK_.*TELEGRAM_/)
+    expect(hostConfig(loadConfig({ ...withoutSlack, ...telegram })).telegram).toBeDefined()
+    expect(hostConfig(loadConfig(validEnv))).toEqual(loadConfig(validEnv))
   })
 
   it('rejects a half-configured Telegram with the field path', () => {
@@ -269,5 +292,223 @@ describe('loadConfig client matrix', () => {
     expect(() => loadConfig({ ...validEnv, ...telegram, FOO_TAG_CHANNELS: bad })).toThrow(
       /allowlist/,
     )
+  })
+})
+
+describe('loadConfig without a provider key (#174)', () => {
+  const withoutProvider: NodeJS.ProcessEnv = {
+    ...validEnv,
+    ANTHROPIC_API_KEY: undefined,
+    ANTHROPIC_MODEL: undefined,
+  }
+
+  it('accepts neither key nor model: the console adds the first provider', () => {
+    const cfg = loadConfig(withoutProvider)
+    expect([cfg.anthropic, cfg.openai, cfg.openrouter]).toEqual([undefined, undefined, undefined])
+    expect(cfg.providers).toBeUndefined()
+  })
+
+  it.each([undefined, '', '  '])('keeps the model listed when the key is %j', key => {
+    const cfg = loadConfig({ ...validEnv, ANTHROPIC_API_KEY: key })
+    expect(cfg.anthropic).toBeUndefined()
+    expect(cfg.providers?.defaultModel).toBe('claude-x')
+  })
+
+  it('rejects a key without its model', () => {
+    expect(() => loadConfig({ ...withoutProvider, ANTHROPIC_API_KEY: 'sk-1' })).toThrow(/model/)
+  })
+
+  it('a host still needs the Anthropic key', () => {
+    expect(() => hostConfig(loadConfig(withoutProvider))).toThrow(/ANTHROPIC_API_KEY/)
+  })
+})
+
+describe('GitHub App configuration', () => {
+  const legacy = {
+    ...validEnv,
+    GITHUB_TOKEN: 'legacy',
+    GITHUB_ISSUES_WRITE_TOKEN: 'write',
+    ANTHROPIC_GITHUB_READ_TOKEN: 'mount',
+  }
+
+  it('keeps token mode until the app is configured', () => {
+    expect(loadConfig(legacy).github).toEqual({
+      token: 'legacy',
+      mountToken: 'mount',
+      issueWriteToken: 'write',
+    })
+    expect(
+      loadConfig({
+        ...legacy,
+        GITHUB_APP_ID: '123',
+        GITHUB_APP_PRIVATE_KEY: 'first\\nsecond',
+      }).github,
+    ).toEqual({ app: { id: '123', privateKey: 'first\nsecond' } })
+  })
+
+  it.each([
+    [{ GITHUB_APP_ID: '123' }, 'GITHUB_APP_PRIVATE_KEY'],
+    [{ GITHUB_APP_PRIVATE_KEY: 'key' }, 'GITHUB_APP_ID'],
+    [{ GITHUB_APP_ID: 'bad', GITHUB_APP_PRIVATE_KEY: 'key' }, 'GITHUB_APP_ID'],
+    [{ GITHUB_APP_ID: '123', GITHUB_APP_PRIVATE_KEY: ' ' }, 'GITHUB_APP_PRIVATE_KEY'],
+  ] as const)('rejects partial or malformed credentials without falling back (%s)', (env, name) => {
+    expect(() => loadConfig({ ...legacy, ...env })).toThrow(name)
+  })
+})
+
+describe('loadConfig providers', () => {
+  const keys = { OPENAI_API_KEY: 'sk-openai-1', OPENROUTER_API_KEY: 'sk-or-1' }
+  const anthropic = { id: 'claude-x', provider: 'anthropic' }
+  const openai = { id: 'gpt-x', provider: 'openai', inputLimit: 1000 }
+  const openrouter = { id: 'vendor/m', provider: 'openrouter', inputLimit: 500, effort: true }
+  const settings = (s: object) =>
+    JSON.stringify({ models: [anthropic], defaultModel: 'claude-x', ...s })
+  const load = (s: object, extra: NodeJS.ProcessEnv = keys) =>
+    loadConfig({ ...validEnv, ...extra, FOO_TAG_PROVIDERS: settings(s) })
+
+  it('reads keys and the three providers from the environment', () => {
+    const cfg = load({
+      models: [anthropic, openai, openrouter],
+      defaultModel: 'gpt-x',
+      defaultEffort: 'high',
+    })
+    expect(cfg.openai?.apiKey).toBe('sk-openai-1')
+    expect(cfg.openrouter?.apiKey).toBe('sk-or-1')
+    expect(cfg.providers).toEqual({
+      models: [anthropic, openai, openrouter],
+      defaultModel: 'gpt-x',
+      defaultEffort: 'high',
+    })
+  })
+
+  it('derives one Anthropic model from ANTHROPIC_MODEL when settings are unset', () => {
+    const cfg = loadConfig(validEnv)
+    expect(cfg.providers?.defaultModel).toBe('claude-x')
+    expect(cfg.providers?.models).toHaveLength(1)
+    expect(cfg.providers?.models[0]).toMatchObject({ id: 'claude-x', provider: 'anthropic' })
+    expect(cfg.providers?.models[0]?.effort ?? false).toBe(false)
+    expect(cfg.providers?.defaultEffort).toBeUndefined()
+    expect(cfg.openai).toBeUndefined()
+    expect(cfg.openrouter).toBeUndefined()
+  })
+
+  it('leaves config.anthropic unchanged', () => {
+    const expected = { apiKey: 'sk-1', model: 'claude-x' }
+    expect(loadConfig(validEnv).anthropic).toEqual(expected)
+    expect(load({ models: [anthropic, openai], defaultModel: 'gpt-x' }).anthropic).toEqual(expected)
+  })
+
+  it.each(['', '  '])('treats a blank key (%j) as provider off', blank => {
+    const env = { OPENAI_API_KEY: blank, OPENROUTER_API_KEY: blank }
+    expect(load({}, env).openai).toBeUndefined()
+    expect(load({}, env).openrouter).toBeUndefined()
+    expect(() => load({ models: [anthropic, openai] }, env)).toThrow(/openai/)
+  })
+
+  it.each([
+    ['duplicate model id', { models: [anthropic, { ...openai, id: 'claude-x' }] }, /duplicate/],
+    ['default not listed', { defaultModel: 'nope' }, /defaultModel/],
+    ['no models', { models: [] }, /models/],
+    ['unknown effort', { defaultEffort: 'max' }, /defaultEffort/],
+    ['unknown provider', { models: [{ id: 'm', provider: 'x' }], defaultModel: 'm' }, /provider/],
+    [
+      'non-Anthropic without input limit',
+      { models: [anthropic, { id: 'gpt-x', provider: 'openai' }] },
+      /inputLimit/,
+    ],
+    [
+      'non-positive input limit',
+      { models: [anthropic, { ...openai, inputLimit: 0 }] },
+      /inputLimit/,
+    ],
+    ['unknown field', { extra: 1 }, /extra/],
+  ])('rejects %s', (_name, s, field) => {
+    expect(() => load(s)).toThrow(field)
+  })
+
+  it('rejects a model listed for a provider without a key', () => {
+    expect(() => load({ models: [anthropic, openai] }, {})).toThrow(/openai/)
+    expect(() => load({ models: [anthropic, openrouter] }, { OPENAI_API_KEY: 'k' })).toThrow(
+      /openrouter/,
+    )
+  })
+
+  it('rejects a key-looking field in the settings without echoing it', () => {
+    const secret = 'sk-LEAKED-123'
+    const attempts = [
+      { apiKey: secret },
+      { models: [{ ...anthropic, apiKey: secret }] },
+      { models: [anthropic, { ...openai, apiKey: secret }], defaultModel: 'gpt-x' },
+    ]
+    for (const s of attempts) {
+      const err = String(expectThrown(() => load(s)))
+      expect(err).toMatch(/apiKey/)
+      expect(err).not.toContain(secret)
+    }
+  })
+
+  it('never puts the raw value or a key in error text', () => {
+    const marker = 'RAW-MARKER-9'
+    const bad = [
+      loadConfig.bind(null, { ...validEnv, FOO_TAG_PROVIDERS: `{${marker}` }),
+      () => load({ defaultModel: marker }),
+      () => load({ defaultEffort: marker }),
+      () => load({ models: [anthropic, { ...openai, id: marker }] }, {}),
+      () => load({ models: [anthropic, { ...openai, id: marker, inputLimit: marker }] }),
+    ]
+    for (const run of bad) {
+      const err = String(expectThrown(run))
+      expect(err).not.toContain(marker)
+      for (const key of ['sk-1', 'sk-openai-1', 'sk-or-1']) expect(err).not.toContain(key)
+    }
+    expect(String(expectThrown(bad[0]!))).toMatch(/FOO_TAG_PROVIDERS/)
+  })
+})
+
+function expectThrown(run: () => unknown): unknown {
+  try {
+    run()
+  } catch (e) {
+    return e instanceof Error ? e.message : e
+  }
+  throw new Error('expected to throw')
+}
+
+describe('loadConfig connectors', () => {
+  const linear = { id: 'linear', preset: 'linear', keyRef: 'LINEAR_MCP_KEY' }
+  const load = (connectors: unknown, enabled?: string[]) =>
+    loadConfig({
+      ...validEnv,
+      FOO_TAG_CONNECTORS: typeof connectors === 'string' ? connectors : JSON.stringify(connectors),
+      FOO_TAG_CHANNELS: JSON.stringify([{ channelId: 'C1', connectors: enabled }]),
+    })
+
+  it('loads definitions and the ids each channel enables', () => {
+    const config = load([linear], ['linear'])
+    expect(config.connectors).toEqual([linear])
+    expect(config.channels[0]?.connectors).toEqual(['linear'])
+  })
+
+  it('leaves the configuration unchanged when no Connector is defined', () => {
+    const config = loadConfig(validEnv)
+    expect(config).not.toHaveProperty('connectors')
+    expect(config.channels[0]).not.toHaveProperty('connectors')
+  })
+
+  it('rejects a channel enabling an unknown Connector id', () => {
+    expect(() => load([linear], ['linear', 'crm'])).toThrow(/unknown connector crm.*C1/)
+    expect(() => load([], ['linear'])).toThrow(/unknown connector linear/)
+  })
+
+  it('rejects duplicate Connector ids', () => {
+    expect(() => load([linear, linear])).toThrow(/duplicate connector linear/)
+  })
+
+  it('rejects a definition carrying a secret', () => {
+    expect(() => load([{ ...linear, key: 'lin_api_1' }])).toThrow()
+  })
+
+  it.each(['{', '{}'])('rejects %s: it must be a JSON array', raw => {
+    expect(() => load(raw)).toThrow(/FOO_TAG_CONNECTORS must be a JSON array/)
   })
 })

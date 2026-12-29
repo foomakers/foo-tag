@@ -9,6 +9,7 @@ import type { TelegramStore } from './telegram.js'
 
 export * from './integrity.js'
 export * from './config.js'
+export * from './secrets.js'
 export * from './session.js'
 export * from './collaboration.js'
 export * from './execution.js'

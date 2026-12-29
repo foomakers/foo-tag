@@ -29,6 +29,12 @@ export function makeTestConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return { ...base, ...overrides }
 }
 
+/** Pipeline deps for a config whose channels are the linked ones. */
+export const withChannels = (config: AppConfig) => ({
+  config,
+  channels: { isKnown: async (id: string) => config.channels.some(c => c.channelId === id) },
+})
+
 /** The first channel binding of a test config (throws when none). */
 export function boundChannel(config: AppConfig): AppConfig['channels'][number] {
   const [binding] = config.channels
@@ -41,3 +47,4 @@ export {
   FakeResultPublisher,
   makeChannelMessage,
 } from './channel-fakes.js'
+export { InMemorySecrets } from './in-memory-secrets.js'

@@ -14,6 +14,7 @@ export type PiOutcome =
 export class PiRpcAdapter {
   private running = false
   private modelFailed = false
+  private answered = false
 
   constructor(private readonly stdio: RpcStdio) {}
 
@@ -25,6 +26,11 @@ export class PiRpcAdapter {
       ),
     )
     this.running = true
+  }
+
+  /** Whether pi has written anything: its launcher and the setup script never do. */
+  get started(): boolean {
+    return this.answered
   }
 
   abort(): void {
@@ -40,6 +46,7 @@ export class PiRpcAdapter {
       for await (const line of this.stdio.lines) {
         const record = parse(line)
         if (!record) continue
+        this.answered = true
         const outcome = this.translate(record)
         if (outcome !== undefined) yield outcome
         if (outcome?.type === 'settled' || outcome?.type === 'failed') return

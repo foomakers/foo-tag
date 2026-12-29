@@ -1,6 +1,7 @@
+import { jobKey } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { IdleStop } from './idle.js'
-import type { RunQueue } from './queue.js'
+import type { Received, RunQueue } from './queue.js'
 import type { RunRequest } from './request.js'
 import { pollStops, STOP_POLL_MS, type StopStore, type StopTarget } from './stop.js'
 
@@ -16,6 +17,8 @@ export interface LoopDeps {
   stops: StopStore
   stopRun: (target: StopTarget) => Promise<void>
   idle: IdleStop
+  /** The sandboxes waiting for their thread's next run. */
+  kept?: { count: () => number; stop: () => Promise<void> }
   signal?: AbortSignal
   logger?: Logger
   maxConcurrent?: number
@@ -28,33 +31,47 @@ async function safePollStops({ stops, stopRun, logger }: LoopDeps): Promise<void
   await pollStops(stops, stopRun).catch(error => logger?.error({ err: error }, 'stop poll failed'))
 }
 
+function requestKey(request: RunRequest): string {
+  if ('build' in request) return `build:${request.id}`
+  const { teamId = '', threadTs } = request
+  const { channelId } = request.invocation ?? request.conversation
+  return jobKey({ teamId, channelId, threadTs })
+}
+
 /** Runs one received request to completion, tracked in `running` and in the idle timer. */
 function track(
   deps: LoopDeps,
   running: Set<Promise<void>>,
-  { request, receipt }: { request: RunRequest; receipt: string },
+  byThread: Map<string, Promise<void>>,
+  { request, receipt }: Received,
 ): void {
+  const thread = requestKey(request)
+  const previous = byThread.get(thread)
   deps.idle.begin()
   const settled = { done: undefined as Promise<void> | undefined }
   const task = (async () => {
     try {
+      await previous
       if (await deps.claim(request)) await deps.execute(request)
       await deps.queue.delete(receipt)
     } catch (error) {
       deps.logger?.error({ err: error, requestId: request.id }, 'runner request failed')
     } finally {
       deps.idle.end()
+      if (byThread.get(thread) === settled.done) byThread.delete(thread)
       if (settled.done) running.delete(settled.done)
     }
   })()
   settled.done = task
+  byThread.set(thread, task)
   running.add(task)
 }
 
 /**
  * receive → claim → execute → delete. A request is deleted once it has run (or was already
  * claimed); a failure leaves it for redelivery. Every cycle also polls recorded stops and ticks
- * the idle timer, so the instance powers off only with no run active and nothing queued.
+ * the idle timer, so the instance powers off only with no run active, nothing queued and no
+ * sandbox kept.
  */
 export async function runLoop(deps: LoopDeps): Promise<void> {
   const o = {
@@ -65,6 +82,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
     ...definedOnly(deps),
   }
   const running = new Set<Promise<void>>()
+  const byThread = new Map<string, Promise<void>>()
   let lastStopPoll = Number.NEGATIVE_INFINITY
   while (!deps.signal?.aborted && !deps.idle.hasFired) {
     if (o.now() - lastStopPoll >= o.stopPollMs) {
@@ -82,10 +100,22 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
       await o.sleep(5_000)
       return []
     })
-    for (const received of batch) track(deps, running, received)
-    deps.idle.tick(batch.length > 0)
+    await startBatch(deps, running, byThread, batch)
   }
   await Promise.allSettled(running)
+  await deps.kept?.stop()
+}
+
+async function startBatch(
+  deps: LoopDeps,
+  running: Set<Promise<void>>,
+  byThread: Map<string, Promise<void>>,
+  batch: Received[],
+): Promise<void> {
+  // A stop sent before a request must not reach that request's run.
+  if (batch.length > 0) await safePollStops(deps)
+  for (const received of batch) track(deps, running, byThread, received)
+  deps.idle.tick(batch.length > 0 || !!deps.kept?.count())
 }
 
 function definedOnly(deps: LoopDeps) {

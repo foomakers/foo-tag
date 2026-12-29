@@ -14,7 +14,14 @@ describe('budget block thread message (AC1)', () => {
     })
     await setTariff(sessionStore(db), 'm', { inputMicroPerToken: 1, outputMicroPerToken: 1 })
     await setLimit(sessionStore(db), 'day', 10)
-    const req = { runId: 'r', jobId: 'j', model: 'm', promptTokens: 11, maxOutputTokens: 0 }
+    const req = {
+      runId: 'r',
+      jobId: 'j',
+      model: 'm',
+      provider: 'anthropic',
+      promptTokens: 11,
+      maxOutputTokens: 0,
+    }
     await budget.check(req)
     await budget.check(req)
     await Promise.resolve()

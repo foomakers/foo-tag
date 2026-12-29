@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
@@ -10,7 +11,6 @@ import {
   presentAlreadyStopped,
   presentStopConfirmed,
   type ProgressSink,
-  type ProgressTarget,
 } from '@learnn/collaboration'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import {
@@ -74,7 +74,7 @@ class RecordingSink implements ProgressSink {
 
 const logger = createLogger('silent')
 const request = { channelId: 'C_FOO_TAG', repo: 'foomakers/foo-tag', prompt: 'do it' }
-const targetFor = (threadTs: string): ProgressTarget => ({ channelId: 'C_FOO_TAG', threadTs })
+const targetFor = (threadTs: string) => ({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
 const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 20))
 
 function setup() {
@@ -91,7 +91,7 @@ function setup() {
     execution,
   }
   const pipeline: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),

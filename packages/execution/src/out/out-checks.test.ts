@@ -22,6 +22,15 @@ describe('containsSecret', () => {
   it('passes clean content', () => {
     expect(containsSecret('nothing to hide here')).toBe(false)
   })
+
+  // Built at runtime: no literal here may look like a key to the CI secret scan.
+  it.each(['ant-api03', 'proj', 'or-v1'])('detects a hyphenated sk-%s key', kind => {
+    expect(containsSecret(`key ${['sk', kind, 'a1B2'.repeat(8)].join('-')}`)).toBe(true)
+  })
+
+  it.each(['sk-button-primary-large-container', 'task-runner'])('passes %s', text => {
+    expect(containsSecret(text)).toBe(false)
+  })
 })
 
 describe('checkOutFiles', () => {

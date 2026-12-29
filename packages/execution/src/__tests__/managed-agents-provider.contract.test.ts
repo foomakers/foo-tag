@@ -1,7 +1,7 @@
 import { ManagedAgentsSandboxProvider } from '../managed-agents/provider.js'
 import { FakeManagedAgentsSdk } from '../test-utils/index.js'
 import type { SandboxProvider } from '../sandbox-provider.js'
-import { runSandboxProviderContract } from './sandbox-provider-contract.js'
+import { runKeptSandboxContract, runSandboxProviderContract } from './sandbox-provider-contract.js'
 
 // The managed-agents provider is a SandboxProvider; it runs the SAME shared
 // contract suite as the fake, proving it honors the #53 interface (ADR-004,
@@ -26,3 +26,6 @@ function complete(provider: SandboxProvider, jobId: string): Promise<void> {
 }
 
 runSandboxProviderContract('ManagedAgentsSandboxProvider', makeProvider, complete)
+runKeptSandboxContract('ManagedAgentsSandboxProvider', makeProvider, async (provider, jobId) =>
+  sdks.get(provider as ManagedAgentsSandboxProvider)!.completeTurn(jobId),
+)

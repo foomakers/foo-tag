@@ -1,15 +1,17 @@
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { testTempDir } from './temp-dir.js'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { run } from '../index.js'
 import { FakeReplica, openDb, runIntegrityMigrations } from '@learnn/storage-sqlite'
 
 const setup = () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'agent-status-')), 'app.db')
+  const path = join(testTempDir('agent-status-'), 'app.db')
   const db = openDb(path)
-  runIntegrityMigrations(db)
-  db.close()
+  try {
+    runIntegrityMigrations(db)
+  } finally {
+    db.close()
+  }
   return path
 }
 const env = (DB_PATH: string): NodeJS.ProcessEnv => ({

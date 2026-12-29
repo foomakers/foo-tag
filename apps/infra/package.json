@@ -18,6 +18,7 @@
     "constructs": "catalog:"
   },
   "devDependencies": {
+    "@learnn/console": "workspace:*",
     "@learnn/eslint-config": "workspace:*",
     "@learnn/service": "workspace:*",
     "@learnn/ts-config": "workspace:*",

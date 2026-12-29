@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { RawEventStore } from '@learnn/shared'
+import { openSqliteStorage } from '@learnn/storage-sqlite'
 import { createStoragePorts } from '@learnn/storage-dynamodb'
 import { openTestTable, testEndpoint } from '@learnn/storage-dynamodb/test-utils'
-import { createIngress, type IngressRequest } from '../ingress.js'
+import { createIngress, storedBindings, type IngressRequest } from '../ingress.js'
 import type { Queue, QueueEnvelope } from '../queue.js'
 
 const SECRET = 'shh'
@@ -74,6 +75,22 @@ const make = (rawEvents: RawEventStore, queue: Queue, bound = ['C1']) =>
     nowSeconds: () => NOW,
     logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
   })
+
+describe('ingress bindings (#176)', () => {
+  const declared = [{ channelId: 'C1', repo: 'o/r', allowlist: [], admins: [] }]
+
+  it('writes the declared channels nobody seeded yet, then only reads', async () => {
+    const { config } = openSqliteStorage().ports
+    const linked = { channelId: 'C2', name: 'new', allowlist: [], admins: [] }
+    await config.addBinding(linked)
+    expect(await storedBindings(config, declared).listBindings()).toStrictEqual([
+      ...declared,
+      linked,
+    ])
+    const readOnly = { ...config, addBinding: () => Promise.reject(new Error('a write')) }
+    expect(await storedBindings(readOnly, declared).listBindings()).toHaveLength(2)
+  })
+})
 
 describe('ingress authentication', () => {
   it('rejects a bad signature with 401 and touches nothing', async () => {

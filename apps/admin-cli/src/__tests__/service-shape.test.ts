@@ -1,5 +1,5 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
+import { testTempDir } from './temp-dir.js'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { run } from '../index.js'
@@ -13,7 +13,7 @@ import {
 } from '@learnn/storage-sqlite'
 
 const okFetch: Fetch = async url => ({ status: 200, json: async () => ({ ok: true, url }) })
-const dir = (): string => mkdtempSync(join(tmpdir(), 'agent-svc-'))
+const dir = (): string => testTempDir('agent-svc-')
 
 const envFor = (dbPath: string): NodeJS.ProcessEnv => ({
   SLACK_BOT_TOKEN: 'xoxb-secret',
@@ -36,10 +36,13 @@ const deps = (dbPath: string): Deps => ({ env: envFor(dbPath), fetch: okFetch })
 const serviceDb = (name = 'svc.db', mutate?: (db: ReturnType<typeof openDb>) => void): string => {
   const path = join(dir(), name)
   const db = openDb(path)
-  runAllowlistMigration(db)
-  new SqliteInputStore(db)
-  mutate?.(db)
-  db.close()
+  try {
+    runAllowlistMigration(db)
+    new SqliteInputStore(db)
+    mutate?.(db)
+  } finally {
+    db.close()
+  }
   return path
 }
 
@@ -58,9 +61,12 @@ describe('doctor migrations vs the service composition root (r0-1)', () => {
       expect(stale.output).toContain(`FAIL migrations: stale schema, missing tables: ${table};`)
 
       const db = openExistingDb(path)
-      expect(tableColumns(db, table)).toEqual([])
-      runAllowlistMigration(db)
-      db.close()
+      try {
+        expect(tableColumns(db, table)).toEqual([])
+        runAllowlistMigration(db)
+      } finally {
+        db.close()
+      }
       const migrated = await run(['doctor'], deps(path))
       expect(migrated.code).toBe(0)
       expect(migrated.output).toContain('PASS migrations: current')

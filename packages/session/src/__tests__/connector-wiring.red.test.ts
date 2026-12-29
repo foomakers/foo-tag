@@ -4,6 +4,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { createLogger, plainText } from '@learnn/shared'
 import {
@@ -95,7 +96,7 @@ async function pipelineDeps(withCommands: boolean) {
   const deps: MentionPipelineDeps & {
     connectors: { state: ConnectorStateStore; queue: WorkQueue }
   } = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(openTestDb()),
     anthropic: new FakeAnthropicClient({ reply: 'unused' }),

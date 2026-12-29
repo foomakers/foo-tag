@@ -98,6 +98,7 @@ describe('operation lifecycle boundary (fakes, no live calls)', () => {
     })
     expect(api.landed).toHaveLength(1)
     expect(await listAudit(integrityStore(db), id)).toMatchObject([
+      { action: 'retry-started', detail: 'uncertain' },
       { action: 'retry', detail: 'succeeded' },
     ])
   })

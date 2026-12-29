@@ -1,5 +1,5 @@
 {
   "title": "Getting started",
-  "pages": ["index", "setup", "slack", "development"],
+  "pages": ["index", "setup", "walkthrough", "slack", "development"],
   "defaultOpen": true
 }

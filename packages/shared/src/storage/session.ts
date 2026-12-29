@@ -1,8 +1,36 @@
 import type { Readable } from '../read.js'
+import type { ThreadKey } from './collaboration.js'
 import type { LimitScope, Limits, Tariff, Totals } from './budget-arithmetic.js'
 
 /** Ledger keys of one request: the run, the job and the calendar day it is billed to. */
 export type LedgerKeys = Readonly<Record<LimitScope, string>>
+
+/** `LedgerKeys` plus the provider month (`providerMonthKey`) the request is billed to. */
+export type SpendKeys = LedgerKeys & {
+  readonly month: string
+  readonly settlementId?: string | undefined
+}
+
+export interface TokenUsage {
+  readonly inputTokens: number
+  readonly outputTokens: number
+}
+
+/** Spend of one provider in a month, plus actual token counts for subscriptions. */
+export interface ProviderMonth extends Partial<TokenUsage> {
+  readonly provider: string
+  readonly used: number
+  readonly cap?: number
+}
+
+/** The 80% alert of a provider month (`at` is ISO). */
+export interface CapAlert {
+  readonly provider: string
+  readonly month: string
+  readonly spentMicro: number
+  readonly capMicro: number
+  readonly at: string
+}
 
 export interface ActiveBlock {
   readonly scope: string
@@ -44,6 +72,8 @@ export interface BudgetCheckRequest {
   readonly runId: string
   readonly jobId: string
   readonly model: string
+  /** Provider billed for `model`; `undefined` is refused. */
+  readonly provider: string | undefined
   /** Upper bound for capped input spend, or null if unavailable. */
   readonly promptTokens: number | null
   readonly maxOutputTokens: number
@@ -51,7 +81,7 @@ export interface BudgetCheckRequest {
 
 export interface PlacedBlock {
   readonly id: number
-  readonly binding: LimitScope | 'tariff' | 'input'
+  readonly binding: LimitScope | 'month' | 'provider' | 'tariff' | 'input'
   readonly reason: string
   /** True only for the caller whose claim inserted the block. */
   readonly fresh: boolean
@@ -68,33 +98,47 @@ export interface BudgetStore {
   getLimits(): Promise<Limits>
   /** Single-row write: upsert the tariff of a model. */
   setTariff(model: string, tariff: Tariff): Promise<void>
-  getTariff(model: string): Promise<Tariff | undefined>
+  /** Subscriptions use only their activated prices, even if the model also has an API tariff. */
+  getTariff(model: string, provider?: string): Promise<Tariff | undefined>
   /**
    * Conditional write: clear active `budget` blocks placed on a Europe/Rome day before
-   * the day of `at`; other block types are untouched. Returns the number cleared.
+   * the day of `at` (`month:` blocks: in a month before the month of `at`); other block
+   * types are untouched. Returns the number cleared.
    */
   sweepBlocks(at: Date): Promise<number>
   /** Spent micro-dollars per scope for the given keys (0 when unbilled). */
   spent(keys: LedgerKeys): Promise<Totals>
   /**
-   * All-or-nothing write (sweep + block): clears yesterday's blocks, decides the request
+   * All-or-nothing write (sweep + block): clears stale blocks (`month:` blocks expire with the Rome month, not the day), decides the request
    * from the state read in the same unit (tariff, limits, spend; `budget-arithmetic`) and,
    * when refused, places the block. The block is an idempotent claim: of N concurrent
    * refusals for one scope exactly one gets `fresh: true`, the rest reuse its id. A failure
    * while placing the block also undoes the sweep.
    */
   checkBudget(request: BudgetCheckRequest, at: Date): Promise<BudgetCheck>
+  /** Single-row write: upsert the monthly cap of a provider; `undefined` removes it. */
+  setProviderCap(provider: string, capMicro: number | undefined): Promise<void>
+  getProviderCaps(): Promise<Record<string, number>>
   /**
-   * All-or-nothing write (sweep + block): when a limit is configured, place (or reuse) the
-   * `run:<runId>` block for a run no finite cap can cover; `undefined` when no limit is set.
+   * All-or-nothing write (sweep + block): when a limit or `provider`'s cap is configured,
+   * place (or reuse) the `run:<runId>` block for a run no finite cap can cover (day, job,
+   * run limits first, else the provider cap); `undefined` when none applies.
    */
-  managedBlock(runId: string, at: Date): Promise<PlacedBlock | undefined>
+  managedBlock(runId: string, provider: string, at: Date): Promise<PlacedBlock | undefined>
   /**
-   * All-or-nothing write (3 items): add `costMicro` to the run, job and day ledger
-   * rows together; a failure leaves every row unchanged.
+   * All-or-nothing write: add cost to the run, job, day and provider month, and usage to that month.
+   * A supplied settlement ID is claimed in the same write. Replays of that ID do nothing.
    */
-  addSpend(keys: LedgerKeys, costMicro: number): Promise<void>
-  /** Active `budget` blocks of `day`, oldest first. */
+  addSpend(keys: SpendKeys, costMicro: number, usage?: TokenUsage): Promise<void>
+  /** Providers capped or billed in `month` (YYYY-MM), sorted by provider; `[]` without the tables. */
+  providerMonths(month: string): Promise<readonly ProviderMonth[]>
+  /**
+   * Conditional write: record the 80% alert of `provider` for the month of `at`; returned
+   * only to the caller that inserted it, `undefined` when uncapped, below 80% or recorded.
+   */
+  recordCapAlert(provider: string, at: Date): Promise<CapAlert | undefined>
+  capAlerts(month: string): Promise<readonly CapAlert[]>
+  /** Active `budget` blocks of `day` (`month:` blocks: of its Rome month), oldest first. */
   activeBlocks(day: string): Promise<readonly ActiveBlock[]>
   /** Newest run ledger key starting with `prefix`. */
   lastRunKey(prefix: string): Promise<string | undefined>
@@ -169,6 +213,24 @@ export interface PilotStore {
   timings(): Promise<{ kind: TimingSampleKind; ms: number }[]>
 }
 
+/** A skill run waiting in admission or running. Never its input. */
+export type ThreadRun = Readonly<ThreadKey> & {
+  readonly id: string
+  readonly state: 'queued' | 'running'
+  /** ISO UTC time the run entered `state`. */
+  readonly at: string
+}
+
+/** Skill runs in progress, one record per run. */
+export interface ThreadRunStore {
+  /** Single-row write: upsert by `id`. */
+  putThreadRun(run: ThreadRun): Promise<void>
+  /** Idempotent: ending an unknown run is not an error. */
+  endThreadRun(id: string): Promise<void>
+  /** In id order; `unavailable` on an older schema. */
+  threadRuns(): Promise<Readable<ThreadRun[]>>
+}
+
 export interface RunCounts {
   readonly active: number
   readonly blocked: number
@@ -182,4 +244,4 @@ export interface SessionReads {
   queuedJobs(includeStarting: boolean): Promise<Readable<number>>
 }
 
-export type SessionStore = BudgetStore & AdmissionStore & PilotStore & SessionReads
+export type SessionStore = BudgetStore & AdmissionStore & PilotStore & ThreadRunStore & SessionReads

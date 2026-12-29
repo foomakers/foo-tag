@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { makeTestConfig } from '@learnn/shared/test-utils'
+import { makeTestConfig, withChannels } from '@learnn/shared/test-utils'
 import { createLogger } from '@learnn/shared'
 import { FakeGitHubBacklogApi } from '@learnn/connectors/test-utils'
 import { receiveEvent, type SlackMessageEvent } from '@learnn/slack'
@@ -29,7 +29,10 @@ function wire(anthropic: FakeAnthropicClient): {
   const allowlist = { isAllowed: () => true }
   const publisher = new FakeSlackPublisher()
   const process = (event: SlackMessageEvent): Promise<void> =>
-    handleMention({ config, allowlist, inputs, anthropic, publisher, backlog, logger }, event)
+    handleMention(
+      { ...withChannels(config), allowlist, inputs, anthropic, publisher, backlog, logger },
+      event,
+    )
   const deliver = (event: SlackMessageEvent): Promise<void> =>
     receiveEvent({ rawEvents, botUserId: config.channel.botUserId, process }, event, async () => {})
   return { deliver, publisher }

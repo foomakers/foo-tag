@@ -5,8 +5,19 @@ import {
   type AnswerOutcome,
   type ChannelSeed,
   type Click,
+  type ClosedRepositoryNotice,
   type CollaborationReads,
   type CollaborationStore,
+  type ChatIdentity,
+  type ChatUser,
+  type ConsoleIdentityStore,
+  type ConsoleSession,
+  type ConsoleUser,
+  type GoogleAccount,
+  type IdentityLink,
+  type IdentityLinkStore,
+  type LinkAttempt,
+  type LinkOutcome,
   type ConversationQuery,
   type DeliveredHistoryQuery,
   type DeliveryRow,
@@ -15,8 +26,13 @@ import {
   type InputCandidate,
   type InputKey,
   type InputStore,
+  type InputTrace,
+  type LegacyThreadQueue,
   type MessageKey,
   type MessageOrigin,
+  type OrgAdminChange,
+  type OrgGrantChange,
+  type OrgRoleStore,
   type Origin,
   type PendingInputs,
   type PrepareInput,
@@ -25,13 +41,19 @@ import {
   type QuestionStore,
   type RaiseQuestion,
   type Readable,
+  type UncertainRepositoryNotice,
   type RegisterResult,
   type RemoveOutcome,
   type ThreadKey,
+  type ThreadSettings,
+  type ThreadSettingsStore,
+  type SandboxLock,
+  lockedFields,
+  threadSettingsPatchSchema,
   isAllowedAnswerer,
 } from '@learnn/shared'
 import type { Db } from './open.js'
-import { readIfPresent, tableColumns } from './read.js'
+import { isoUtc, readIfPresent, tableColumns } from './read.js'
 
 export const QUEUED_PARTICIPANTS_SCHEMA = `CREATE TABLE IF NOT EXISTS queued_participants (
   team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL, author_id TEXT NOT NULL,
@@ -58,14 +80,17 @@ type Row = {
   event_ts: string
   message_ts: string | null
   attachment_notice_pending: number
+  addressed: number | null
   passive: number
 }
 
 const COLS =
-  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, passive'
+  'team_id, channel_id, event_id, thread_ts, text, author_id, event_ts, message_ts, attachment_notice_pending, addressed, passive'
 
 const DELIVERED = "revoked_at IS NULL AND state IN ('consumed', 'completed')"
 const SEND_TS = 'CAST(event_ts AS REAL)'
+const UNCERTAIN_NOTICE = `repository_notice IS NOT NULL AND repository_notice_claimed = 1
+         AND repository_notice_confirmed = 0 AND repository_notice_closed_at IS NULL`
 
 const toCandidate = (r: Row): InputCandidate => ({
   teamId: r.team_id,
@@ -76,6 +101,7 @@ const toCandidate = (r: Row): InputCandidate => ({
   ...(r.author_id === null ? {} : { authorId: r.author_id }),
   ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
   ...(r.message_ts === null ? {} : { messageTs: r.message_ts }),
+  ...(r.addressed === null ? {} : { addressed: r.addressed === 1 }),
   ...(r.attachment_notice_pending && { attachmentNoticePending: true }),
   ...(r.passive && { passive: true }),
 })
@@ -93,6 +119,7 @@ export class SqliteInputStore implements InputStore {
       'author_id TEXT',
       "event_ts TEXT NOT NULL DEFAULT ''",
       'message_ts TEXT',
+      'addressed INTEGER',
       'attachment_notice_pending INTEGER NOT NULL DEFAULT 0',
       'passive INTEGER NOT NULL DEFAULT 0',
       "state TEXT NOT NULL DEFAULT 'pending'",
@@ -100,6 +127,14 @@ export class SqliteInputStore implements InputStore {
       'edited_ts TEXT',
       'consumed_at TEXT',
       'revoked_at TEXT',
+      'repository_notice TEXT',
+      'repository_notice_claimed INTEGER NOT NULL DEFAULT 0',
+      'repository_notice_claim_id TEXT',
+      'repository_notice_claimed_at TEXT',
+      'repository_notice_confirmed INTEGER NOT NULL DEFAULT 0',
+      'repository_notice_closed_by TEXT',
+      'repository_notice_closed_at TEXT',
+      'repository_notice_declaration TEXT',
     ]) {
       const name = ddl.split(' ')[0]
       if (!cols.some(c => c.name === name)) {
@@ -207,6 +242,92 @@ export class SqliteInputStore implements InputStore {
     )
   }
 
+  async rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean> {
+    const now = new Date().toISOString()
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare<[string, string, string, string, string, string], { id: number }>(
+          `UPDATE inputs SET state = 'completed', processed = 1, consumed_at = ?,
+       revoked_at = ?, repository_notice = ?
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND state IN ('pending', 'leased')
+       AND revoked_at IS NULL AND consumed_at IS NULL RETURNING id`,
+        )
+        .get(now, now, text, input.teamId, input.channelId, input.eventId)
+      if (!row) return false
+      this.db.prepare('DELETE FROM pending_inputs WHERE input_id = ?').run(row.id)
+      return true
+    })()
+  }
+
+  async claimRepositoryNotice(
+    input: InputKey,
+    claimId: string,
+  ): Promise<string | false | undefined> {
+    const key = [input.teamId, input.channelId, input.eventId] as const
+    const notice = this.db
+      .prepare<[string, string, string, string, string, string], { repository_notice: string }>(
+        `UPDATE inputs SET repository_notice_claimed = 1, repository_notice_claim_id = ?,
+         repository_notice_claimed_at = ?
+       WHERE team_id = ? AND channel_id = ? AND event_id = ?
+       AND repository_notice IS NOT NULL AND repository_notice_confirmed = 0
+       AND repository_notice_closed_at IS NULL
+       AND (repository_notice_claimed = 0 OR repository_notice_claim_id = ?)
+       RETURNING repository_notice`,
+      )
+      .get(claimId, new Date().toISOString(), ...key, claimId)
+    if (notice) return notice.repository_notice
+    const exists = this.db
+      .prepare(
+        `SELECT 1 FROM inputs WHERE team_id = ? AND channel_id = ? AND event_id = ?
+       AND repository_notice IS NOT NULL`,
+      )
+      .get(...key)
+    return exists ? false : undefined
+  }
+
+  async releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET repository_notice_claimed = 0, repository_notice_claim_id = NULL,
+         repository_notice_claimed_at = NULL
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?
+       AND repository_notice_closed_at IS NULL`,
+      )
+      .run(input.teamId, input.channelId, input.eventId, claimId)
+  }
+
+  async confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE inputs SET repository_notice_confirmed = 1
+       WHERE team_id = ? AND channel_id = ? AND event_id = ? AND repository_notice_claim_id = ?`,
+      )
+      .run(input.teamId, input.channelId, input.eventId, claimId)
+  }
+
+  async closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    by: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]> {
+    return this.db
+      .prepare<string[], ClosedRepositoryNotice>(
+        `UPDATE inputs SET repository_notice_closed_by = ?, repository_notice_closed_at = ?,
+         repository_notice_declaration = ?
+       WHERE team_id = ? AND channel_id = ? AND thread_ts = ? AND ${UNCERTAIN_NOTICE}
+       RETURNING team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
+         event_id AS eventId, repository_notice_closed_by AS closedBy,
+         repository_notice_closed_at AS closedAt, repository_notice_declaration AS declaration`,
+      )
+      .all(
+        by.operatorId,
+        new Date().toISOString(),
+        by.declaration,
+        thread.teamId,
+        thread.channelId,
+        thread.threadTs,
+      )
+  }
+
   async markProcessed(input: InputKey): Promise<void> {
     this.db
       .prepare(
@@ -302,7 +423,7 @@ export class SqliteInputStore implements InputStore {
     const result = this.db
       .prepare(
         `INSERT OR IGNORE INTO inputs (${COLS}, state, processed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.teamId,
@@ -314,6 +435,7 @@ export class SqliteInputStore implements InputStore {
         input.eventTs ?? '',
         input.messageTs ?? input.eventTs ?? null,
         Number(input.attachmentNoticePending ?? false),
+        input.addressed === undefined ? null : Number(input.addressed),
         Number(passive),
         passive ? 'completed' : 'pending',
         Number(passive),
@@ -556,10 +678,24 @@ export class SqlitePendingInputs implements PendingInputs {
     return this.pendingRows(jobId).map(r => r.text ?? r.standalone)
   }
 
-  async countPending(jobId: string, previousId?: string): Promise<number> {
+  async countPending(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<number> {
     const row = this.db
-      .prepare('SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)')
-      .get(jobId, previousId ?? jobId) as { n: number }
+      .prepare(
+        `SELECT COUNT(*) AS n FROM pending_inputs WHERE job_id IN (?, ?)
+        OR (job_id = ? AND team_id = ? AND channel_id = ? AND thread_ts = ?)`,
+      )
+      .get(
+        jobId,
+        previousId ?? jobId,
+        legacyThread?.jobId ?? null,
+        legacyThread?.teamId ?? null,
+        legacyThread?.channelId ?? null,
+        legacyThread?.threadTs ?? null,
+      ) as { n: number }
     return row.n
   }
 
@@ -598,19 +734,28 @@ export class SqlitePendingInputs implements PendingInputs {
       return texts
     })()
   }
-  async forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]> {
+  async forDelivery(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<DeliveryRow[]> {
     // Older runs used the provider session ID. Keep their place in the same FIFO.
     if (previousId && previousId !== jobId) {
       this.db
         .prepare('UPDATE pending_inputs SET job_id = ? WHERE job_id = ?')
         .run(jobId, previousId)
     }
+    if (legacyThread) {
+      const { jobId: previous, teamId, channelId, threadTs } = legacyThread
+      this.db
+        .prepare(
+          'UPDATE pending_inputs SET job_id = ? WHERE job_id = ? AND team_id = ? AND channel_id = ? AND thread_ts = ?',
+        )
+        .run(jobId, previous, teamId, channelId, threadTs)
+    }
     this.dropAccepted(jobId)
     const rows = this.db
-      .prepare(
-        `SELECT p.seq, p.text FROM pending_inputs p
-         WHERE p.job_id = ? ORDER BY p.seq`,
-      )
+      .prepare('SELECT seq, text FROM pending_inputs WHERE job_id = ? ORDER BY seq')
       .all(jobId) as { seq: number; text: string }[]
     const run = (sql: string, seq: number) => this.db.prepare(sql).run(seq)
     return rows.map(({ seq, text }) => ({
@@ -763,6 +908,18 @@ export class SqliteAllowlistStore implements AllowlistStore {
     return this.db
       .transaction((): 'applied' | 'admin-required' => {
         if (this.lookup(channelId, operatorId)?.is_admin !== 1) return 'admin-required'
+        if (action === 'add') this.grant(channelId, targetId, grant)
+        else this.revoke(channelId, targetId, grant)
+        return 'applied'
+      })
+      .immediate()
+  }
+
+  async changeGrantAsOrgAdmin(change: OrgGrantChange) {
+    const { actorId, channelId, targetId, action, grant } = change
+    return this.db
+      .transaction((): 'applied' | 'org-admin-required' => {
+        if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
         if (action === 'add') this.grant(channelId, targetId, grant)
         else this.revoke(channelId, targetId, grant)
         return 'applied'
@@ -1010,6 +1167,137 @@ export class SqlitePublishLedger implements PublishLedger {
   }
 }
 
+const THREAD_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS thread_settings (
+  team_id TEXT NOT NULL, channel_id TEXT NOT NULL, thread_ts TEXT NOT NULL,
+  model TEXT, effort TEXT, connectors TEXT, repo TEXT, repo_locked INTEGER, locked_agent TEXT,
+  PRIMARY KEY (team_id, channel_id, thread_ts))`
+
+/** Patch field and its column. */
+const THREAD_SETTINGS_COLUMNS = [
+  ['model', 'model'],
+  ['effort', 'effort'],
+  ['connectors', 'connectors'],
+  ['repo', 'repo'],
+  ['environmentId', 'environment_id'],
+] as const
+
+function runThreadSettingsMigration(db: Db): void {
+  db.exec(THREAD_SETTINGS_SCHEMA)
+  const cols = db.prepare('PRAGMA table_info(thread_settings)').all() as { name: string }[]
+  for (const added of [
+    'connectors TEXT',
+    'repo TEXT',
+    'repo_locked INTEGER',
+    'environment_id TEXT',
+    'locked_agent TEXT',
+  ])
+    if (!cols.some(c => added.startsWith(`${c.name} `)))
+      db.exec(`ALTER TABLE thread_settings ADD COLUMN ${added}`)
+}
+
+class SqliteThreadSettings implements ThreadSettingsStore {
+  constructor(private readonly db: Db) {}
+
+  async getThreadSettings(t: ThreadKey): Promise<ThreadSettings> {
+    const row = this.db
+      .prepare(
+        'SELECT model, effort, connectors, repo, repo_locked, environment_id, locked_agent FROM thread_settings WHERE team_id = ? AND channel_id = ? AND thread_ts = ?',
+      )
+      .get(t.teamId, t.channelId, t.threadTs) as
+      | {
+          model: string | null
+          effort: ThreadSettings['effort'] | null
+          /** JSON array. */
+          connectors: string | null
+          repo: string | null
+          repo_locked: number | null
+          environment_id: string | null
+          locked_agent: ThreadSettings['lockedAgent'] | null
+        }
+      | undefined
+    if (!row) return {}
+    return {
+      ...(row.model !== null && { model: row.model }),
+      ...(row.effort && { effort: row.effort }),
+      ...(row.connectors !== null && { connectors: JSON.parse(row.connectors) as string[] }),
+      ...(row.repo !== null && { repo: row.repo }),
+      ...(row.repo_locked && { repoLocked: true as const }),
+      ...(row.environment_id !== null && { environmentId: row.environment_id }),
+      ...(row.locked_agent && { lockedAgent: row.locked_agent }),
+    }
+  }
+
+  async setThreadSettings(
+    t: ThreadKey,
+    patch: Parameters<ThreadSettingsStore['setThreadSettings']>[1],
+  ): Promise<boolean> {
+    threadSettingsPatchSchema.parse(patch)
+    const key = [t.teamId, t.channelId, t.threadTs]
+    const row = { ...patch, connectors: patch.connectors && JSON.stringify(patch.connectors) }
+    const thread = 'WHERE team_id = ? AND channel_id = ? AND thread_ts = ?'
+    return this.db.transaction(() => {
+      const lock = this.db
+        .prepare(`SELECT repo_locked, locked_agent FROM thread_settings ${thread}`)
+        .get(...key) as
+        | { repo_locked: number | null; locked_agent: ThreadSettings['lockedAgent'] | null }
+        | undefined
+      if ('repo' in patch && lock?.repo_locked) return false
+      if (lockedFields(lock?.locked_agent ?? undefined).some(f => f in patch)) return false
+      this.db
+        .prepare(
+          'INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts) VALUES (?, ?, ?)',
+        )
+        .run(...key)
+      for (const [f, column] of THREAD_SETTINGS_COLUMNS)
+        if (f in patch)
+          this.db
+            .prepare(`UPDATE thread_settings SET ${column} = ? ${thread}`)
+            .run(row[f] ?? null, ...key)
+      this.db
+        .prepare(
+          `DELETE FROM thread_settings ${thread} AND model IS NULL AND effort IS NULL AND connectors IS NULL AND repo IS NULL AND environment_id IS NULL`,
+        )
+        .run(...key)
+      return true
+    })()
+  }
+
+  async lockRepository(t: ThreadKey, repo: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO thread_settings (team_id, channel_id, thread_ts, repo, repo_locked) VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(team_id, channel_id, thread_ts) DO UPDATE SET repo = excluded.repo, repo_locked = 1
+         WHERE repo_locked IS NULL`,
+      )
+      .run(t.teamId, t.channelId, t.threadTs, repo)
+  }
+
+  async lockSandbox(
+    t: ThreadKey,
+    { agent, environmentId, model, effort }: SandboxLock,
+  ): Promise<ThreadSettings> {
+    const values = { ...t, agent, environmentId, model, effort: effort ?? null }
+    const fixed = lockedFields(agent).includes('model')
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO thread_settings (team_id, channel_id, thread_ts)
+           VALUES (@teamId, @channelId, @threadTs)`,
+        )
+        .run(values)
+      this.db
+        .prepare(
+          `UPDATE thread_settings SET locked_agent = @agent, environment_id = @environmentId
+           ${fixed ? ', model = @model, effort = @effort' : ''}
+           WHERE team_id = @teamId AND channel_id = @channelId AND thread_ts = @threadTs
+             AND locked_agent IS NULL`,
+        )
+        .run(values)
+    })()
+    return this.getThreadSettings(t)
+  }
+}
+
 /** Queue depth: inputs registered but not yet processed. Read-only. */
 function readQueueDepth(db: Db): Readable<number> {
   return readIfPresent(db, 'inputs', ['processed'], () => {
@@ -1020,11 +1308,334 @@ function readQueueDepth(db: Db): Readable<number> {
   })
 }
 
+/** Claimed, unconfirmed, unclosed repository notices, oldest first. Read-only. */
+function readUncertainNotices(db: Db): Readable<UncertainRepositoryNotice[]> {
+  return readIfPresent(
+    db,
+    'inputs',
+    ['repository_notice_claimed_at', 'repository_notice_confirmed', 'repository_notice_closed_at'],
+    () =>
+      db
+        .prepare(
+          `SELECT team_id AS teamId, channel_id AS channelId, thread_ts AS threadTs,
+           event_id AS eventId, repository_notice_claimed_at AS claimedAt
+         FROM inputs WHERE ${UNCERTAIN_NOTICE}
+         ORDER BY repository_notice_claimed_at, event_id`,
+        )
+        .all() as UncertainRepositoryNotice[],
+  )
+}
+
+/** Inputs that addressed the bot, without their text. Read-only. */
+function readInputTraces(db: Db): Readable<InputTrace[]> {
+  const columns = ['author_id', 'event_ts', 'state', 'consumed_at', 'revoked_at', 'passive']
+  return readIfPresent(db, 'inputs', columns, () =>
+    (
+      db
+        .prepare(
+          `SELECT team_id, channel_id, event_id, thread_ts, author_id, event_ts, state, consumed_at
+           FROM inputs WHERE revoked_at IS NULL AND passive = 0`,
+        )
+        .all() as (Omit<Row, 'text'> & { state: InputTrace['state']; consumed_at: string | null })[]
+    ).map(r => ({
+      teamId: r.team_id,
+      channelId: r.channel_id,
+      eventId: r.event_id,
+      threadTs: r.thread_ts,
+      ...(r.author_id === null ? {} : { authorId: r.author_id }),
+      ...(r.event_ts === '' ? {} : { eventTs: r.event_ts }),
+      state: r.state,
+      ...(r.consumed_at === null ? {} : { consumedAt: isoUtc(r.consumed_at) }),
+    })),
+  )
+}
+
 /** Read-only collaboration reads; never migrates (safe on a read-only handle). */
 export function collaborationReads(db: Db): CollaborationReads {
   return {
     queueDepth: async () => readQueueDepth(db),
+    inputTraces: async () => readInputTraces(db),
+    uncertainRepositoryNotices: async () => readUncertainNotices(db),
     collaborativeRefinements: async () => readCollaborativeRefinements(db),
+  }
+}
+
+export const CONSOLE_IDENTITY_MIGRATION = `CREATE TABLE IF NOT EXISTS console_users (
+   id TEXT PRIMARY KEY NOT NULL,
+   email TEXT NOT NULL,
+   name TEXT NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS console_sessions (
+   token_hash TEXT PRIMARY KEY NOT NULL,
+   user_id TEXT NOT NULL,
+   expires_at INTEGER NOT NULL
+ )`
+
+export function runConsoleIdentityMigration(db: Db): void {
+  db.exec(CONSOLE_IDENTITY_MIGRATION)
+}
+
+export class SqliteConsoleIdentity implements ConsoleIdentityStore {
+  constructor(private readonly db: Db) {}
+
+  async recordUser({ id, email, name }: ConsoleUser): Promise<void> {
+    this.db
+      .prepare(
+        'INSERT INTO console_users (id, email, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      )
+      .run(id, email, name)
+  }
+
+  async createSession({ tokenHash, userId, expiresAt }: ConsoleSession): Promise<void> {
+    this.db
+      .prepare(
+        'INSERT OR REPLACE INTO console_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+      )
+      .run(tokenHash, userId, expiresAt)
+  }
+
+  async findSessionUser(tokenHash: string, now: number): Promise<ConsoleUser | undefined> {
+    return this.db
+      .prepare(
+        `SELECT u.id, u.email, u.name FROM console_sessions s
+         JOIN console_users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?`,
+      )
+      .get(tokenHash, now) as ConsoleUser | undefined
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    this.db.prepare('DELETE FROM console_sessions WHERE token_hash = ?').run(tokenHash)
+  }
+}
+
+export const IDENTITY_LINK_MIGRATION = `CREATE TABLE IF NOT EXISTS identity_links (
+   team_id TEXT NOT NULL,
+   user_id TEXT NOT NULL,
+   generation INTEGER NOT NULL,
+   account_id TEXT,
+   account_email TEXT,
+   PRIMARY KEY (team_id, user_id)
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS identity_links_account
+   ON identity_links (team_id, account_id) WHERE account_id IS NOT NULL;
+ CREATE TABLE IF NOT EXISTS identity_link_redemptions (
+   token_id TEXT PRIMARY KEY NOT NULL,
+   team_id TEXT NOT NULL,
+   user_id TEXT NOT NULL,
+   generation INTEGER NOT NULL,
+   account_id TEXT,
+   account_email TEXT,
+   expires_at INTEGER NOT NULL,
+   taken INTEGER NOT NULL DEFAULT 0
+ )`
+
+interface LinkRow {
+  generation: number
+  account_id: string | null
+  account_email: string | null
+}
+
+export class SqliteIdentityLinks implements IdentityLinkStore {
+  constructor(private readonly db: Db) {}
+
+  private row({ teamId, userId }: ChatUser): LinkRow | undefined {
+    return this.db
+      .prepare(
+        'SELECT generation, account_id, account_email FROM identity_links WHERE team_id = ? AND user_id = ?',
+      )
+      .get(teamId, userId) as LinkRow | undefined
+  }
+
+  async findByChatUser(user: ChatUser): Promise<ChatIdentity> {
+    const r = this.row(user)
+    return {
+      generation: r?.generation ?? 0,
+      ...(r?.account_id && { account: { id: r.account_id, email: r.account_email as string } }),
+    }
+  }
+
+  async findByAccount(teamId: string, accountId: string): Promise<ChatUser | undefined> {
+    const r = this.db
+      .prepare('SELECT user_id FROM identity_links WHERE team_id = ? AND account_id = ?')
+      .get(teamId, accountId) as { user_id: string } | undefined
+    return r && { teamId, userId: r.user_id }
+  }
+
+  async listLinks(): Promise<IdentityLink[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT account_id, team_id, user_id FROM identity_links
+         WHERE account_id IS NOT NULL ORDER BY team_id, account_id`,
+      )
+      .all() as { account_id: string; team_id: string; user_id: string }[]
+    return rows.map(r => ({
+      accountId: r.account_id,
+      user: { teamId: r.team_id, userId: r.user_id },
+    }))
+  }
+
+  async redeemToken({ tokenId, user, generation, account, expiresAt }: LinkAttempt, now: number) {
+    if (expiresAt <= now) return false
+    return (
+      this.db
+        .prepare(
+          `INSERT INTO identity_link_redemptions
+           (token_id, team_id, user_id, generation, account_id, account_email, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        )
+        .run(tokenId, user.teamId, user.userId, generation, account.id, account.email, expiresAt)
+        .changes === 1
+    )
+  }
+
+  async takeRedeemed(tokenId: string, now: number): Promise<LinkAttempt | undefined> {
+    return this.db.transaction(() => {
+      const r = this.db
+        .prepare(
+          `SELECT team_id, user_id, generation, account_id, account_email, expires_at
+           FROM identity_link_redemptions WHERE token_id = ? AND taken = 0 AND expires_at > ?`,
+        )
+        .get(tokenId, now) as
+        | {
+            team_id: string
+            user_id: string
+            generation: number
+            account_id: string
+            account_email: string
+            expires_at: number
+          }
+        | undefined
+      if (!r) return undefined
+      this.db
+        .prepare(
+          'UPDATE identity_link_redemptions SET taken = 1, account_id = NULL, account_email = NULL WHERE token_id = ?',
+        )
+        .run(tokenId)
+      return {
+        tokenId,
+        user: { teamId: r.team_id, userId: r.user_id },
+        generation: r.generation,
+        account: { id: r.account_id, email: r.account_email },
+        expiresAt: r.expires_at,
+      }
+    })()
+  }
+
+  async link({ user, generation, account }: Pick<LinkAttempt, 'user' | 'generation' | 'account'>) {
+    return this.db
+      .transaction((): LinkOutcome => {
+        const r = this.row(user)
+        if ((r?.generation ?? 0) !== generation) return 'stale'
+        if (r?.account_id) return 'chat-user-linked'
+        if (
+          this.db
+            .prepare('SELECT 1 FROM identity_links WHERE team_id = ? AND account_id = ?')
+            .get(user.teamId, account.id)
+        )
+          return 'account-linked'
+        this.db
+          .prepare(
+            `INSERT INTO identity_links (team_id, user_id, generation, account_id, account_email)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (team_id, user_id) DO UPDATE SET account_id = excluded.account_id,
+             account_email = excluded.account_email`,
+          )
+          .run(user.teamId, user.userId, generation, account.id, account.email)
+        return 'linked'
+      })
+      .immediate()
+  }
+
+  async unlink(user: ChatUser, generation: number) {
+    return this.db
+      .transaction((): 'unlinked' | 'stale' => {
+        const r = this.row(user)
+        if (!r?.account_id || r.generation !== generation) return 'stale'
+        this.db
+          .prepare(
+            `UPDATE identity_links SET generation = generation + 1, account_id = NULL, account_email = NULL
+             WHERE team_id = ? AND user_id = ?`,
+          )
+          .run(user.teamId, user.userId)
+        return 'unlinked'
+      })
+      .immediate()
+  }
+}
+
+/** `org_admin_seed` holds one row once seeded: the seeded emails nobody has claimed yet. */
+const ORG_ROLE_MIGRATION = `CREATE TABLE IF NOT EXISTS org_admins (account_id TEXT PRIMARY KEY NOT NULL);
+ CREATE TABLE IF NOT EXISTS org_admin_seed (
+   id INTEGER PRIMARY KEY CHECK (id = 1),
+   emails TEXT NOT NULL
+ )`
+
+const isOrgAdmin = (db: Db, accountId: string): boolean =>
+  db.prepare('SELECT 1 FROM org_admins WHERE account_id = ?').get(accountId) !== undefined
+
+export class SqliteOrgRoles implements OrgRoleStore {
+  constructor(private readonly db: Db) {}
+
+  async listAccounts(): Promise<ConsoleUser[]> {
+    return this.db
+      .prepare('SELECT id, email, name FROM console_users ORDER BY id')
+      .all() as ConsoleUser[]
+  }
+
+  private admins(): string[] {
+    return this.db
+      .prepare('SELECT account_id FROM org_admins ORDER BY account_id')
+      .pluck()
+      .all() as string[]
+  }
+
+  async isOrgAdmin(accountId: string): Promise<boolean> {
+    return isOrgAdmin(this.db, accountId)
+  }
+
+  async listOrgAdmins(): Promise<string[]> {
+    return this.admins()
+  }
+
+  private give(accountId: string): void {
+    this.db
+      .prepare('INSERT INTO org_admins (account_id) VALUES (?) ON CONFLICT DO NOTHING')
+      .run(accountId)
+  }
+
+  async changeOrgAdmin({ actorId, targetId, action }: OrgAdminChange) {
+    return this.db
+      .transaction((): 'applied' | 'org-admin-required' | 'last-org-admin' => {
+        if (!isOrgAdmin(this.db, actorId)) return 'org-admin-required'
+        if (action === 'add') this.give(targetId)
+        else {
+          if (this.admins().every(id => id === targetId)) return 'last-org-admin'
+          this.db.prepare('DELETE FROM org_admins WHERE account_id = ?').run(targetId)
+        }
+        return 'applied'
+      })
+      .immediate()
+  }
+
+  async seedOrgAdmins(emails: readonly string[]): Promise<void> {
+    if (!emails.length) return
+    this.db
+      .prepare('INSERT INTO org_admin_seed (id, emails) VALUES (1, ?) ON CONFLICT DO NOTHING')
+      .run(JSON.stringify(emails))
+  }
+
+  async claimSeed({ id, email }: GoogleAccount): Promise<void> {
+    this.db
+      .transaction(() => {
+        const raw = this.db.prepare('SELECT emails FROM org_admin_seed').pluck().get()
+        const emails = JSON.parse((raw as string | undefined) ?? '[]') as string[]
+        const left = emails.filter(e => e !== email.toLowerCase())
+        if (left.length === emails.length) return
+        this.give(id)
+        this.db.prepare('UPDATE org_admin_seed SET emails = ?').run(JSON.stringify(left))
+      })
+      .immediate()
   }
 }
 
@@ -1032,12 +1643,20 @@ export function collaborationReads(db: Db): CollaborationReads {
 export function collaborationStore(db: Db): CollaborationStore {
   runAllowlistMigration(db)
   runPublishLedgerMigration(db)
+  runThreadSettingsMigration(db)
+  runConsoleIdentityMigration(db)
+  db.exec(IDENTITY_LINK_MIGRATION)
+  db.exec(ORG_ROLE_MIGRATION)
   return {
     inputs: new SqliteInputStore(db),
     pendingInputs: new SqlitePendingInputs(db),
     allowlist: new SqliteAllowlistStore(db),
     questions: new SqliteQuestions(db),
     publishLedger: new SqlitePublishLedger(db),
+    consoleIdentity: new SqliteConsoleIdentity(db),
+    identityLinks: new SqliteIdentityLinks(db),
+    orgRoles: new SqliteOrgRoles(db),
     reads: collaborationReads(db),
+    threadSettings: new SqliteThreadSettings(db),
   }
 }

@@ -114,6 +114,36 @@ describe('questions', () => {
     })
   })
 
+  it('waits for the durable outcome before showing its effects', async () => {
+    const t = setup()
+    const id = await t.questions.postQuestion({
+      channelId: '-100',
+      threadTs: '40',
+      questionId: 3,
+      prompt: 'p',
+      options: ['a'],
+    })
+    const outcomes: unknown[] = []
+    const callback = (resolve: () => Promise<unknown>) =>
+      createCallbackHandler({
+        api: t.api,
+        questions: t.options,
+        alerts: t.alerts,
+        answers: { resolve, respond: async (_, outcome) => void outcomes.push(outcome) },
+      })({
+        id: 'cb1',
+        from: { id: 7 },
+        data: 'q:3:0',
+        message: { message_id: Number(id), chat: { id: -100 } },
+      })
+    await callback(async () => 'refused')
+    expect(outcomes).toEqual(['refused'])
+    await expect(callback(() => Promise.reject(new Error('store down')))).rejects.toThrow(
+      'store down',
+    )
+    expect(outcomes).toHaveLength(1)
+  })
+
   it('ignores a callback that is not one of our question buttons', async () => {
     const t = setup()
     const handle = createCallbackHandler({

@@ -28,6 +28,9 @@ export function readIfPresent<T>(
   }
 }
 
+/** ISO UTC form of a SQLite `datetime('now')` value. */
+export const isoUtc = (datetime: string): string => `${datetime.replace(' ', 'T')}Z`
+
 /** Open an existing SQLite database read-only; no migration, no WAL switch. */
 export function openDbReadOnly(path: string): Db {
   return new Database(path, { readonly: true, fileMustExist: true })

@@ -1,9 +1,11 @@
+import { jobKey } from '../job-key.js'
 import { describe, it, expect, onTestFinished } from 'vitest'
 import { createLogger } from '@learnn/shared'
 import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import {
@@ -30,14 +32,15 @@ function setup(blocks: JobState['blocks'] = []) {
   onTestFinished(() => {
     db.close()
   })
-  const jobs = new Map([[threadTs, openJob(blocks)]])
+  const key = jobKey({ teamId: 'T1', channelId: 'C_FOO_TAG', threadTs })
+  const jobs = new Map([[key, openJob(blocks)]])
   const publisher = new FakeConversationPublisher()
   const execution = new InMemoryRunCapabilityStore()
   execution.issue({ runId: 'run-1', jobId: 'job-1', generation: 1, token: 't', expiresAt: 0 }, [
     'github:write',
   ])
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     logger: createLogger('silent'),
@@ -60,7 +63,7 @@ function setup(blocks: JobState['blocks'] = []) {
       text: `${command}`,
     })
     await handleMention(deps, event)
-    return { job: jobs.get(threadTs), reply: publisher.replies.at(-1) }
+    return { job: jobs.get(key), reply: publisher.replies.at(-1) }
   }
   return { send, execution }
 }

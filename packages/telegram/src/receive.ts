@@ -1,5 +1,6 @@
 import {
   UnsentRefusal,
+  retryRepositoryNotices,
   type AckFn,
   type ChannelChange,
   type ChannelMessage,
@@ -44,7 +45,7 @@ async function deliver(deps: UpdateHandlerDeps, message: ChannelMessage): Promis
   try {
     return await deps.process(message, ack)
   } catch (error) {
-    if (!(error instanceof UnsentRefusal)) throw error
+    if (!(error instanceof UnsentRefusal)) return retryRepositoryNotices(error)
     if (error.retryAt === undefined) throw error.cause
     await new Promise(resolve => setTimeout(resolve, Math.max(error.retryAt! - Date.now(), 0)))
   }

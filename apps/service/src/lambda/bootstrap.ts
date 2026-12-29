@@ -12,6 +12,8 @@ export interface SecretReader {
 export interface Bootstrapped {
   config: AppConfig
   ports: StoragePorts
+  /** Function environment merged with the SSM secrets. */
+  env: Record<string, string | undefined>
 }
 
 export interface BootstrapDeps {
@@ -68,7 +70,7 @@ export function createBootstrap(deps: BootstrapDeps): () => Promise<Bootstrapped
     const config = loadConfig(env)
     const ports = await (deps.openPorts ?? openDynamoPorts)(env)
     if (deps.seed !== false) await seedFromConfig(ports.config, config)
-    return { config, ports }
+    return { config, ports, env }
   }
   return () => {
     const attempt = (memo ??= init())

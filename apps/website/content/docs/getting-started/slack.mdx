@@ -5,18 +5,55 @@ description: Mention the bot, keep working in the thread, steer the job with com
 
 ## Mention, then thread
 
-In a channel bound to a repository, **mention** the bot to start. It reacts within seconds so you know it heard you, then:
+Mention the bot in a configured channel to start a conversation. It reacts within seconds, then follows the request type.
 
 - **simple requests** are answered directly, without a sandbox;
-- **repository work** opens a **job** and a **thread**. The job gets a sandbox with a clone of the repository and its skills.
+- **repository work** in a bound channel opens a **job**. The job gets a sandbox with a clone of the repository and its skills.
 
-An authorized mention at the root or in a reply starts or renews **24 hours of following** by default. During that window, the bot checks ordinary replies from anyone on the channel allowlist using up to ten earlier eligible inputs, in send order. It posts once in the thread when it can add a useful answer, correction, or suggestion. Thanks, chatter, and failed checks get no message, reaction, or progress. The bot skips `//` notes. At expiry, ordinary replies are ignored until the next authorized mention.
+In a repository-bound channel, an authorized mention at the root or in a reply starts or renews **24 hours of following** by default. During that window, the bot checks ordinary replies from anyone on the channel allowlist using up to ten earlier eligible inputs, in send order. It posts once in the thread when it can add a useful answer, correction, or suggestion. Thanks, chatter, and failed checks get no message, reaction, or progress. The bot skips `//` notes. At expiry, ordinary replies are ignored until the next authorized mention.
 
 Commands and active-job inputs keep their normal handling. Passive checks use the shared thread budget, including calls that choose silence, and use no tools or sandbox.
+
+With a GitHub App configured, an authorized mention can start following even if the App cannot access the repository. The bot explains the missing access in the thread and starts no job. If GitHub is unreachable, it says so and asks the member to resend the request; nothing is queued or resumed. Passive replies use eligible thread messages and exclude the refused request.
 
 In this synthetic replay, Bea’s thanks get silence and FooTag corrects the HTTPS port once. The 10:05 mention keeps the window open until 10:05 the next day.
 
 ![Synthetic Slack thread replay showing an unanswered thanks, one correction to port 443, expiry at 10:05 the next day, and reactivation by a new mention.](/images/slack-follow-replay.png)
+
+### Try a chat-only thread
+
+[Configure the channel without `repo`](/docs/operations/onboarding#1-bind-the-channel). A channel [linked from the console](/docs/operations/onboarding#link-a-channel-from-the-console) starts without one. From an allowed account, mention FooTag and ask “How can we start our team workshop?” It replies in the thread without a sandbox. Follow up with “What is on the backlog?” It asks which repository to use. Ask an admin to configure an authorized repository and apply the updated service environment, then repeat the question. The repository’s tracker rules apply once the binding is available. If you ask for both general help and backlog or code work, you also get an answer to the general part.
+
+In a chat-only Slack channel, the bot handles ordinary follow-ups from an allowlisted participant who has already addressed it in that thread.
+
+![Synthetic Slack thread replay showing a workshop answer and a repository question for backlog work](/images/chat-only/slack-thread.png)
+
+### Choose the repository
+
+A channel can [allow several repositories](/docs/operations/onboarding#choose-the-repositories). Each thread works on one of them:
+
+- **Name it** in a message to the bot, as `owner/name`, or by its short name when no other allowed repository has it. The bot confirms. The last one named before the sandbox starts wins.
+- **Name none** and the thread uses the channel's default. The bot says so when code work starts.
+- **Unclear name**: any other `x/y`, such as `auth/login`, may be a branch or a repository that is not allowed. Before the sandbox exists the bot starts nothing and asks whether to use the allowed one. Code paths such as `src/index.ts` are not names.
+- **No default**: if the conversation points to an allowed repository the bot proposes it and waits. The requester or a channel admin presses **Use it**. Otherwise it asks which one, with the allowed list.
+
+**Use it** also starts the request that was waiting: no need to send it again.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+After **No**, or when the question expires, nothing is set. A repository without the GitHub App is refused with the installation link. [Tune](#tune-a-thread) changes the repository too: **nessuno** leaves the thread without one, default included, until someone names one.
+
+Once the sandbox exists the thread keeps its repository and its environment. For others, start a new thread.
+
+![Tune of a thread with a pi sandbox: the panel “Sandbox creata”, labelled “Bloccato”, shows Repo example-org/api and Ambiente Web app disabled, with a note to open a new thread for others](/images/console/tune-pi.png)
 
 ## Commands
 
@@ -24,20 +61,184 @@ Type them in the thread (or after a mention):
 
 | Command                  | Effect                                  |
 | ------------------------ | --------------------------------------- |
-| `run <skill>: <request>` | Run a repository skill explicitly       |
-| `skills`                 | List the skills the repository provides |
-| `status`                 | Show the job state and progress         |
-| `stop`                   | Stop the running job                    |
+| `run <skill>: <request>` | Run a repository or plugin skill explicitly |
+| `skills`                 | List the skills available in the channel |
+| `status`                 | Show the job state, the sandbox and the progress |
+| `stop`                   | Stop the running job, or the idle sandbox |
 | `resume`                 | Resume a stopped job                    |
+| `restore <name>`         | Start a new sandbox from a saved patch |
 | `redo`                   | Run the last step again                 |
 | `close` / `reopen`       | Close the thread's job, or reopen it    |
+| `model` / `effort`       | Show or change what answers this thread |
+| `tune`                   | Change model, effort, Connectors, repository and environment on a page |
+| `link` / `unlink`        | Link your Google account, or unlink it  |
 
-`run`, `stop` and `resume` need an explicit permission set by an operator.
+`run`, `stop`, `resume`, `redo`, `close`, and `reopen` require permission from an operator. In a chat-only channel, those commands and `skills` explain how to configure a repository.
+
+### Skills from plugins
+
+`skills` and `run` also cover the [plugins](/docs/concepts/how-it-works#skills-from-plugins) an org admin switched on for the channel, so the same command can answer differently in two channels. A repository skill wins over a plugin skill with the same name, and a name shared by two plugins is given by neither.
+
+![Dialog of the plugin release-notes: Attivazione is set to chosen channels, #product is ticked and #eng is not](/images/console/plugin-scope.png)
+
+With `planning` on for all channels and `release-notes` only for `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+If a sandbox starts without some plugin skills, the bot names them in the thread. A `run` that asks for one of them does not start.
+
+### Model and effort
+
+Anyone on the channel allowlist can choose the model and the effort for the next chat answers in a thread. Other threads keep theirs. A thread without its own choice uses the [channel default](/docs/operations/configuration#channel-defaults), then the org default. The allowed models come from the [configuration](/docs/operations/configuration#model-and-budget), and effort is `low`, `medium` or `high`.
+
+| Command                            | Effect                                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `model` / `effort`                 | Show the current value, its origin (`thread`, `channel` or `default`) and the allowed ones         |
+| `model <id>` / `effort <level>`    | Set it for this thread                                                                             |
+| `model default` / `effort default` | Clear the thread's choice, back to the channel default, or the org default if the channel has none |
+
+![Synthetic Slack thread replay: model lists the allowed values, model gpt-example is saved, an unknown model is not saved, and model default clears the choice.](/images/providers/model-commands.png)
+
+- A value outside the list is not saved, and the reply lists the allowed ones.
+- Some models take no effort. The choice is kept, the reply says it is not sent, and it applies again when the thread moves to a model that takes it.
+- If the thread's model is removed from the configuration, the bot refuses the next question and lists the allowed models. No other model answers in its place. Pick one, or send `model default`.
+- If the channel default is no longer allowed, threads without their own choice are refused in the same way. `model default` does not help there: pick a model for the thread, or ask a channel admin to change the default.
+
+These commands also set the model and effort of the thread's sandbox. Without them it uses those of its [environment](/docs/operations/configuration#environments). With [Managed Agents](/docs/operations/sandbox-managed-agents) they are fixed once the sandbox exists; with pi a change applies from the next run. [Subscriptions](https://github.com/foomakers/foo-tag/issues/170) are not part of this choice.
+
+### The sandbox between requests
+
+A thread's sandbox waits for its next request that needs code. `status` shows it as `none`, `active`, `idle` or `stopped`. How long it waits depends on the agent: [Docker](/docs/operations/sandbox-docker#between-requests), [Managed Agents](/docs/operations/sandbox-managed-agents#between-requests).
+
+The first line of the progress message says where a run works:
+
+| First line | Meaning |
+| --- | --- |
+| `Session resumed, with its files and history.` | The same Managed Agents session goes on |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | The old sandbox is gone. The new one knows the thread's requests and results, not the files that were changed |
+| Nothing | The thread's first sandbox, or a pi sandbox that is still there with its files |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (the next day, on Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+### Restore sandbox changes
+
+1. Ask FooTag to edit a test file. Between runs an operator can send `stop` to end the idle sandbox without blocking the next request. A confirmed `close`, an idle timeout or a run limit can also end a sandbox. Wait for the patch name and UTC expiry. A clean workspace produces no patch notice.
+2. Copy `restore <name>` from the notice. Mention FooTag with that command in a new thread in the **same channel**. Any member whose user ID is on the channel allowlist can restore while the repository is allowed.
+3. Check the patch name and base commit in the reply. The new sandbox has the edits, additions, deletions and local commits as one diff. Git-ignored files and all `.env*` paths stay out. Nothing is pushed. `resume` lifts a manual stop and never applies a patch.
+
+In this synthetic replay, Ada stops the sandbox and Bea restores the patch. Ada tries again after expiry.
+
+![Slack threads showing a patch saved until December 1, restored at commit d86e3a5 and refused on December 2](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Check the name and return to the channel that received the notice.
+- **This patch has expired.** Check the original UTC deadline. The default is 30 days.
+- If a sandbox is active or idle, or the thread uses another repository, open a new thread. If the base is missing or the patch conflicts, startup fails and the patch remains until expiry.
+- If FooTag says “not saved”, ask the operator to check storage and the size cap (5 MB by default). pi retains the workspace for recovery. Managed Agents has no local copy.
+
+## Link your Google account
+
+`link` ties your Slack or Telegram user to the Google account you use for the [web console](/docs/operations/configuration#web-console). Anyone on the channel allowlist can use it, for their own user only. Linking gives no extra permission.
+
+1. Write `link` in the thread (mention the bot if needed). It answers with a personal address, valid once and for 10 minutes by default.
+2. Open it, sign in with Google and check the chat user and the account shown. Choose **Conferma utente chat**, or **Annulla** to stop.
+3. Go back to the thread and choose **Confirm**. Only you can answer; channel admins cannot do it for you. **Cancel** links nothing.
+
+![Console page that asks to link the Slack user U0123 to ada@example.com, with a confirm button and a cancel link](/images/console/link.png)
+
+If the address or the question expired, or someone else used the address, nothing is linked: write `link` again. One chat user goes with one Google account in each workspace. `link` shows the account when you already have one.
+
+To change account, write `unlink`, choose **Unlink** in the thread, then start again with `link`. Addresses and questions from before the `unlink` stop working.
+
+The same exchange in the thread, with synthetic data:
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
+
+## Tune a thread
+
+`tune` opens a [console](/docs/operations/configuration#web-console) page with the model, the effort, the Connectors, the [repository](#choose-the-repository) and the [environment](/docs/operations/configuration#environments) of one thread. Anyone on the channel allowlist can use it.
+
+1. Write `tune` in the thread (mention the bot if needed). The answer has a personal link for that thread. It works for 10 minutes by default, as many times as you need.
+2. Open it and sign in with Google. If your chat user is not linked yet, the page takes you to [the account link](#link-your-google-account) first; then open the Tune link again.
+3. Choose the values and press **Salva**. The change applies from the next answer.
+
+![Tune page: model on the org default, effort high, repository example-org/api, the linear Connector and the environment Managed Agents set for this thread, and the Salva button](/images/console/tune.png)
+
+The label next to each field says where its value comes from: **Thread** is this thread's own choice, **Canale** the channel default, **Org** the org default, in this order of precedence. Connectors have no org default: without a choice in the thread or a [channel default](/docs/operations/configuration#channel-defaults), the thread uses every Connector enabled for the channel. You can only pick allowed models and enabled Connectors.
+
+Some models take no effort. Your choice is kept but not sent, and both the page and the bot's note say so. It applies again when the thread uses a model that takes it.
+
+**Clear a choice.** Pick **Default (…)** in the model or effort menu, or tick **Usa il default** for the Connectors, then save. The thread follows the default again.
+
+Saves wait their turn in the thread, and the last one wins. The bot writes one note in the thread, visible to everyone there, with who changed what. Saving without a change posts nothing.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
+        (Ada picks effort high and keeps only linear, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada sets both back to the default, then saves)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**The link expired.** The page shows nothing about the thread and nothing changes. The same happens with someone else's link, another Google account, or if you left the allowlist, which is checked again on every open and save. Write `tune` for a new link.
+
+![Tune page for an expired link: it says to write tune in the chat for a new one and shows no settings](/images/console/tune-refused.png)
+
+If you saved and no note appears, a check failed or nothing was different. Write `tune` again to see the current values.
 
 ## Where results go
 
-The issue tracker is the one the repository declares (Linear or GitHub Issues). A refinement updates the issue and links the Slack thread. When the repository declares no tracker, the agent asks in the thread and remembers the answer for that channel.
+The issue tracker is the one the thread's repository declares (Linear or GitHub Issues). A refinement updates the issue and links the Slack thread. When the repository declares no tracker, the agent asks in the thread before it reads or writes the backlog, and remembers the answer for that repository. Another repository of the same channel is asked about on its own.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+On the serverless stack the question can outlive the request. The bot then says that the tracker is saved and asks you to send the request again.
 
 ## Access
 
-Each channel has **admins** and an **allowlist**. A channel with no grants refuses every mention. Mentions from people outside the allowlist are refused without creating a job.
+Each channel has **admins** and an **allowlist**. A channel with no grants refuses every mention. Mentions from people outside the allowlist are refused without creating a job. On the serverless stack, manage both on the console page [**Canali**](/docs/operations/onboarding#link-a-channel-from-the-console).

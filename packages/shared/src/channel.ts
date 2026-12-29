@@ -34,6 +34,10 @@ export interface ChannelMessage {
   addressed?: boolean
   /** Set by the adapter only. The original denial is final, even after a grant. */
   retryRefusal?: true
+  /** A raw duplicate may deliver a saved repository notice only. */
+  repositoryNoticeOnly?: true
+  /** A held request, run again once the thread's repository was confirmed for it. */
+  repositoryConfirmed?: true
 }
 
 /** A message's path before any client feedback or job handling starts. */
@@ -145,6 +149,15 @@ export interface ResultPublisher {
   publishResult(message: ResultMessage): Promise<boolean | void>
 }
 
+export type ChannelLookupResult =
+  | { status: 'found'; name: string }
+  /** `scope`: the permission the bot's app lacks. */
+  | { status: 'missing-scope'; scope: string }
+  | { status: 'bad-id' | 'unknown' | 'not-member' | 'unreachable' }
+
+/** What one client's bot sees of a channel. Every failure is an outcome: it never rejects. */
+export type ChannelLookup = (channelId: string) => Promise<ChannelLookupResult>
+
 /** Ack callback: the adapter confirms receipt to the client. */
 export type AckFn = () => Promise<void>
 
@@ -162,6 +175,40 @@ export class UnsentRefusal extends Error {
     readonly retryAt?: number,
   ) {
     super(cause.message, { cause })
+  }
+}
+
+/** A confirmed-unsent repository notice can reclaim only its own persisted input. */
+export class UnsentRepositoryNotice extends Error {
+  readonly retryAt: number | undefined
+
+  constructor(
+    refusal: UnsentRefusal,
+    readonly deliver: () => Promise<unknown>,
+  ) {
+    super(refusal.message, { cause: refusal.cause })
+    this.retryAt = refusal.retryAt
+  }
+}
+
+/** A FIFO drain can report several independent notice failures after delivering later inputs. */
+export async function retryRepositoryNotices(error: unknown): Promise<void> {
+  if (error instanceof AggregateError) {
+    const results = await Promise.allSettled(error.errors.map(retryRepositoryNotices))
+    const failures = results.flatMap(result =>
+      result.status === 'rejected' ? [result.reason] : [],
+    )
+    if (failures.length) throw new AggregateError(failures, error.message)
+    return
+  }
+  if (!(error instanceof UnsentRepositoryNotice)) throw error
+  const { retryAt } = error
+  if (retryAt === undefined) throw error.cause
+  await new Promise(resolve => setTimeout(resolve, Math.max(retryAt - Date.now(), 0)))
+  try {
+    await error.deliver()
+  } catch (failure) {
+    throw failure instanceof UnsentRepositoryNotice ? failure.cause : failure
   }
 }
 

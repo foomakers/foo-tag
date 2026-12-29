@@ -11,12 +11,38 @@ export interface RepositoryCloneSource {
   cloneUrl(repo: RepoRef): Promise<ConnectorRead<string>>
 }
 
+export type InstallationTokenUse = 'read' | 'mount' | 'issue-write'
+
+export type GitHubAppMissingCause = 'not-installed' | 'suspended' | 'permission-not-granted'
+
+export type InstallationTokenResult =
+  | ConnectorRead<string>
+  | { ok: false; reason: 'app-missing'; cause: GitHubAppMissingCause; installUrl: string }
+
+export type GitHubTokenSource = string | ((repo: RepoRef) => Promise<InstallationTokenResult>)
+
+/** An absent grant is anonymous only when the caller explicitly permits it. */
+export async function resolveGitHubToken(
+  source: GitHubTokenSource | undefined,
+  repo: RepoRef,
+): Promise<ConnectorRead<string | undefined>> {
+  if (typeof source !== 'function') return { ok: true, value: source }
+  const grant = await source(repo)
+  if (!grant.ok)
+    return grant.reason === 'app-missing' ? { ok: false, reason: 'unavailable' } : grant
+  return grant.value ? grant : { ok: false, reason: 'unavailable' }
+}
+
 /**
- * Supplies a short-lived GitHub App installation token for a repository. Kept in
- * the service environment, never derived from or exposed to repository content.
+ * Supplies the token for a repository and its intended use. The provider owns
+ * credential handling independently of repository content.
  */
 export interface InstallationTokenProvider {
-  token(repo: RepoRef): Promise<ConnectorRead<string>>
+  token(
+    repo: RepoRef,
+    use: InstallationTokenUse,
+    options?: { recheckInstallation?: boolean },
+  ): Promise<InstallationTokenResult>
 }
 
 export interface GitHubAppCloneSourceOptions {
@@ -42,13 +68,16 @@ export class GitHubAppCloneSource implements RepositoryCloneSource {
   }
 
   async cloneUrl(repo: RepoRef): Promise<ConnectorRead<string>> {
-    const minted = await this.token.token(repo)
-    if (!minted.ok) return minted
+    const minted = await this.token.token(repo, 'read')
+    if (!minted.ok) {
+      return minted.reason === 'app-missing' ? { ok: false, reason: 'unavailable' } : minted
+    }
+    if (!minted.value) return { ok: false, reason: 'unavailable' }
     const owner = encodeURIComponent(repo.owner)
     const name = encodeURIComponent(repo.name)
     return {
       ok: true,
-      value: `https://x-access-token:${minted.value}@${this.host}/${owner}/${name}.git`,
+      value: `https://x-access-token:${encodeURIComponent(minted.value)}@${this.host}/${owner}/${name}.git`,
     }
   }
 }

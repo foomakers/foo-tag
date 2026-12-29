@@ -6,6 +6,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { createLogger, mention } from '@learnn/shared'
 import { openTestDb, sessionStore, SqliteInputStore } from '@learnn/storage-sqlite'
@@ -51,7 +52,7 @@ async function setup(
     publisher,
     memory: new MemoryProposals(publisher, renderMemoryProposal),
     anthropic: new RealAnthropicClient('test-key', 'model', budget, { runId: 'run', jobId: 'job' }),
-    config: makeTestConfig({ commandAllowlist: ['U_HUMAN'] }),
+    ...withChannels(makeTestConfig({ commandAllowlist: ['U_HUMAN'] })),
     allowlist: { isAllowed: () => true },
     inputs: new SqliteInputStore(db),
     backlog: new FakeGitHubBacklogApi(),

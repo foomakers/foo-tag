@@ -18,7 +18,7 @@ Pick the sandbox now ([Docker](/docs/operations/sandbox-docker) or [Managed Agen
 
 ## 2. Create the Slack app
 
-The repository ships no manifest. This one is derived from the Slack calls the code makes. Create the app from it (api.slack.com/apps, **From a manifest**):
+On the serverless stack the console does this step for you: [guided setup](#guided-setup). On a host, create the app from this manifest (api.slack.com/apps, **From a manifest**):
 
 ```yaml
 display_information:
@@ -33,6 +33,8 @@ oauth_config:
       - app_mentions:read
       - channels:history
       - groups:history
+      - channels:read
+      - groups:read
       - chat:write
       - reactions:write
       - files:write
@@ -56,9 +58,9 @@ Then:
 
 ## 3. GitHub access
 
-Give the service a token that reads the bound repository: contents read-only, issues read-only, selected repositories only. A GitHub App installation token or a fine-grained token both work. Installation tokens expire after about an hour, so on a long-running host prefer a fine-grained token or rotate and restart. Put it in `GITHUB_TOKEN`.
+Create a GitHub App with Contents read and Issues read/write, then install it on the selected repositories. Put its numeric App ID and private key in the service environment as `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`. [GitHub App installation steps](/docs/operations/onboarding#3-install-the-github-app-with-least-privilege)
 
-To let refinements write back to GitHub Issues, add `GITHUB_ISSUES_WRITE_TOKEN`: a separate token scoped to that repository. It must differ from every other secret.
+The service issues separate grants for reads, issue writes and Contents-only mounts. To use the legacy tokens, unset both App variables and restart. [GitHub configuration](/docs/operations/configuration#github)
 
 ## 4. Tracker
 
@@ -72,7 +74,7 @@ or `- Linear is adopted for project management, team \`KEY\``. Without a declara
 
 ## 5. Model key
 
-Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` (a fixed model ID). Both are required, even with `managed-agents`: the coordinator uses them.
+Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` (a fixed model ID). Both are required on a host, even with `managed-agents`: the coordinator uses them. On the serverless stack the first provider can come from the [guided setup](#guided-setup).
 
 ## 6. Write the `.env`
 
@@ -93,12 +95,13 @@ SLACK_BOT_NAME=FooTag
 ANTHROPIC_API_KEY=sk-ant-<key>
 ANTHROPIC_MODEL=replace-with-a-model-id
 DB_PATH=./data/foo-tag.db
-GITHUB_TOKEN=replace-me
+GITHUB_APP_ID=<numeric app id>
+GITHUB_APP_PRIVATE_KEY='<PEM with \n for line breaks>'
 SANDBOX_PROVIDER=docker-pi   # or managed-agents
 FOO_TAG_CHANNELS='[{"channelId":"<channel id>","repo":"your-org/your-repo","admins":["<member id>"],"allowlist":[]}]'
 ```
 
-Then add the provider block: `PI_IMAGE` and `PI_CREDENTIAL_PROXY_SOCKET` for Docker, `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` for Managed Agents.
+Then add the provider block: `PI_IMAGE` for Docker, `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` for Managed Agents.
 
 ## 7. Seed channel access
 
@@ -138,4 +141,74 @@ In the bound channel, as an admin:
 2. `@FooTag run <skill>: <request>`: opens a job, starts the sandbox and posts progress in the thread.
 3. Ask someone outside the allowlist to mention the bot: it must be refused with no job created.
 
-Next: [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).
+## 11. Web console and Google sign-in (serverless stack only)
+
+The web console is part of the [serverless stack](/docs/operations/infrastructure); host mode does not have it. Company members sign in with Google. It offers the [guided setup](#guided-setup), AI providers and caps, environments, Connectors, channels with their [defaults](/docs/operations/configuration#channel-defaults), users and roles, and a [dashboard](/docs/operations/budgets#dashboard). Real AWS and a live Google sign-in are **unverified**.
+
+1. Deploy `FooTag-serverless` and read the `ConsoleUrl` output.
+2. In Google Cloud, set the OAuth consent screen to **Internal** and create an OAuth client ID of type **Web application**.
+3. Add one authorized redirect URI: `<ConsoleUrl>/api/auth/callback`.
+4. Add the [`CONSOLE_*` keys](/docs/operations/configuration) to the SSM parameter `/foo-tag/serverless/env`. Until they are there, nobody can sign in.
+5. Open `ConsoleUrl` and choose **Continua con Google** (the console is in Italian).
+
+![Console sign-in page with the FooTag logo and one button, “Continua con Google”](/images/console/sign-in.png)
+
+Only verified accounts of the company domain enter. Any other account is refused and can try again with a different one:
+
+![Console page “Accesso rifiutato”: the account is outside the company domain; button “Usa un altro account”](/images/console/access-refused.png)
+
+After sign-in the console shows the navigation, the person’s name, the theme switch and **Esci** (sign out):
+
+![Console shell with the Setup, Dashboard, Provider AI, Ambienti, Connectors, Plugins e Agents, Canali and Utenti e ruoli entries in the sidebar, the synthetic user Ada Rossi and the “Esci” button](/images/console/shell.png)
+
+**Esci** ends the session on this device, not the Google session. Otherwise a session lasts 8 hours. Without a valid session a page opens the sign-in and then returns to the requested link, while the API answers 401. If a sign-in fails, retrying is safe. Removing the console from the stack does not touch chat.
+
+![Console sign-in page after signing out, with the notice “Sei uscito dalla console.”](/images/console/signed-out.png)
+
+### Organization administrators
+
+Everyone who signs in is listed as a member. Name the first org admins before they sign in:
+
+1. Add `FOO_TAG_ORG_ADMINS` to `/foo-tag/serverless/env`: one or more emails of the company domain, comma-separated, for example `ada@example.com,bruno@example.com`. If the console already runs, restart its Lambda.
+2. Those people sign in; anyone already signed in signs out and in again. Each listed email makes one account org admin, once.
+3. An org admin opens **Utenti e ruoli** (users and roles), chooses a role next to a person and presses **Assegna** (give) or **Rimuovi** (remove).
+
+![Console page “Utenti e ruoli”: three synthetic users with chat accounts, role and a control to change it, above the table of what each role can do](/images/console/users.png)
+
+The first list is stored once. Restarting, or changing the variable later, gives and restores nothing: from then on roles change only on this page. A change applies from that person’s next request, also when they are signed in.
+
+A channel admin needs a chat account [linked](/docs/getting-started/slack#link-your-google-account) on that channel’s client; without it the change is refused. The last org admin cannot be removed: make someone else org admin first.
+
+![The same page after trying to remove the only org admin, with the notice “Deve restare almeno un admin org.” (at least one org admin must remain)](/images/console/last-org-admin.png)
+
+### Guided setup
+
+An org admin connects Slack and the first AI provider from the console, without editing files. You need the console and its first org admin (above) and a Slack workspace where you may install apps. A real Slack workspace is **unverified**.
+
+While a step is missing the console opens on **Setup** for org admins; the other pages stay reachable.
+
+1. **Slack, the app.** Choose **Crea l’app su Slack**. Slack opens with permissions (`app_mentions:read`, `channels:history`, `groups:history`, `channels:read`, `groups:read`, `chat:write`, `reactions:write`, `files:write`), events (`app_mention`, `message.channels`, `message.groups`) and Request URL already filled in. Pick the workspace, create the app and install it.
+2. **Slack, the tokens.** Paste the **Bot User OAuth Token** and the **Signing Secret**, then choose **Verifica e salva**. No app-level token is needed.
+3. **Request URL.** Slack can verify it only once the tokens are saved and in use, which takes up to 60 seconds. If it is marked as not verified, open **Event Subscriptions** in Slack and choose **Retry**.
+4. **Provider.** Paste the key of the first provider, list its models, set a monthly cap if you want one and choose **Verifica e salva**. A new model answers once the operator has set its [tariff](/docs/operations/budgets#serverless-stack).
+5. The summary shows what is connected. Next, [link a channel](/docs/operations/onboarding#link-a-channel-from-the-console).
+
+![Setup, Slack step with synthetic data: link that creates the prefilled app, the two token fields and what to do when the Request URL is not verified](/images/console/setup-slack.png)
+
+![Setup, provider step: Slack is marked as completed and the form asks for the first AI provider, its key, models and cap](/images/console/setup-provider.png)
+
+![Setup, summary: Slack and the provider are connected, the key shows only its last 4 characters](/images/console/setup-summary.png)
+
+- **Interrupted?** Come back at any time, from any browser: setup opens at the first missing step.
+- **Refused token or missing permission**: the page says which one, and nothing is saved. When you replace a token, the previous one stays in use.
+
+![The Slack step after a token without two permissions: the message names them and says that nothing was saved](/images/console/setup-slack-refused.png)
+
+- **Telegram only**: the chat step is already complete; Telegram stays in the [environment](/docs/operations/configuration#telegram).
+- **Sandboxes** still need `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` in the environment, whatever you save in the console.
+- **Already configured by environment**: setup opens as complete. What you save in the console wins.
+- Tokens and keys can be replaced, never read back. Anyone who is not an org admin is refused:
+
+![Setup opened by a member: “Serve un admin org” (an org admin is needed), with a link to the dashboard](/images/console/setup-denied.png)
+
+Next: [First walkthrough](/docs/getting-started/walkthrough), [Configuration reference](/docs/operations/configuration), [Model budgets](/docs/operations/budgets), [Deploy and recovery](/docs/operations/deploy).

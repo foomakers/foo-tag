@@ -121,7 +121,7 @@ describe('GitLocalCopy.refresh authenticates with the current URL (r0-1)', () =>
     head = 'sha-new'
     await copy.refresh('sha-new')
     expect(calls.some(c => c[0] === 'clone')).toBe(false)
-    expect(calls.some(c => c.includes(rotatedUrl))).toBe(true)
+    expect(calls.some(c => c.includes('https://host/o/n.git'))).toBe(true)
     expect(copy.recordedCommit()).toBe('sha-new')
   })
 
@@ -134,7 +134,7 @@ describe('GitLocalCopy.refresh authenticates with the current URL (r0-1)', () =>
     })
     const copy = await GitLocalCopy.open({ branch: 'main', cloneUrl: rotatedUrl, dir, git: runner })
     await copy.refresh('sha-new')
-    expect(calls.some(c => c.includes(rotatedUrl))).toBe(true)
+    expect(calls.some(c => c.includes('https://host/o/n.git'))).toBe(true)
   })
 })
 

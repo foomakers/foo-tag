@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src 'self' file:; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+    <title>FooTag · Proposta UX</title>
+    <link rel="stylesheet" href="console.css" />
+    <script src="console.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Vai al contenuto</a>
+    <header id="review">
+      <strong>Proposta UX <span>· Dati illustrativi, nessun invio</span></strong>
+      <label
+        >Ruolo
+        <select id="role">
+          <option>Admin org</option>
+          <option>Admin #eng</option>
+          <option>Membro</option>
+        </select></label
+      >
+      <label
+        >Scenario
+        <select id="scene">
+          <option value="base">Console</option>
+          <option value="empty">Nessun lavoro</option>
+          <option value="error">Dati parziali</option>
+          <option value="guest">Identità da collegare</option>
+          <option value="fresh">Prima configurazione</option>
+          <option value="login">Sessione scaduta</option>
+          <option value="chat">Slack · prima della sandbox</option>
+          <option value="pi">Telegram · pi</option>
+          <option value="managed">Slack · Managed Agents</option>
+          <option value="expired">Tune · link scaduto</option>
+        </select></label
+      >
+      <button data-act="chat">Prova Tune</button>
+    </header>
+    <div id="shell">
+      <aside>
+        <div class="between">
+          <a class="brand" href="#dashboard" aria-label="FooTag">
+            <svg
+              width="38"
+              height="38"
+              viewBox="0 0 64 64"
+              aria-hidden="true"
+              fill-rule="evenodd"
+              fill="currentColor">
+              <path
+                d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" /></svg
+            ><span>Foo<b>Tag</b></span></a
+          >
+          <button id="menu" aria-controls="rail" aria-expanded="false" data-act="menu">Menu</button>
+        </div>
+        <div id="rail">
+          <nav aria-label="Console"></nav>
+          <div id="account"></div>
+        </div>
+      </aside>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <dialog aria-labelledby="modal-title"></dialog>
+    <noscript>Attiva JavaScript per esplorare il prototipo locale.</noscript>
+  </body>
+</html>

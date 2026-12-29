@@ -1,8 +1,14 @@
 import { isModelInput, type ActiveRuns, type PendingInputs } from '@learnn/collaboration'
 import { InputDeliveryUnknownError } from '@learnn/execution'
 import type { RunContext } from './sandbox-run.js'
+import { jobKey, type JobConversation } from './job-key.js'
 import type { JobState } from './stop-resume.js'
-import { type ChannelMessage, replyThreadTs } from '@learnn/shared'
+import {
+  type ChannelMessage,
+  type InputCandidate,
+  type ThreadKey,
+  replyThreadTs,
+} from '@learnn/shared'
 
 /** One in-flight request per conversation, including its queued follow-ups. */
 export class ThreadRuns implements ActiveRuns {
@@ -63,24 +69,32 @@ export class ThreadRuns implements ActiveRuns {
           this.active.set(key, jobId)
         }
         try {
-          await deliver({
-            ...conversation,
-            eventId: input.eventId,
-            userId: input.authorId ?? '',
-            ts: input.messageTs ?? '',
-            text: input.text,
-            ...(input.attachmentNoticePending && { hasAttachments: true }),
-          })
+          await deliver(queuedMessage(conversation, input))
         } catch (error) {
           failures.push(error)
           // Keep FIFO on startup failure. After dispatch, a failed post cannot block replies.
           if (await this.pending.release(input)) break
         }
       }
+    } catch (error) {
+      // Keep earlier delivery failures available to the transport if the queue fails.
+      failures.push(error)
     } finally {
       this.release(key, jobId)
     }
     throwDeliveryFailures(failures)
+  }
+}
+
+function queuedMessage(conversation: ThreadKey, input: InputCandidate): ChannelMessage {
+  return {
+    ...conversation,
+    eventId: input.eventId,
+    userId: input.authorId ?? '',
+    ts: input.messageTs ?? '',
+    text: input.text,
+    ...(input.addressed !== undefined && { addressed: input.addressed }),
+    ...(input.attachmentNoticePending && { hasAttachments: true }),
   }
 }
 
@@ -89,8 +103,13 @@ function throwDeliveryFailures(failures: unknown[]): void {
   if (failures.length > 1) throw new AggregateError(failures, 'Thread deliveries failed')
 }
 
-/** A thread outlives every provider session opened for it. */
-export const queueKey = (channelId: string, threadTs: string) => `${channelId}:${threadTs}`
+/** A conversation FIFO outlives every provider session opened for it. */
+export const queueKey = (conversation: JobConversation) => `thread:${jobKey(conversation)}`
+
+export function legacyThreadQueue({ teamId, channelId, threadTs }: JobConversation) {
+  if (!teamId) return undefined
+  return { jobId: `${channelId}:${threadTs}`, teamId, channelId, threadTs }
+}
 
 export const previousQueueId = (job: JobState | null | undefined) =>
   job?.legacyQueueId ?? job?.jobId
@@ -106,34 +125,31 @@ interface RunInput {
   acknowledge?(): void | Promise<void>
 }
 
-async function pendingForRun(
-  { jobs, pending, threadTs }: RunContext,
-  channelId: string,
-): Promise<RunInput[]> {
+async function pendingForRun(ctx: RunContext, key: string): Promise<RunInput[]> {
+  const { jobs, pending } = ctx
   if (!pending) return []
-  const key = queueKey(channelId, threadTs)
-  const job = jobs?.get(threadTs)
-  if (!job?.legacyQueueId) return pending.forDelivery(key)
-  const { legacyQueueId, ...migrated } = job
-  const rows = await pending.forDelivery(key, legacyQueueId)
-  jobs?.set(threadTs, migrated)
+  const previous = jobs?.get(key)?.legacyQueueId
+  const rows = await pending.forDelivery(queueKey(ctx), previous, legacyThreadQueue(ctx))
+  const current = jobs?.get(key)
+  if (current?.legacyQueueId && current.legacyQueueId === previous) {
+    const migrated = { ...current }
+    delete migrated.legacyQueueId
+    jobs?.set(key, migrated)
+  }
   return rows
 }
 
-export async function inputsForRun(
-  ctx: RunContext,
-  channelId: string,
-  initial?: string,
-): Promise<RunInput[]> {
-  const { jobs, threadTs } = ctx
-  const rows = await pendingForRun(ctx, channelId)
-  for (const text of jobs?.get(threadTs)?.queuedInputs ?? []) {
+export async function inputsForRun(ctx: RunContext, initial?: string): Promise<RunInput[]> {
+  const { jobs } = ctx
+  const key = jobKey(ctx)
+  const rows = await pendingForRun(ctx, key)
+  for (const text of jobs?.get(key)?.queuedInputs ?? []) {
     rows.push({
       text,
       acknowledge() {
-        const current = jobs?.get(threadTs)
+        const current = jobs?.get(key)
         if (current?.queuedInputs[0] === text) {
-          jobs?.set(threadTs, { ...current, queuedInputs: current.queuedInputs.slice(1) })
+          jobs?.set(key, { ...current, queuedInputs: current.queuedInputs.slice(1) })
         }
       },
     })
@@ -193,7 +209,7 @@ export async function deliverInput(
 ): Promise<boolean> {
   const store = input.id === undefined ? ctx.jobs : ctx.pending
   if (!store || !input.acknowledge) return send()
-  const key = input.id ?? ctx.threadTs
+  const key = input.id ?? jobKey(ctx)
   const rows = sending.get(store) ?? new Map<number | string, Promise<boolean>>()
   sending.set(store, rows)
   const previous = rows.get(key)

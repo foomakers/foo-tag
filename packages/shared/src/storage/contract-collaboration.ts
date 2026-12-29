@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { CollaborationStore, InputCandidate, StorageFactory } from './index.js'
+import { orgRoleTests } from './contract-org-roles.js'
+import type {
+  CollaborationStore,
+  InputCandidate,
+  StorageFactory,
+  ThreadSettingsStore,
+} from './index.js'
 
 const fresh = async (factory: StorageFactory): Promise<CollaborationStore> =>
   (await factory()).ports.collaboration
@@ -77,17 +83,17 @@ function inputTests(factory: StorageFactory): void {
     expect(await inputs.consumeText(key(1), text => text === 't1')).toBe('t1')
   })
 
-  it('leaseConversation: each pending input is won by exactly one caller, oldest first', async () => {
+  it('leaseConversation: one caller wins the batch in event order and can recover it', async () => {
     const { inputs } = await fresh(factory)
-    for (const n of [3, 1, 2]) await inputs.register(input(n))
-    const won = await many(3, () => inputs.leaseConversation(conv))
-    expect(
-      won
-        .flat()
-        .map(i => i.eventId)
-        .sort(),
-    ).toEqual(['E1', 'E2', 'E3'])
-    expect(won.find(w => w.length)?.map(i => i.eventId)).toEqual(['E1', 'E2', 'E3'])
+    await inputs.register(input(3, { eventTs: '101.0' }))
+    await inputs.register(input(2, { eventTs: '100.0' }))
+    await inputs.register(input(1, { eventTs: '101.0' }))
+    const won = (await many(3, () => inputs.leaseConversation(conv))).map(claims =>
+      claims.map(i => i.eventId),
+    )
+    expect(won.filter(ids => ids.length)).toEqual([['E2', 'E1', 'E3']])
+    expect(await inputs.recoverLeased()).toBe(3)
+    expect((await inputs.leaseConversation(conv)).map(i => i.eventId)).toEqual(['E2', 'E1', 'E3'])
   })
 
   it('edit is a conditional write: an acted-on input keeps its text', async () => {
@@ -146,6 +152,116 @@ function passiveInputTests(factory: StorageFactory): void {
   })
 }
 
+function repositoryNoticeTest(factory: StorageFactory): void {
+  it.each(['pending', 'leased'])(
+    'claims a repository notice once and excludes the %s input',
+    async state => {
+      const { inputs, pendingInputs } = await fresh(factory)
+      const registered = await inputs.register(input(1))
+      if (!registered.isNew) throw new Error('test input was already registered')
+      if (state === 'leased') {
+        await pendingInputs.append('refusal-job', 't1', { inputId: registered.inputId })
+        expect(await inputs.lease(key(1))).toBe(true)
+      }
+      expect(await inputs.claimRepositoryNotice(key(1), 'probe')).toBeUndefined()
+      expect(await inputs.rejectWithRepositoryNotice(key(1), 'denied')).toBe(true)
+      expect(await inputs.lease(key(1))).toBe(false)
+      expect(await inputs.readConversation({ ...conv, limit: 10, excludeRevoked: true })).toEqual(
+        [],
+      )
+      expect(await pendingInputs.countPending('refusal-job')).toBe(0)
+      const ids = ['one', 'two', 'three']
+      const claims = await Promise.all(ids.map(id => inputs.claimRepositoryNotice(key(1), id)))
+      expect(claims.filter(Boolean)).toEqual(['denied'])
+      const owner = ids[claims.indexOf('denied')]!
+      await inputs.releaseRepositoryNotice(key(1), 'other')
+      expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+      expect(await inputs.claimRepositoryNotice(key(1), owner)).toBe('denied')
+      await inputs.releaseRepositoryNotice(key(1), owner)
+      expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe('denied')
+      expect(await inputs.claimRepositoryNotice(key(1), owner)).toBe(false)
+    },
+  )
+}
+
+function uncertainNoticeTest(factory: StorageFactory): void {
+  it('lists a repository notice only while its claimed delivery is unconfirmed', async () => {
+    const { inputs, reads } = await fresh(factory)
+    const uncertain = async () => {
+      const list = await reads.uncertainRepositoryNotices()
+      if (!list.available) throw new Error('uncertain notices unavailable')
+      return list.value
+    }
+    for (const n of [1, 2]) {
+      await inputs.register(input(n))
+      await inputs.rejectWithRepositoryNotice(key(n), 'denied')
+    }
+    expect(await uncertain()).toEqual([])
+    await inputs.claimRepositoryNotice(key(1), 'one')
+    await inputs.claimRepositoryNotice(key(2), 'two')
+    const entry = (n: number) => ({ ...key(n), claimedAt: expect.any(String) })
+    expect(await uncertain()).toEqual([entry(1), entry(2)])
+    await inputs.confirmRepositoryNotice(key(1), 'other')
+    expect(await uncertain()).toHaveLength(2)
+    await inputs.confirmRepositoryNotice(key(1), 'one')
+    expect(await uncertain()).toEqual([entry(2)])
+    expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+    await inputs.releaseRepositoryNotice(key(2), 'two')
+    expect(await uncertain()).toEqual([])
+  })
+}
+
+function closeUncertainNoticeTest(factory: StorageFactory): void {
+  it('closes uncertain notices of one thread on a declaration, audited and never reopened', async () => {
+    const { inputs, reads } = await fresh(factory)
+    const by = { operatorId: 'U_ADMIN', declaration: 'reply seen in the thread' }
+    for (const n of [1, 2, 3, 4]) {
+      await inputs.register({ ...input(n), ...(n === 4 && { threadTs: 'other' }) })
+      await inputs.rejectWithRepositoryNotice(key(n), 'denied')
+    }
+    for (const n of [1, 2, 4]) await inputs.claimRepositoryNotice(key(n), `claim-${n}`)
+    await inputs.confirmRepositoryNotice(key(2), 'claim-2')
+
+    const closed = (await many(3, () => inputs.closeUncertainRepositoryNotices(conv, by))).flat()
+    expect(closed).toEqual([
+      {
+        ...key(1),
+        closedBy: by.operatorId,
+        closedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+        declaration: by.declaration,
+      },
+    ])
+    // Neither the original sender nor a retry can reopen or resend a closed notice.
+    await inputs.releaseRepositoryNotice(key(1), 'claim-1')
+    expect(await inputs.claimRepositoryNotice(key(1), 'claim-1')).toBe(false)
+    expect(await inputs.claimRepositoryNotice(key(1), 'other')).toBe(false)
+    expect(await inputs.claimRepositoryNotice(key(3), 'claim-3')).toBe('denied')
+    const left = await reads.uncertainRepositoryNotices()
+    expect(left.available && left.value.map(n => n.eventId).sort()).toEqual(['E3', 'E4'])
+  })
+}
+
+function pendingAddressingTest(factory: StorageFactory): void {
+  it('R179-09 retains explicit addressing on queued inputs and accepts legacy rows', async () => {
+    const { inputs, pendingInputs } = await fresh(factory)
+    for (const [n, addressed] of [
+      [1, false],
+      [2, true],
+      [3, undefined],
+    ] as const) {
+      const row = await inputs.register({
+        ...input(n),
+        ...(addressed === undefined ? {} : { addressed }),
+      })
+      if (!row.isNew) throw new Error('test input was already registered')
+      await pendingInputs.append('J1', '', { inputId: row.inputId })
+      const queued = await pendingInputs.takeNext(conv)
+      expect.soft(queued && 'addressed' in queued ? queued.addressed : undefined).toBe(addressed)
+      await inputs.consumeText(key(n))
+    }
+  })
+}
+
 function pendingTests(factory: StorageFactory): void {
   it('pending inputs are FIFO by seq, never by timestamp', async () => {
     const { inputs, pendingInputs } = await fresh(factory)
@@ -193,6 +309,27 @@ function pendingTests(factory: StorageFactory): void {
   })
 }
 
+function legacyQueueTests(factory: StorageFactory): void {
+  it('migrates only the matching conversation and keeps sequence across queue IDs', async () => {
+    const { pendingInputs } = await fresh(factory)
+    const legacy = { ...conv, jobId: 'old-channel-queue' }
+    await pendingInputs.append(legacy.jobId, 'older', { ...conv, messageTs: '101.0' })
+    await pendingInputs.append(legacy.jobId, 'another workspace', {
+      ...conv,
+      teamId: 'T2',
+      messageTs: '102.0',
+    })
+    await pendingInputs.append('previous-session', 'previous session')
+    await pendingInputs.append(legacy.jobId, 'unscoped')
+    await pendingInputs.append('new-thread-queue', 'newer', { ...conv, messageTs: '103.0' })
+
+    expect(await pendingInputs.countPending('new-thread-queue', 'previous-session', legacy)).toBe(3)
+    const rows = await pendingInputs.forDelivery('new-thread-queue', 'previous-session', legacy)
+    expect(rows.map(row => row.text)).toEqual(['older', 'previous session', 'newer'])
+    expect(await pendingInputs.listPending(legacy.jobId)).toEqual(['another workspace', 'unscoped'])
+  })
+}
+
 function allowlistTests(factory: StorageFactory): void {
   it('manageGrant is a conditional write: a non-admin changes nothing', async () => {
     const { allowlist } = await fresh(factory)
@@ -202,6 +339,22 @@ function allowlistTests(factory: StorageFactory): void {
     expect(await allowlist.isAllowed('C1', 'U2')).toBe(false)
     expect(await allowlist.manageGrant({ ...change, operatorId: 'A1' })).toBe('applied')
     expect(await allowlist.isAllowed('C1', 'U2')).toBe(true)
+  })
+
+  it('manageGrant removes one grant, and the access with the last one (#176)', async () => {
+    const { allowlist } = await fresh(factory)
+    await allowlist.seedFromConfig({ channelId: 'C1', allowlist: ['A1', 'U2'], admins: ['A1'] })
+    const byAdmin = { channelId: 'C1', operatorId: 'A1', action: 'remove' } as const
+    const remove = (targetId: string, grant: 'allowlist' | 'admin') =>
+      allowlist.manageGrant({ ...byAdmin, targetId, grant })
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await remove('U2', 'allowlist')).toBe('applied')
+    expect(await allowlist.isAllowed('C1', 'U2')).toBe(false)
+    expect(await remove('A1', 'allowlist')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([{ slackUserId: 'A1', isAdmin: true }])
+    expect(await remove('A1', 'admin')).toBe('applied')
+    expect(await allowlist.list('C1')).toEqual([])
+    expect(await remove('A1', 'admin')).toBe('admin-required')
   })
 
   it('seedFromConfig is an idempotent claim: of parallel seeds exactly one applies', async () => {
@@ -280,15 +433,419 @@ function ledgerTests(factory: StorageFactory): void {
   })
 }
 
+const settingsOf = async (factory: StorageFactory): Promise<ThreadSettingsStore> =>
+  (await fresh(factory)).threadSettings
+
+function threadSettingsTests(factory: StorageFactory): void {
+  it('thread settings: absent reads {}; round-trip; partial update keeps the other field', async () => {
+    const s = await settingsOf(factory)
+    expect(await s.getThreadSettings(conv)).toEqual({})
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'high' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', effort: 'high' })
+    await s.setThreadSettings(conv, { model: 'm2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm2', effort: 'high' })
+    await s.setThreadSettings(conv, { effort: 'low' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm2', effort: 'low' })
+  })
+
+  it('thread settings: undefined clears only that field; clearing both reads {}', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'medium' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ effort: 'medium' })
+    await s.setThreadSettings(conv, { model: 'm1', effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1' })
+    await s.setThreadSettings(conv, { model: undefined, effort: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+    await s.setThreadSettings(conv, { effort: 'high' })
+    expect(await s.getThreadSettings(conv)).toEqual({ effort: 'high' })
+  })
+}
+
+function threadEnvironmentTests(factory: StorageFactory): void {
+  it('thread settings: the environment is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { environmentId: 'e1' })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e1' })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { environmentId: 'e2' })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', environmentId: 'e2' })
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ environmentId: 'e2' })
+    await s.setThreadSettings(conv, { environmentId: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty environment id is refused, writing nothing', async () => {
+    const s = await settingsOf(factory)
+    await expect(s.setThreadSettings(conv, { environmentId: '' })).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+}
+
+function threadConnectorTests(factory: StorageFactory): void {
+  it('thread settings: the Connector selection is set, replaced and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { connectors: ['crm', 'linear'] })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: ['crm', 'linear'] })
+    await s.setThreadSettings(conv, { model: 'm1' })
+    await s.setThreadSettings(conv, { connectors: ['linear'] })
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['linear'] })
+    expect(await s.getThreadSettings({ ...conv, threadTs: '102.0' })).toEqual({})
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: ['linear'] })
+    await s.setThreadSettings(conv, { connectors: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: an empty selection is kept, not read as none', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { connectors: [] })
+    expect(await s.getThreadSettings(conv)).toEqual({ connectors: [] })
+  })
+
+  it('thread settings: a refused write leaves the previous settings intact', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', connectors: ['crm'] })
+    const bad = { model: 'm2', connectors: 'linear' }
+    await expect(s.setThreadSettings(conv, bad as never)).rejects.toThrow()
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', connectors: ['crm'] })
+  })
+}
+
+function threadRepositoryTests(factory: StorageFactory): void {
+  it('thread settings: the repository is set, set to none and cleared on its own', async () => {
+    const s = await settingsOf(factory)
+    expect(await s.setThreadSettings(conv, { repo: 'org/web', model: 'm1' })).toBe(true)
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: 'org/web', model: 'm1' })
+    await s.setThreadSettings(conv, { repo: '' })
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: '', model: 'm1' })
+    await s.setThreadSettings(conv, { repo: undefined, model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual({})
+  })
+
+  it('thread settings: a locked repository refuses the whole patch that names one', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { repo: 'org/web' })
+    await s.lockRepository(conv, 'org/api')
+    const locked = { repo: 'org/api', repoLocked: true }
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+    expect(await s.setThreadSettings(conv, { repo: 'org/web', model: 'm1' })).toBe(false)
+    expect(await s.setThreadSettings(conv, { repo: undefined })).toBe(false)
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+    expect(await s.setThreadSettings(conv, { model: 'm1' })).toBe(true)
+    await s.setThreadSettings(conv, { model: undefined })
+    expect(await s.getThreadSettings(conv)).toEqual(locked)
+  })
+
+  it('thread settings: the first lock stays; other threads are free', async () => {
+    const s = await settingsOf(factory)
+    await s.lockRepository(conv, 'org/web')
+    await s.lockRepository(conv, 'org/api')
+    expect(await s.getThreadSettings(conv)).toEqual({ repo: 'org/web', repoLocked: true })
+    const other = { ...conv, threadTs: '102.0' }
+    expect(await s.setThreadSettings(other, { repo: 'org/api' })).toBe(true)
+  })
+}
+
+const managedLock = {
+  agent: 'managed-agents',
+  environmentId: 'e1',
+  model: 'm1',
+  effort: 'low',
+} as const
+const managedFixed = {
+  lockedAgent: 'managed-agents',
+  environmentId: 'e1',
+  model: 'm1',
+  effort: 'low',
+}
+
+function threadSandboxTests(factory: StorageFactory): void {
+  it('thread settings: a Managed Agents sandbox fixes environment, model and effort', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm0', connectors: ['crm'] })
+    expect(await s.lockSandbox(conv, managedLock)).toEqual({ ...managedFixed, connectors: ['crm'] })
+    for (const patch of [
+      { model: 'm2' },
+      { model: undefined, connectors: [] },
+      { effort: undefined },
+      { environmentId: 'e2' },
+    ])
+      expect(await s.setThreadSettings(conv, patch)).toBe(false)
+    expect(await s.getThreadSettings(conv)).toEqual({ ...managedFixed, connectors: ['crm'] })
+    expect(await s.setThreadSettings(conv, { connectors: undefined })).toBe(true)
+    expect(await s.getThreadSettings(conv)).toEqual(managedFixed)
+  })
+
+  it('thread settings: a locked model without effort clears the effort', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { effort: 'high' })
+    expect(await s.lockSandbox(conv, { ...managedLock, effort: undefined })).toEqual({
+      lockedAgent: 'managed-agents',
+      environmentId: 'e1',
+      model: 'm1',
+    })
+  })
+
+  it.each(['pi', 'claude-code'] as const)(
+    'thread settings: a %s sandbox fixes only the environment',
+    async agent => {
+      const s = await settingsOf(factory)
+      await s.setThreadSettings(conv, { model: 'm0' })
+      const locked = { lockedAgent: agent, environmentId: 'e1' }
+      expect(await s.lockSandbox(conv, { ...managedLock, agent })).toEqual({
+        ...locked,
+        model: 'm0',
+      })
+      expect(await s.setThreadSettings(conv, { environmentId: undefined })).toBe(false)
+      const patch = { model: 'm2', effort: 'high' } as const
+      expect(await s.setThreadSettings(conv, patch)).toBe(true)
+      expect(await s.getThreadSettings(conv)).toEqual({ ...locked, ...patch })
+      expect(await s.setThreadSettings(conv, { model: undefined, effort: undefined })).toBe(true)
+      expect(await s.getThreadSettings(conv)).toEqual(locked)
+    },
+  )
+}
+
+function threadLockRaceTests(factory: StorageFactory): void {
+  it('thread settings: concurrent locks leave the first one, answered to all', async () => {
+    const s = await settingsOf(factory)
+    const answers = await Promise.all(
+      ['e1', 'e2', 'e3'].map(environmentId =>
+        s.lockSandbox(conv, { ...managedLock, environmentId }),
+      ),
+    )
+    const stored = await s.getThreadSettings(conv)
+    expect(answers).toEqual([stored, stored, stored])
+    expect(await s.lockSandbox(conv, { ...managedLock, agent: 'pi' })).toEqual(stored)
+    expect(await s.setThreadSettings({ ...conv, threadTs: '102.0' }, { model: 'm2' })).toBe(true)
+  })
+
+  it('thread settings: the repository and sandbox locks do not touch each other', async () => {
+    const s = await settingsOf(factory)
+    await s.lockRepository(conv, 'org/web')
+    await s.lockSandbox(conv, managedLock)
+    expect(await s.getThreadSettings(conv)).toEqual({
+      ...managedFixed,
+      repo: 'org/web',
+      repoLocked: true,
+    })
+  })
+}
+
+function threadSettingsIsolationTests(factory: StorageFactory): void {
+  it('thread settings: threads are isolated by team, channel and threadTs', async () => {
+    const s = await settingsOf(factory)
+    await s.setThreadSettings(conv, { model: 'm1', effort: 'low' })
+    for (const other of [
+      { ...conv, teamId: 'T2' },
+      { ...conv, channelId: 'C2' },
+      { ...conv, threadTs: '102.0' },
+    ]) {
+      expect(await s.getThreadSettings(other)).toEqual({})
+    }
+  })
+
+  it('thread settings: concurrent patches of different fields both survive', async () => {
+    const s = await settingsOf(factory)
+    await Promise.all([
+      s.setThreadSettings(conv, { model: 'm1' }),
+      s.setThreadSettings(conv, { effort: 'high' }),
+    ])
+    expect(await s.getThreadSettings(conv)).toEqual({ model: 'm1', effort: 'high' })
+  })
+
+  it('thread settings: unknown field or effort is rejected and nothing is written', async () => {
+    const s = await settingsOf(factory)
+    const bad = [
+      { model: 'm1', apiKey: 'sk-secret' },
+      { model: 'm1', effort: 'turbo' },
+    ]
+    for (const patch of bad) {
+      await expect(s.setThreadSettings(conv, patch as never)).rejects.toThrow()
+      expect(await s.getThreadSettings(conv)).toEqual({})
+    }
+  })
+}
+
+function consoleIdentityTests(factory: StorageFactory): void {
+  const ada = { id: 'g-1', email: 'ada@example.com', name: 'Ada' }
+  const session = { tokenHash: 'hash-1', userId: ada.id, expiresAt: 2_000 }
+
+  it('records a console user once: later sign-ins keep the first record', async () => {
+    const { consoleIdentity } = await fresh(factory)
+    await consoleIdentity.createSession(session)
+    expect(await consoleIdentity.findSessionUser('hash-1', 0)).toBeUndefined()
+    await many(5, () => consoleIdentity.recordUser(ada))
+    await consoleIdentity.recordUser({ ...ada, name: 'Changed' })
+    expect(await consoleIdentity.findSessionUser('hash-1', 0)).toEqual(ada)
+  })
+
+  it('finds a session by token hash only until it expires', async () => {
+    const { consoleIdentity } = await fresh(factory)
+    await consoleIdentity.recordUser(ada)
+    await consoleIdentity.createSession(session)
+    expect(await consoleIdentity.findSessionUser('hash-1', 1_999)).toEqual(ada)
+    expect(await consoleIdentity.findSessionUser('hash-1', 2_000)).toBeUndefined()
+    expect(await consoleIdentity.findSessionUser('unknown', 0)).toBeUndefined()
+  })
+
+  it('deletes one session, leaving the user and their other sessions', async () => {
+    const { consoleIdentity } = await fresh(factory)
+    await consoleIdentity.recordUser(ada)
+    await consoleIdentity.createSession(session)
+    await consoleIdentity.createSession({ ...session, tokenHash: 'hash-2' })
+    await consoleIdentity.deleteSession('hash-1')
+    await consoleIdentity.deleteSession('hash-1')
+    expect(await consoleIdentity.findSessionUser('hash-1', 0)).toBeUndefined()
+    expect(await consoleIdentity.findSessionUser('hash-2', 0)).toEqual(ada)
+  })
+}
+
+const user = { teamId: 'T1', userId: 'U1' }
+const ada = { id: 'g-1', email: 'ada@example.com' }
+const bob = { id: 'g-2', email: 'bob@example.com' }
+const attempt = { tokenId: 't-1', user, generation: 0, account: ada, expiresAt: 2_000 }
+
+function identityLinkTests(factory: StorageFactory): void {
+  it('links one chat user to one account per workspace, found from both sides', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+    expect(await identityLinks.link(attempt)).toBe('linked')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toEqual(user)
+  })
+
+  it('refuses a second link for either side, in that workspace only', async () => {
+    const { identityLinks } = await fresh(factory)
+    const other = { teamId: 'T1', userId: 'U2' }
+    await identityLinks.link(attempt)
+    expect(await identityLinks.link({ ...attempt, account: bob })).toBe('chat-user-linked')
+    expect(await identityLinks.link({ ...attempt, user: other })).toBe('account-linked')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    expect(await identityLinks.findByChatUser(other)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', bob.id)).toBeUndefined()
+    expect(await identityLinks.link({ ...attempt, user: { teamId: 'T2', userId: 'U1' } })).toBe(
+      'linked',
+    )
+  })
+}
+
+function identityLinkRaceTests(factory: StorageFactory): void {
+  it('lets one of N concurrent links win, whichever side they share', async () => {
+    const { identityLinks } = await fresh(factory)
+    const accounts = await Promise.all(
+      [1, 2, 3, 4, 5].map(n =>
+        identityLinks.link({ ...attempt, account: { id: `g-${n}`, email: `${n}@example.com` } }),
+      ),
+    )
+    expect(accounts.sort()).toEqual([...Array(4).fill('chat-user-linked'), 'linked'])
+    const users = await Promise.all(
+      [1, 2, 3, 4, 5].map(n =>
+        identityLinks.link({ ...attempt, user: { teamId: 'T2', userId: `U${n}` } }),
+      ),
+    )
+    expect(users.sort()).toEqual([...Array(4).fill('account-linked'), 'linked'])
+  })
+
+  it('links nothing for another generation of the chat user', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.link({ ...attempt, generation: 1 })).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+  })
+}
+
+function identityUnlinkTests(factory: StorageFactory): void {
+  it('unlinks one generation once; nothing started before it can link or unlink again', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.unlink(user, 0)).toBe('stale')
+    await identityLinks.link(attempt)
+    expect(await identityLinks.unlink(user, 1)).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 0, account: ada })
+    const outcomes = await many(5, () => identityLinks.unlink(user, 0))
+    expect(outcomes.sort()).toEqual([...Array(4).fill('stale'), 'unlinked'])
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1 })
+    expect(await identityLinks.findByAccount('T1', ada.id)).toBeUndefined()
+
+    expect(await identityLinks.link(attempt)).toBe('stale')
+    expect(await identityLinks.link({ ...attempt, generation: 1, account: bob })).toBe('linked')
+    expect(await identityLinks.unlink(user, 0)).toBe('stale')
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1, account: bob })
+    expect(await identityLinks.link({ ...attempt, user: { teamId: 'T1', userId: 'U2' } })).toBe(
+      'linked',
+    )
+  })
+
+  it('leaves no link when an old confirmation races the unlink', async () => {
+    const { identityLinks } = await fresh(factory)
+    await identityLinks.link(attempt)
+    await Promise.all([
+      identityLinks.unlink(user, 0),
+      ...[1, 2, 3].map(() => identityLinks.link({ ...attempt, account: bob })),
+    ])
+    expect(await identityLinks.findByChatUser(user)).toEqual({ generation: 1 })
+    expect(await identityLinks.findByAccount('T1', bob.id)).toBeUndefined()
+  })
+
+  it('unlinks in one workspace only', async () => {
+    const { identityLinks } = await fresh(factory)
+    const elsewhere = { teamId: 'T2', userId: 'U1' }
+    await identityLinks.link(attempt)
+    await identityLinks.link({ ...attempt, user: elsewhere })
+    await identityLinks.unlink(user, 0)
+    expect(await identityLinks.findByChatUser(elsewhere)).toEqual({ generation: 0, account: ada })
+  })
+}
+
+function linkTokenTests(factory: StorageFactory): void {
+  it('redeems a token once and hands the redemption out once', async () => {
+    const { identityLinks } = await fresh(factory)
+    expect(await identityLinks.takeRedeemed('t-1', 0)).toBeUndefined()
+    const redeemed = await many(5, () => identityLinks.redeemToken(attempt, 0))
+    expect(redeemed.filter(Boolean)).toHaveLength(1)
+    const taken = await many(5, () => identityLinks.takeRedeemed('t-1', 1_999))
+    expect(taken.filter(Boolean)).toEqual([attempt])
+    expect(await identityLinks.redeemToken(attempt, 1_999)).toBe(false)
+    expect(await identityLinks.takeRedeemed('t-1', 1_999)).toBeUndefined()
+  })
+
+  it('never hands out an expired redemption', async () => {
+    const { identityLinks } = await fresh(factory)
+    await identityLinks.redeemToken(attempt, 0)
+    expect(await identityLinks.takeRedeemed('t-1', 2_000)).toBeUndefined()
+  })
+}
+
 /** Collaboration port contract: idempotent claims, conditional writes, FIFO by seq. */
 export function describeCollaborationContract(factory: StorageFactory): void {
   describe('collaboration ports', () => {
     threadFollowTests(factory)
     inputTests(factory)
     passiveInputTests(factory)
+    repositoryNoticeTest(factory)
+    uncertainNoticeTest(factory)
+    closeUncertainNoticeTest(factory)
     pendingTests(factory)
+    pendingAddressingTest(factory)
+    legacyQueueTests(factory)
     allowlistTests(factory)
     questionTests(factory)
     ledgerTests(factory)
+    threadSettingsTests(factory)
+    threadConnectorTests(factory)
+    threadRepositoryTests(factory)
+    threadSandboxTests(factory)
+    threadLockRaceTests(factory)
+    threadEnvironmentTests(factory)
+    threadSettingsIsolationTests(factory)
+    consoleIdentityTests(factory)
+    identityLinkTests(factory)
+    identityLinkRaceTests(factory)
+    identityUnlinkTests(factory)
+    linkTokenTests(factory)
+    orgRoleTests(factory)
   })
 }

@@ -49,13 +49,15 @@ function rig() {
       : type === 'slack.post'
         ? connector('unresolved')
         : undefined
+  const { integrity, collaboration } = sqlitePorts(db)
   const deps = {
-    integrity: sqlitePorts(db).integrity,
+    integrity,
+    notices: collaboration.reads,
     connectorFor,
     logger,
     every: (fn: () => void, ms: number) => void scheduled.push({ fn, ms }),
   }
-  return { db, logger, scheduled, deps }
+  return { db, logger, scheduled, deps, inputs: collaboration.inputs }
 }
 
 describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', () => {
@@ -79,6 +81,27 @@ describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', ()
     )
   })
 
+  it('reports App refusals left uncertain by the previous process without resending', async () => {
+    const { deps, logger, inputs } = rig()
+    const key = { teamId: 'T1', channelId: 'C1', eventId: 'E1' }
+    const message = { text: 'private request', authorId: 'U1', eventTs: '1.0', messageTs: '1.0' }
+    await inputs.register({ ...key, ...message, threadTs: '1.0' })
+    await inputs.rejectWithRepositoryNotice(key, 'denied')
+    await bootOperations(deps)
+    expect(logger.warn).not.toHaveBeenCalled()
+
+    await inputs.claimRepositoryNotice(key, 'crashed')
+    await bootOperations(deps)
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        event: 'repository_notice.uncertain',
+        notices: [{ ...key, threadTs: '1.0', claimedAt: expect.any(String) }],
+      },
+      expect.stringContaining('not resent'),
+    )
+    expect(await inputs.claimRepositoryNotice(key, 'other')).toBe(false)
+  })
+
   it('starts the periodic reconcile last, which settles later uncertain writes', async () => {
     const { db, deps, scheduled } = rig()
     await bootOperations(deps)
@@ -87,6 +110,25 @@ describe('bootOperations (recoverOnStartup boot wiring + reconcile trigger)', ()
     scheduled[0]!.fn()
     await vi.waitFor(async () =>
       expect((await getOperation(integrityStore(db), later))?.state).toBe('succeeded'),
+    )
+  })
+
+  it('asks for the connectors again before each pass, so new credentials apply (#177)', async () => {
+    const { db, deps, scheduled } = rig()
+    let current: 'unresolved' | 'succeeded' = 'unresolved'
+    let inForce = connector(current)
+    const refreshed = {
+      ...deps,
+      connectorFor: () => inForce,
+      refresh: async () => void (inForce = connector(current)),
+    }
+    const write = await op(db, 'r5', 'issue.create', 'uncertain')
+    await bootOperations(refreshed)
+    expect((await getOperation(integrityStore(db), write))?.state).toBe('uncertain')
+    current = 'succeeded'
+    scheduled[0]!.fn()
+    await vi.waitFor(async () =>
+      expect((await getOperation(integrityStore(db), write))?.state).toBe('succeeded'),
     )
   })
 })

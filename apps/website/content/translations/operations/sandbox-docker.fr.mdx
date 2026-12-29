@@ -1,17 +1,16 @@
 ---
 title: 'Sandbox Docker'
-description: 'Exécutez chaque job dans un conteneur Docker verrouillé avec pi, sur votre propre hôte.'
-sourceRevision: cea77c37ec51
+description: Exécutez pi ou Claude Code dans un conteneur Docker isolé.
+sourceRevision: ac192c168523
 ---
 
-Avec `SANDBOX_PROVIDER=docker-pi`, chaque job exécute `pi --mode rpc` dans son propre conteneur, sur un clone du dépôt à un commit fixe. Le **service lui-même tourne sur l’hôte** comme un simple processus Node : il n’y a ni Dockerfile ni image pour lui. Docker n’exécute que les sandboxes.
+L’[environnement](/docs/operations/configuration#environnements) du fil détermine le choix entre **pi** et **Claude Code**. Chaque sandbox démarre avec un clone du dépôt à un commit fixe. Le service tourne sur l’hôte dans un processus Node. Les étapes ci-dessous préparent l’agent par défaut, `pi --mode rpc`.
 
 ## Prérequis
 
 - Docker Engine (ou OrbStack, Docker Desktop) en fonctionnement sur le même hôte que le service, et `git` pour le clone du dépôt.
 - Une image de conteneur avec `pi@1.4.0` dans son PATH (ci-dessous).
-- Un socket Unix sur l’hôte pour le proxy d’identifiants, référencé par `PI_CREDENTIAL_PROXY_SOCKET` et monté sur `/run/credential-proxy.sock`. Aucun proxy d’identifiants Docker n’est encore fourni (pi n’a aucun outil d’entreprise) : n’importe quel socket Unix, même un qui ne répond à rien, satisfait le profil d’isolation.
-- `ANTHROPIC_API_KEY` et `ANTHROPIC_MODEL` : la clé reste dans le service ; le conteneur ne la voit jamais.
+- La clé du fournisseur d’IA de l’environnement : Anthropic, OpenAI ou OpenRouter. Elle reste dans le service ; le conteneur ne la voit jamais.
 
 ## Étapes
 
@@ -27,28 +26,138 @@ DOCKERFILE
 docker run --rm --network none --user 10001:10001 --env HOME=/tmp learnn-pi:1.4.0 pi --version
 ```
 
-**2. Configurer le `.env` de l’hôte.**
+**2. Configurer le `.env` de l’hôte.** `SANDBOX_PROVIDER` crée le premier environnement, une seule fois ; sans aucun environnement, il choisit directement le sandbox.
 
 ```dotenv
 SANDBOX_PROVIDER=docker-pi
 PI_IMAGE=learnn-pi:1.4.0
-PI_CREDENTIAL_PROXY_SOCKET=/run/learnn/credential-proxy.sock
 ```
 
-`PI_IMAGE` doit être une référence d’image sans espaces ; `PI_CREDENTIAL_PROXY_SOCKET` un chemin absolu vers un socket **existant**, pas `docker.sock`. Le service valide les deux au démarrage et refuse sinon de démarrer la route Docker. Par canal, utilisez `SANDBOX_CHANNEL_PROVIDERS`.
+`PI_IMAGE` doit être une référence d’image sans espaces. Le service la valide au démarrage et refuse sinon de démarrer la route Docker. Pour un canal ou un fil, choisissez un autre environnement.
 
-**3. Créer le socket d’identifiants, puis démarrer le service.**
+**3. Démarrer le service.**
 
 ```bash
-python3 -c "import socket; socket.socket(socket.AF_UNIX).bind('/run/learnn/credential-proxy.sock')"
 pnpm --filter @learnn/service start
 ```
 
-Le service est le proxy de modèle : chaque job reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, applique la liste d’autorisation des modèles et les [budgets](/docs/operations/budgets), puis appelle Anthropic.
+Le service est le proxy de modèle : chaque conteneur reçoit son propre socket de modèle privé sur `/run/model-proxy.sock` et une capability expirante liée au job, au run et à la génération. Le service autorise chaque requête, n’accepte que le fournisseur, le modèle et l’effort du run, applique les [budgets](/docs/operations/budgets), puis appelle ce fournisseur. Il n’en essaie jamais un autre. Il ouvre aussi un second socket privé par conteneur, `/run/credential-proxy.sock`, pour les [outils de l’entreprise](#outils-de-lentreprise). Il n’y a aucun socket à créer.
+
+## Agents de programmation
+
+Seuls les administrateurs de l’organisation peuvent installer des agents. Ouvrez **Plugins e Agents → Agents installati**. Lors de la première configuration de Docker, le service enregistre pi 1.4.0 une seule fois à partir de `PI_IMAGE`. Cet agent reste actif et ne peut pas être désactivé. Managed Agents utilise le service hébergé sans installation.
+
+1. Choisissez **Installa** pour Claude Code 2.1.358. Docker construit l’image et vérifie la version sur l’hôte local ou le runner EC2. Lambda se limite à mettre la tâche en file d’attente. Un deuxième clic pendant l’installation ne lance pas d’autre construction. Pendant l’installation, cliquez sur **Aggiorna** pour vérifier la progression.
+2. En cas d’échec, vérifiez que Docker peut accéder à l’image Node et à npm. Ouvrez **Ambienti → Nuovo ambiente** et vérifiez que Claude Code est absent. Revenez dans **Agents installati**, choisissez **Riprova** puis attendez **Attivo**.
+
+![pi est actif par défaut. Claude Code affiche l’erreur de construction et le bouton Riprova.](/images/console/agents-failed.png)
+
+*La première tentative a utilisé un Dockerfile invalide sur une installation de test. Le compte d’administration est fictif.*
+
+3. Dans **Ambienti → Nuovo ambiente**, saisissez **Web**, choisissez **Claude Code**, **Anthropic** et un modèle autorisé, puis cliquez sur **Salva**.
+
+![Formulaire Web avec Claude Code et le modèle Anthropic claude-sonnet-4-6 sélectionnés.](/images/console/agent-environment.png)
+
+*Le sélecteur affiche uniquement les agents Docker actifs.*
+
+4. Pour empêcher de nouveaux démarrages, choisissez **Disattiva** dans **Agents installati**. Les tâches en cours se terminent et l’image reste sur le disque. Réinstallez l’agent ou modifiez **Web** avant de lancer une autre tâche.
+
+![Ambienti signale que Web est invalide. L’environnement par défaut pi reste disponible.](/images/console/agent-disabled.png)
+
+*Web conserve son agent sans remplacement automatique.*
+
+### Vérifier l’isolation
+
+Claude Code peut travailler sur le dépôt et appeler le modèle. Il n’a pas accès aux Connectors. Le proxy utilise la clé API Anthropic de l’organisation et refuse les abonnements. Le propriétaire accepte le coût de l’utilisation de cette clé pour les autres utilisateurs (ADR-024).
+
+Sur un hôte de test Linux avec Docker et les dépendances du projet installées, exécutez les deux commandes dans l’ordre.
+
+```sh
+AGENT_BUILD_CONTRACT=1 pnpm --filter @learnn/execution test src/agents/install.test.ts
+CLAUDE_CODE_REAL_CONTRACT=1 pnpm --filter @learnn/execution test real-claude-code.contract.test.ts
+```
+
+Le premier test provoque un échec de construction, puis réessaie avec la version fixée. Le second exécute la véritable CLI avec une réponse Anthropic simulée. Les règles initiales de pi ont refusé la requête (`refused-provider`). Avec les règles de Claude Code, la réponse a été `socket reply` avec une entrée d’audit. Le marqueur de la clé était absent du conteneur, de la requête et des journaux. [Consulter les résultats](https://github.com/foomakers/foo-tag/blob/main/docs/claude-code-contract.md).
+
+## Quand un sandbox démarre
+
+1. La demande d’un membre a besoin de code, ou il envoie `run <skill>`. Une réponse de chat ne démarre rien, pas plus qu’une demande dont le bot n’est pas sûr.
+2. Le fil a un dépôt : nommé, confirmé ou celui par défaut du canal. Sinon, le bot demande lequel utiliser.
+3. Le bot lit l’environnement du fil. Le `model` et l’`effort` du fil l’emportent sur ceux de l’environnement.
+4. Le conteneur démarre sur cet hôte. Dans la stack serverless, il démarre sur le runner EC2, jamais dans Lambda.
+
+Le script de configuration de l’environnement s’exécute d’abord, avec ses variables. Avec des règles réseau explicites, la configuration utilise Bash avec `-e` et `pipefail`. Une erreur non gérée bloque le démarrage même si la dernière commande du pipeline réussit. Utilisez `curl --fail` pour traiter un refus HTTP comme une erreur. Pour les téléchargements facultatifs, utilisez `||` et une copie locale de secours. Voir [règles réseau](#réseau).
+
+Dès lors, le fil garde son dépôt et son environnement. Le modèle et l’effort peuvent encore changer, pour le run suivant :
+
+![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés ; Modello gpt-example et Effort high peuvent encore changer](/images/console/tune-pi.png)
+
+Essayez : demandez une modification de code, envoyez `tune`, choisissez un autre effort et appuyez sur **Salva**. La demande suivante l’utilise. Si le démarrage échoue, le fil indique que le sandbox n’est pas disponible et rien n’est verrouillé.
+
+## Réseau
+
+Seul pi utilise le proxy de sortie. Claude Code et son script de configuration n’ont pas accès au réseau externe.
+
+Le conteneur n’a de réseau à aucun niveau. Quand son environnement a des [règles réseau](/docs/operations/configuration#règles-réseau), le service ouvre un troisième socket pour le conteneur, `/run/egress-proxy.sock`, et définit les variables de proxy (`HTTP_PROXY`, `HTTPS_PROXY`) pour le script de configuration et pour pi. Sans règles, il n’y a ni socket ni sortie.
+
+Avec `Limitata` et les domaines `github.com, *.npmjs.org` :
+
+| Appel | Résultat |
+| --- | --- |
+| `https://github.com` | Transmis |
+| `https://registry.npmjs.org` | Transmis |
+| `https://api.github.com`, `https://npmjs.org` | 403 `domain-not-allowed` |
+| `https://github.com:8443` | 403 `port-not-allowed` : 80 et 443 seulement |
+| Un nom autorisé qui se résout en adresse privée, de loopback ou de métadonnées | 403 `address-not-public` |
+
+`Nessuna` refuse tous les appels avec `network-none`. `Completa` n’applique que les deux dernières lignes. L’appelant voit 403 ; le service journalise `sandbox.egress.denied` avec le run, l’hôte, le port et le motif, jamais le chemin ni le corps. Le modèle et les outils de l’entreprise utilisent leurs propres sockets et fonctionnent toujours.
+
+- Utilisez des clients HTTP et HTTPS compatibles avec le proxy. Le conteneur n’a pas d’accès direct à Internet.
+- Avant d’ouvrir un tunnel `CONNECT`, le proxy vérifie le nom d’hôte, les adresses IP issues de la résolution DNS et le port (80 ou 443). Il transmet le trafic sans examiner le protocole utilisé dans le tunnel.
+- Si le socket ou sa vérification échoue, aucun conteneur n’exécute pi.
+
+![Page « Ambienti » de la console : l’environnement pi « Web app » est sur Limitata avec les domaines github.com et *.npmjs.org](/images/console/environments.png)
+
+## Entre deux demandes
+
+Claude Code s’arrête à la fin de chaque exécution. Seul **pi** peut réutiliser un conteneur.
+
+Après une exécution, le conteneur et ses fichiers attendent la prochaine demande du fil qui a besoin de code. Ils attendent les minutes d’**auto-stop** de son environnement : de 0 à 240, 30 par défaut. Un admin de l’organisation les règle sur la page **Ambienti** de la console, et un changement vaut pour les sandbox créés ensuite. Avec 0, ou sans environnement, le conteneur se termine avec son exécution.
+
+![Page « Ambienti » de la console : Managed Agents indique « Spegnimento automatico », pi « Spegnimento dopo 30 minuti », Web app « Spegnimento dopo 60 minuti » ; dans le formulaire de Web app, le champ « Auto-stop (minuti) » contient 60](/images/console/environments.png)
+
+| Prochaine demande | Ce qui se passe |
+| --- | --- |
+| Pendant ces minutes | Le même conteneur, modifications non enregistrées comprises. pi redémarre et reçoit les demandes et les résultats précédents du fil |
+| Plus tard, ou après `stop`, `close`, `redo` ou un plantage | Un nouveau conteneur au commit actuel du dépôt, avec les mêmes informations. Le message de progression commence par `New sandbox at commit …`. Les modifications précédentes non enregistrées n’y sont pas |
+
+- Pendant l’attente, le conteneur n’exécute aucun agent. Les deux sockets refusent les requêtes. Chaque exécution reçoit de nouveaux identifiants et les skills à jour des plugins.
+- Il existe au plus 4 conteneurs, y compris ceux en attente. À la limite, un nouveau démarrage arrête celui qui est inactif depuis le plus longtemps.
+- `run <skill>` reçoit toujours son propre conteneur, qui se termine avec l’exécution.
+- Le runner EC2 de la pile serverless a son propre minuteur. Il s’éteint `idleStopMinutes` (5 par défaut) après l’arrêt de son dernier conteneur : avec les valeurs par défaut, environ 35 minutes après la dernière exécution.
+
+## Outils de l’entreprise
+
+pi peut appeler les [Connectors](/docs/operations/configuration#connectors) du canal du fil, avec les règles du chat : mêmes outils, mêmes écritures activées, même audit. Il n’y a rien à configurer sur l’hôte.
+
+1. Un admin accorde un outil au canal, ici `get_account` du Connector `crm` au canal C1.
+2. À chaque exécution, pi enregistre les outils accordés et utilise le socket du conteneur avec un jeton valable pour cette seule exécution.
+3. À chaque appel, le service revérifie l’autorisation, ajoute la clé et renvoie le résultat. La clé n’entre jamais dans le conteneur.
+
+![Panneau de la console pour le Connector synthétique crm : clé affichée par ses 4 derniers caractères, get_account marqué en lecture et activé, deux outils d’écriture désactivés, canal C1 choisi](/images/console/connector.png)
+
+Si l’admin retire C1 de `crm` pendant le run, l’appel suivant est refusé et le run continue :
+
+| Appel | Résultat | Audit |
+| --- | --- | --- |
+| `crm__get_account` avec `{"id":"acme"}` | `Acme, active` | `ok` |
+| le même, après la modification | erreur : `tool crm__get_account is not available` | `rejected-grant`, clé non lue |
+
+Ces résultats proviennent d’une relecture automatique avec un Connector synthétique, pas d’un outil réel. Un outil ajouté pendant le run est proposé à la prochaine exécution. Pour arrêter tous les outils de l’entreprise, retirez le canal de ses Connectors. Les fichiers d’un dépôt peuvent contenir des instructions hostiles et les écritures activées s’exécutent sans confirmation : voir [Sécurité](/docs/concepts/security#proxy-didentifiants).
 
 ## Ce que reçoit le conteneur
 
-Pas de réseau, un utilisateur non root (10001), un système de fichiers racine en lecture seule, toutes les capabilities retirées, `no-new-privileges`, 1 GiB de mémoire, 256 processus, le clone du dépôt et les sockets de proxy. Pas de clé API, pas de `.env`, pas de socket Docker. Le profil est vérifié à la création du conteneur : un conteneur qui dérive est refusé.
+Pas de réseau, un utilisateur non root (10001), un système de fichiers racine en lecture seule, toutes les capabilities retirées, `no-new-privileges`, 1 GiB de mémoire, 256 processus, le clone du dépôt et deux sockets propres, pour le modèle et pour les outils de l’entreprise, plus un pour le [réseau](#réseau) quand l’environnement a des règles. Pas de clé API, pas de `.env`, pas de socket Docker. Le profil est vérifié à la création du conteneur : un conteneur qui dérive est refusé.
 
 ## Vérifier que ça marche
 
@@ -69,10 +178,13 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 | Symptôme | Cause et correction |
 | --- | --- |
 | Le service échoue au démarrage en nommant `PI_IMAGE` | Vide, avec des espaces ou commençant par `-`. Utilisez une référence d’image simple. |
-| Le démarrage échoue en nommant `PI_CREDENTIAL_PROXY_SOCKET` | Non absolu, absent, pas un socket, contient `:` ou pointe vers `docker.sock`. Créez d’abord le socket. |
+| pi n’a aucun outil de l’entreprise | Le canal n’a aucun Connector, ou la sélection du fil l’exclut : vérifiez les canaux du Connector et `tune`. Les outils sont lus au démarrage du sandbox. |
+| Un outil répond `connector request refused`, ou un dossier `conn-*` reste dans le répertoire temporaire | Le socket refuse les appels quand le sandbox est inactif ou quand le jeton de 24 heures expire. Lancez une nouvelle exécution pour obtenir un nouveau jeton. Après un plantage, ne supprimez les dossiers résiduels qu’une fois tous les conteneurs arrêtés, y compris ceux qui étaient inactifs. |
+| Un téléchargement ou un script de configuration échoue avec 403 | Les règles de l’environnement bloquent l’hôte : cherchez `sandbox.egress.denied` dans le journal du service, puis demandez à un admin de l’organisation d’ajouter le domaine. |
 | Job refusé avec un message de ressources | Le disque ou la mémoire libre est sous `ADMISSION_MIN_DISK_BYTES` ou `ADMISSION_MIN_MEMORY_BYTES`, ou 4 runs sont actifs (il est mis en file). |
-| `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, chemins de sockets). Revérifiez les deux clés. Si les deux sont valides, considérez-le comme un bug et signalez-le. |
+| `unsafe-spec` ou refus d’isolation | La spec du conteneur a échoué au profil d’isolation (image, sockets). Revérifiez `PI_IMAGE`. Si elle est valide, considérez-le comme un bug et signalez-le. |
 | `checkpoint_failed` | `S3_*` manquantes ou le bucket n’existe pas. Voir la [configuration](/docs/operations/configuration). |
+| `The provider … is not available in environment …`, ou la même chose pour `model` ou `agent` | Rien n’a démarré. La réponse liste les valeurs valides. Choisissez-en une avec `tune`, ou demandez à un admin de l’organisation de corriger l’environnement. |
 | Génération bloquée | Tarif manquant ou limite de budget atteinte : `agent budget show`. |
 | Refus avant déploiement | Docker ne tourne pas : `pnpm deploy` le vérifie. |
 
@@ -80,6 +192,6 @@ Pas de réseau, un utilisateur non root (10001), un système de fichiers racine 
 
 - Mode hôte : le démon Docker et le service partagent un seul hôte. Dans la pile serverless, les conteneurs tournent sur un runner EC2 à la demande, voir [Infrastructure](/docs/operations/infrastructure).
 - Le clone est lu à un commit fixe ; les skills viennent du dépôt.
-- Seuls l’isolation et le contrat pi sont couverts par le test de contrat optionnel ; lancez-le après un changement d’image ou de version de pi.
+- Relancez le test de contrat correspondant après chaque changement d’image ou de version de l’agent.
 
 À comparer avec [Managed Agents](/docs/operations/sandbox-managed-agents).

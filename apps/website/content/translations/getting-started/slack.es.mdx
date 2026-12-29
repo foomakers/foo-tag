@@ -1,23 +1,60 @@
 ---
 title: 'Usarlo en Slack'
 description: 'Menciona al bot, sigue trabajando en el hilo, dirige el job con comandos.'
-sourceRevision: 16ec6edebbe2
+sourceRevision: b9de3fadfa34
 ---
 
 ## Mención y después hilo
 
-**Menciona** al bot en un canal vinculado a un repositorio. Reacciona en segundos para que sepas que te ha oído y luego:
+Menciona al bot en un canal configurado. Confirma la recepción en segundos y luego actúa según la petición.
 
 - responde directamente a las **peticiones sencillas**, sin sandbox;
-- el **trabajo sobre el repositorio** abre un **job** y un **hilo**. El job recibe un sandbox con un clon del repositorio y sus skills.
+- el **trabajo sobre el repositorio** en un canal vinculado abre un **job**. El job recibe un sandbox con un clon del repositorio y sus skills.
 
-Una mención autorizada en el mensaje inicial o en una respuesta inicia o renueva el seguimiento de **24 horas** por defecto. Durante ese período, el bot evalúa las respuestas normales de las personas autorizadas del canal con hasta diez mensajes anteriores aptos, en orden de envío. Publica una vez en el hilo si puede aportar una respuesta, corrección o sugerencia útil. Los agradecimientos, las charlas y los errores de evaluación quedan sin mensaje, reacción ni aviso de progreso. El bot omite las notas que empiezan por `//`. Al terminar el plazo, ignora las respuestas normales hasta la próxima mención autorizada.
+En un canal vinculado a un repositorio, una mención autorizada en el mensaje inicial o en una respuesta inicia o renueva el seguimiento de **24 horas** por defecto. Durante ese período, el bot evalúa las respuestas normales de las personas autorizadas del canal con hasta diez mensajes anteriores aptos, en orden de envío. Publica una vez en el hilo si puede aportar una respuesta, corrección o sugerencia útil. Los agradecimientos, las charlas y los errores de evaluación quedan sin mensaje, reacción ni aviso de progreso. El bot omite las notas que empiezan por `//`. Al terminar el plazo, ignora las respuestas normales hasta la próxima mención autorizada.
 
 Los comandos y los mensajes destinados a un job activo se procesan como siempre. Las evaluaciones pasivas usan el presupuesto compartido del hilo, incluso cuando la llamada al modelo decide guardar silencio. No usan herramientas ni sandbox.
+
+Si hay una GitHub App configurada, una mención autorizada puede iniciar el seguimiento aunque la app carezca de acceso al repositorio. El bot explica en el hilo por qué falta el acceso y no inicia ningún job. Si GitHub no está disponible, lo indica y pide al miembro que reenvíe la solicitud; nada se pone en cola ni se reanuda. Las respuestas pasivas usan mensajes aptos del hilo y excluyen la solicitud rechazada.
 
 En esta simulación, el agradecimiento de Bea queda sin respuesta y FooTag corrige una sola vez el puerto HTTPS. La mención de las 10:05 mantiene activo el seguimiento hasta las 10:05 del día siguiente.
 
 ![Simulación de un hilo de Slack con un agradecimiento sin respuesta, una corrección al puerto 443, el fin del seguimiento a las 10:05 del día siguiente y su reactivación con una nueva mención.](/images/slack-follow-replay.png)
+
+### Prueba un hilo de conversación
+
+[Configura un canal sin `repo`](/docs/operations/onboarding). Un canal [vinculado desde la consola](/docs/operations/onboarding#vincula-un-canal-desde-la-consola) empieza sin ninguno. Desde una cuenta autorizada, pregunta a FooTag cómo empezar un taller de equipo. Responde en el hilo sin sandbox. Después pregunta qué hay en el backlog. El bot pregunta qué repositorio usar. Pide a un administrador que configure un repositorio autorizado y aplique la configuración actualizada del servicio. Después, repite la pregunta. Se aplican las reglas del gestor de incidencias del repositorio. En peticiones mixtas también responde a la parte general.
+
+En un canal de solo chat, el bot procesa las respuestas normales de las personas autorizadas que ya se han dirigido a él en ese hilo.
+
+![Reproducción sintética de un hilo de Slack con una respuesta sobre el taller y una pregunta sobre qué repositorio usar para el backlog](/images/chat-only/slack-thread.png)
+
+### Elige el repositorio
+
+Un canal puede [permitir varios repositorios](/docs/operations/onboarding#elige-los-repositorios). Cada hilo trabaja en uno de ellos:
+
+- **Nómbralo** en un mensaje al bot, como `owner/name`, o por su nombre corto si ningún otro repositorio permitido lo tiene. El bot lo confirma. Vale el último nombrado antes de que arranque el sandbox.
+- **No nombres ninguno** y el hilo usa el predeterminado del canal. El bot lo dice cuando empieza el trabajo de código.
+- **Nombre dudoso**: cualquier otro `x/y`, como `auth/login`, puede ser una rama o un repositorio no permitido. Mientras no exista el sandbox, el bot no inicia nada y pregunta si usar el permitido. Las rutas de código como `src/index.ts` no son nombres.
+- **Sin predeterminado**: si la conversación apunta a un repositorio permitido, el bot lo propone y espera. Quien hizo la petición o un administrador del canal pulsa **Use it**. Si no, pregunta cuál usar, con la lista de los permitidos.
+
+**Use it** también inicia la petición en espera: no hace falta enviarla de nuevo.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+Tras **No**, o si la pregunta caduca, no se fija nada. Un repositorio sin la GitHub App se rechaza con el enlace de instalación. [Tune](#ajusta-un-hilo-con-tune) también cambia el repositorio: **nessuno** deja el hilo sin ninguno, incluido el predeterminado, hasta que alguien nombre uno.
+
+Cuando el sandbox existe, el hilo conserva su repositorio y su entorno. Para usar otros, abre un hilo nuevo.
+
+![Tune de un hilo con un sandbox pi: el panel “Sandbox creata”, con la etiqueta “Bloccato” (bloqueado), muestra Repo example-org/api y Ambiente Web app desactivados, con una nota para abrir un hilo nuevo si se quieren otros](/images/console/tune-pi.png)
 
 ## Comandos
 
@@ -25,20 +62,184 @@ Escríbelos en el hilo (o después de una mención):
 
 | Comando                   | Efecto                                           |
 | ------------------------- | ------------------------------------------------ |
-| `run <skill>: <petición>` | Ejecuta explícitamente una skill del repositorio |
-| `skills`                  | Lista las skills del repositorio                 |
-| `status`                  | Muestra el estado y el progreso del job          |
-| `stop`                    | Detiene el job en ejecución                      |
+| `run <skill>: <petición>` | Ejecuta explícitamente una skill del repositorio o de un plugin |
+| `skills`                  | Lista las skills disponibles en el canal         |
+| `status`                  | Muestra el estado del job, el sandbox y el progreso |
+| `stop`                    | Detiene el job en ejecución, o el sandbox inactivo |
 | `resume`                  | Reanuda un job detenido                          |
+| `restore <name>`         | Inicia un sandbox nuevo desde un parche guardado |
 | `redo`                    | Repite el último paso                            |
 | `close` / `reopen`        | Cierra el job del hilo o lo reabre               |
+| `model` / `effort`        | Muestra o cambia qué responde en el hilo         |
+| `tune`                    | Cambia modelo, effort, Connectors, repositorio y entorno en una página |
+| `link` / `unlink`         | Vincula tu cuenta de Google, o la desvincula     |
 
-`run`, `stop` y `resume` requieren un permiso explícito asignado por un operador.
+`run`, `stop`, `resume`, `redo`, `close` y `reopen` requieren un permiso asignado por un operador. En un canal de solo chat, esos comandos y `skills` explican cómo configurar un repositorio.
+
+### Skills de plugins
+
+`skills` y `run` incluyen también los [plugins](/docs/concepts/how-it-works#skills-de-plugins) que un admin de la organización activó para el canal, así que el mismo comando puede responder distinto en dos canales. Una skill del repositorio prevalece sobre la de un plugin con el mismo nombre, y un nombre compartido por dos plugins no lo aporta ninguno.
+
+![Diálogo del plugin release-notes: Attivazione está en canales elegidos, #product está marcado y #eng no](/images/console/plugin-scope.png)
+
+Con `planning` activo en todos los canales y `release-notes` solo en `#product`:
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Si un sandbox arranca sin algunas skills de plugins, el bot las nombra en el hilo. Un `run` que pide una de ellas no se inicia.
+
+### Modelo y effort
+
+Cualquier persona de la allowlist del canal puede elegir el modelo y el effort de las próximas respuestas del chat en un hilo. Los demás hilos conservan los suyos. Un hilo sin elección propia usa el [valor predeterminado del canal](/docs/operations/configuration#valores-predeterminados-del-canal) y, después, el de la organización. Los modelos permitidos vienen de la [configuración](/docs/operations/configuration#modelo-y-presupuesto); el effort es `low`, `medium` o `high`.
+
+| Comando | Efecto |
+| --- | --- |
+| `model` / `effort` | Muestra el valor actual, su origen (`thread`, `channel` o `default`) y los permitidos |
+| `model <id>` / `effort <nivel>` | Lo define para este hilo |
+| `model default` / `effort default` | Borra la elección del hilo y vuelve al valor predeterminado del canal o, si el canal no tiene, al de la organización |
+
+![Repetición sintética de un hilo de Slack: model enumera los valores permitidos, model gpt-example se guarda, un modelo desconocido no se guarda y model default borra la elección.](/images/providers/model-commands.png)
+
+- Un valor fuera de la lista no se guarda y la respuesta enumera los permitidos.
+- Algunos modelos no aceptan effort. La elección se conserva, la respuesta avisa de que no se envía y vuelve a aplicarse cuando el hilo pasa a un modelo que lo acepta.
+- Si el modelo del hilo se elimina de la configuración, el bot rechaza la siguiente pregunta y enumera los modelos permitidos. Ningún otro modelo responde en su lugar. Elige uno o envía `model default`.
+- Si el modelo predeterminado del canal ya no está permitido, los hilos sin elección propia se rechazan del mismo modo. En ese caso `model default` no sirve: elige un modelo para el hilo o pide a un administrador del canal que cambie el valor predeterminado.
+
+Estos comandos también definen el modelo y el effort del sandbox del hilo. Sin ellos, el sandbox usa los de su [entorno](/docs/operations/configuration#entornos). Con [Managed Agents](/docs/operations/sandbox-managed-agents) quedan fijos cuando el sandbox existe; con pi un cambio vale desde la siguiente ejecución. Las [suscripciones](https://github.com/foomakers/foo-tag/issues/170) no forman parte de esta elección.
+
+### El sandbox entre peticiones
+
+El sandbox de un hilo espera la siguiente petición que necesite código. `status` lo muestra como `none`, `active`, `idle` o `stopped`. Cuánto espera depende del agent: [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La primera línea del mensaje de progreso dice dónde trabaja una ejecución:
+
+| Primera línea | Significado |
+| --- | --- |
+| `Session resumed, with its files and history.` | Continúa la misma sesión de Managed Agents |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | El sandbox anterior ya no existe. El nuevo conoce las peticiones y los resultados del hilo, no los archivos modificados |
+| Nada | El primer sandbox del hilo, o un sandbox pi que sigue ahí con sus archivos |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (al día siguiente, en Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+### Recuperar los cambios del sandbox
+
+1. Pide a FooTag que edite un archivo de prueba. Entre ejecuciones, un operador puede enviar `stop` para cerrar el sandbox inactivo sin bloquear la siguiente solicitud. También puede cerrarse al confirmar `close`, al vencer el tiempo de espera o al alcanzar el límite de ejecución. Espera el nombre del parche y la fecha de caducidad en UTC. Si no hay cambios, no se envía ningún aviso de parche.
+2. Copia `restore <name>` del aviso. Menciona a FooTag con ese comando en un hilo nuevo del **mismo canal**. Mientras el repositorio esté permitido, cualquier miembro cuyo ID de usuario esté en la lista de autorizados del canal puede recuperar el parche.
+3. Comprueba el nombre del parche y el commit base en la respuesta. El nuevo sandbox incluye los cambios, archivos añadidos y eliminados y commits locales en un único diff. Quedan fuera los archivos ignorados por Git y todas las rutas `.env*`. No se hace push. `resume` levanta una parada manual y nunca aplica un parche.
+
+En esta simulación, Ada detiene el sandbox y Bea recupera el parche. Ada vuelve a intentarlo después de que caduque.
+
+![Hilos de Slack con un parche guardado hasta el 1 de diciembre, recuperado en el commit d86e3a5 y rechazado el 2 de diciembre](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Comprueba el nombre y vuelve al canal que recibió el aviso.
+- **This patch has expired.** Consulta la fecha límite UTC del aviso original. El plazo predeterminado es de 30 días.
+- Si hay un sandbox activo o en espera, o si el hilo usa otro repositorio, abre un hilo nuevo. Si falta el commit base o hay conflictos, el inicio falla y el parche se conserva hasta que caduque.
+- Si FooTag responde “not saved”, pide al operador que revise el almacenamiento y el límite de tamaño (5 MB de forma predeterminada). pi conserva el directorio de trabajo para recuperarlo. Managed Agents no tiene copia local.
+
+## Vincula tu cuenta de Google
+
+`link` vincula tu usuario de Slack o Telegram con la cuenta de Google que usas para la [consola web](/docs/operations/configuration). Puede usarlo cualquier persona de la allowlist del canal, solo para su propio usuario. La vinculación no da permisos adicionales.
+
+1. Escribe `link` en el hilo (menciona al bot si hace falta). Responde con una dirección personal, válida una sola vez y durante 10 minutos por defecto.
+2. Ábrela, inicia sesión con Google y comprueba el usuario de chat y la cuenta que se muestran. Elige **Conferma utente chat** (confirmar) o **Annulla** (cancelar).
+3. Vuelve al hilo y elige **Confirm**. Solo tú puedes responder; tampoco pueden hacerlo los admins del canal. **Cancel** no vincula nada.
+
+![Página de la consola que pide vincular el usuario de Slack U0123 con ada@example.com, con un botón para confirmar y un enlace para cancelar](/images/console/link.png)
+
+Si la dirección o la pregunta han caducado, o si otra persona usó la dirección, no se vincula nada: escribe `link` de nuevo. En cada workspace, un usuario de chat corresponde a una sola cuenta de Google. Si ya tienes una, `link` la muestra.
+
+Para cambiar de cuenta, escribe `unlink`, elige **Unlink** en el hilo y vuelve a empezar con `link`. Las direcciones y preguntas anteriores al `unlink` dejan de funcionar.
+
+El mismo intercambio en el hilo, con datos sintéticos:
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
+
+## Ajusta un hilo con Tune
+
+`tune` abre una página de la [consola](/docs/operations/configuration#consola-web) con el modelo, el effort, los Connectors, el [repositorio](#elige-el-repositorio) y el [entorno](/docs/operations/configuration#entornos) de un hilo. Puede usarlo cualquiera que esté en la allowlist del canal.
+
+1. Escribe `tune` en el hilo (menciona al bot si hace falta). La respuesta trae un enlace personal para ese hilo. Vale 10 minutos por defecto, tantas veces como necesites.
+2. Ábrelo e inicia sesión con Google. Si tu usuario de chat aún no está vinculado, la página te lleva antes a [vincular la cuenta](#vincula-tu-cuenta-de-google); después vuelve a abrir el enlace de Tune.
+3. Elige los valores y pulsa **Salva**. El cambio se aplica desde la siguiente respuesta.
+
+![Página Tune: modelo en el valor por defecto de la organización, effort high, repositorio example-org/api, Connector linear y entorno Managed Agents fijados para este hilo, y el botón Salva](/images/console/tune.png)
+
+La etiqueta junto a cada campo dice de dónde viene su valor: **Thread** es la elección de este hilo, **Canale** el valor por defecto del canal, **Org** el de la organización, en este orden de precedencia. Los Connectors no tienen valor por defecto de la organización: sin una elección en el hilo ni un [valor predeterminado del canal](/docs/operations/configuration#valores-predeterminados-del-canal), el hilo usa todos los habilitados para el canal. Solo puedes elegir modelos permitidos y Connectors habilitados.
+
+Algunos modelos no admiten effort. Tu elección se conserva pero no se envía, y tanto la página como la nota del bot lo indican. Vuelve a aplicarse cuando el hilo usa un modelo que lo admite.
+
+**Quita una elección.** Elige **Default (…)** en el menú del modelo o del effort, o marca **Usa il default** para los Connectors, y guarda. El hilo vuelve a seguir el valor por defecto.
+
+Los cambios guardados esperan su turno en el hilo, y vale el último. El bot escribe una sola nota en el hilo, visible para todos los que están en él, con quién cambió qué. Guardar sin cambios no publica nada.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
+        (Ada elige effort high, deja solo linear y guarda)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada devuelve ambos al valor por defecto y guarda)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**El enlace ha caducado.** La página no muestra nada del hilo y nada cambia. Ocurre lo mismo con el enlace de otra persona, con otra cuenta de Google o si ya no estás en la allowlist, que se comprueba de nuevo cada vez que abres o guardas. Escribe `tune` para obtener un enlace nuevo.
+
+![Página Tune con un enlace caducado: pide escribir tune en el chat para obtener otro y no muestra ajustes](/images/console/tune-refused.png)
+
+Si guardaste y no aparece ninguna nota, falló una comprobación o no había nada distinto. Escribe `tune` otra vez para ver los valores actuales.
 
 ## Dónde van los resultados
 
-El gestor de incidencias es el que declara el repositorio (Linear o GitHub Issues). Un refinamiento actualiza la incidencia y enlaza el hilo de Slack. Si el repositorio no declara ninguno, el agente lo pregunta en el hilo y recuerda la respuesta para ese canal.
+El gestor de incidencias es el que declara el repositorio del hilo (Linear o GitHub Issues). Un refinamiento actualiza la incidencia y enlaza el hilo de Slack. Si el repositorio no declara ninguno, el agente lo pregunta en el hilo antes de leer o escribir el backlog, y recuerda la respuesta para ese repositorio. Por otro repositorio del mismo canal pregunta aparte.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+En el stack serverless la pregunta puede durar más que la petición. En ese caso el bot dice que el gestor quedó guardado y pide que envíes de nuevo la petición.
 
 ## Acceso
 
-Cada canal tiene **administradores** y una **allowlist**. Un canal sin permisos rechaza todas las menciones. Las menciones de personas fuera de la allowlist se rechazan sin crear un job.
+Cada canal tiene **administradores** y una **allowlist**. Un canal sin permisos rechaza todas las menciones. Las menciones de personas fuera de la allowlist se rechazan sin crear un job. En el stack serverless, gestiona ambos en la página [**Canali**](/docs/operations/onboarding#vincula-un-canal-desde-la-consola) de la consola.

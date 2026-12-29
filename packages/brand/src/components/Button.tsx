@@ -44,7 +44,7 @@ export function Button(props: ButtonProps) {
 
   const buttonProps = rest as Omit<ButtonHTMLAttributes<HTMLButtonElement>, keyof BaseProps>
   return (
-    <button className={combinedClass} {...buttonProps}>
+    <button type='button' className={combinedClass} {...buttonProps}>
       {children}
     </button>
   )

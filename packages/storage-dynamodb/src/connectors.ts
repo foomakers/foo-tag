@@ -1,7 +1,10 @@
 import {
+  connectorCallRecordSchema,
   isTrackerId,
   parseTrackerId,
   type ChannelTrackerStore,
+  type ConnectorAuditLog,
+  type ConnectorCallRecord,
   type ConnectorReads,
   type ConnectorState,
   type ConnectorStateStore,
@@ -13,7 +16,8 @@ import {
   type UnavailableReason,
   type WorkQueue,
 } from '@learnn/shared'
-import type { Item, Table } from './client.js'
+import type { Item, Table, TxOp } from './client.js'
+import { Appender } from './execution.js'
 import { P, pad, unpad } from './keys.js'
 
 const S = { '#s': 'status' }
@@ -28,17 +32,24 @@ function toState(i: Item): ConnectorState {
   }
 }
 
+const stateItem = (connector: string, status: string, reason?: UnavailableReason): Item => ({
+  pk: P.connState,
+  sk: connector,
+  status,
+  ...(reason ? { reason } : {}),
+  updatedAt: new Date().toISOString(),
+})
+
+/** The write behind `markAvailable`, for a caller that includes it in its transaction. */
+export const availableOp = (connector: string): TxOp => ({
+  put: stateItem(connector, 'available'),
+})
+
 class DynamoConnectorState implements ConnectorStateStore {
   constructor(private readonly t: Table) {}
 
   private write(connector: string, status: string, reason?: UnavailableReason): Promise<boolean> {
-    return this.t.put({
-      pk: P.connState,
-      sk: connector,
-      status,
-      ...(reason ? { reason } : {}),
-      updatedAt: new Date().toISOString(),
-    })
+    return this.t.put(stateItem(connector, status, reason))
   }
 
   async markUnavailable(connector: string, reason: UnavailableReason): Promise<void> {
@@ -173,14 +184,30 @@ class DynamoWorkQueue implements WorkQueue {
 class DynamoChannelTrackers implements ChannelTrackerStore {
   constructor(private readonly t: Table) {}
 
-  async get(teamId: string, channelId: string): Promise<TrackerId | undefined> {
-    const raw = (await this.t.get(P.channelTrackers, `${teamId}#${channelId}`))?.['tracker']
+  async get(teamId: string, channelId: string, repo: string): Promise<TrackerId | undefined> {
+    const item = await this.t.get(P.channelTrackers, `${teamId}#${channelId}#${repo}`)
+    const raw = item?.['tracker']
     const id = typeof raw === 'string' ? parseTrackerId(raw) : undefined
     return id && isTrackerId(id) ? id : undefined
   }
 
-  async set(teamId: string, channelId: string, tracker: TrackerId): Promise<void> {
-    await this.t.put({ pk: P.channelTrackers, sk: `${teamId}#${channelId}`, tracker })
+  async set(teamId: string, channelId: string, repo: string, tracker: TrackerId): Promise<void> {
+    await this.t.put({ pk: P.channelTrackers, sk: `${teamId}#${channelId}#${repo}`, tracker })
+  }
+}
+
+class DynamoConnectorAudit implements ConnectorAuditLog {
+  private readonly log: Appender
+  constructor(private readonly t: Table) {
+    this.log = new Appender(t, P.connAudit, 'connAudit')
+  }
+
+  async append(record: ConnectorCallRecord): Promise<void> {
+    await this.log.append({ doc: connectorCallRecordSchema.parse(record) })
+  }
+
+  async list(): Promise<ConnectorCallRecord[]> {
+    return (await this.t.query(P.connAudit)).map(i => connectorCallRecordSchema.parse(i['doc']))
   }
 }
 
@@ -213,4 +240,5 @@ export const connectorsStore = (t: Table): ConnectorsStore => ({
   queue: new DynamoWorkQueue(t),
   channelTrackers: new DynamoChannelTrackers(t),
   reads: connectorReads(t),
+  audit: new DynamoConnectorAudit(t),
 })

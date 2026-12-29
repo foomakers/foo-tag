@@ -1,0 +1,842 @@
+<!doctype html>
+<html lang="it">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FooTag mockup: setup (#174)</title>
+  <!-- Setup frames of #174, rendered from packages/brand components. Synthetic data. Open setup.html#<frame>. -->
+  <style>
+    /* Self-hosted Manrope (OFL) for apps without next/font. */
+    @font-face {
+      font-family: 'Manrope';
+      src: url('../../packages/brand/src/fonts/manrope.woff2') format('woff2');
+      font-weight: 200 800;
+      font-display: swap;
+    }
+    /* FooTag brand design tokens - CSS custom properties. Values mirror colors.ts. */
+
+    :root {
+      /* Light mode (default) */
+      --tag-primary: #6d28d9;
+      --tag-primary-fg: #ffffff;
+      --tag-secondary: #047857;
+      --tag-secondary-fg: #ffffff;
+      --tag-bg: #fafafc;
+      --tag-text: #16131f;
+      --tag-muted: #5b5670;
+      --tag-border: #e4e1ee;
+
+      /* Typography */
+      --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+      --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+
+      /* Transitions */
+      --ease-elastic: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+      /* Spacing */
+      --tag-gap: 1rem;
+      --tag-radius: 1rem;
+    }
+
+    /* Dark mode */
+    .dark {
+      --tag-primary: #c4b5fd;
+      --tag-primary-fg: #16131f;
+      --tag-secondary: #6ee7b7;
+      --tag-secondary-fg: #022c22;
+      --tag-bg: #121019;
+      --tag-text: #f4f2fa;
+      --tag-muted: #a9a3bc;
+      --tag-border: #2f2a3d;
+    }
+
+    /* Card glass: translucent token bg (higher specificity than bg utility) */
+    .tag-card.tag-glass {
+      background-color: color-mix(in srgb, var(--tag-bg) 70%, transparent);
+    }
+
+    /* Card hover glow (no motion when reduced motion is requested) */
+    .tag-glow {
+      border-color: var(--tag-primary);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tag-glow {
+        transition:
+          box-shadow 0.3s ease,
+          transform 0.3s ease;
+      }
+
+      .tag-glow:hover {
+        box-shadow: 0 0 30px color-mix(in srgb, var(--tag-primary) 25%, transparent);
+        transform: translateY(-2px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tag-glow:hover {
+        box-shadow: 0 0 30px color-mix(in srgb, var(--tag-primary) 25%, transparent);
+      }
+    }
+
+    /* Logo: the tag swings on hover only when motion is welcome */
+    .tag-logo-mark {
+      transform-box: fill-box;
+      transform-origin: 20% 50%;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tag-logo-mark {
+        transition: transform 0.3s var(--ease-elastic);
+      }
+
+      .tag-logo:hover .tag-logo-mark {
+        transform: rotate(-10deg);
+      }
+    }
+    *,
+    ::before,
+    ::after {
+      --tw-border-spacing-x: 0;
+      --tw-border-spacing-y: 0;
+      --tw-translate-x: 0;
+      --tw-translate-y: 0;
+      --tw-rotate: 0;
+      --tw-skew-x: 0;
+      --tw-skew-y: 0;
+      --tw-scale-x: 1;
+      --tw-scale-y: 1;
+      --tw-pan-x:  ;
+      --tw-pan-y:  ;
+      --tw-pinch-zoom:  ;
+      --tw-scroll-snap-strictness: proximity;
+      --tw-gradient-from-position:  ;
+      --tw-gradient-via-position:  ;
+      --tw-gradient-to-position:  ;
+      --tw-ordinal:  ;
+      --tw-slashed-zero:  ;
+      --tw-numeric-figure:  ;
+      --tw-numeric-spacing:  ;
+      --tw-numeric-fraction:  ;
+      --tw-ring-inset:  ;
+      --tw-ring-offset-width: 0px;
+      --tw-ring-offset-color: #fff;
+      --tw-ring-color: rgb(59 130 246 / 0.5);
+      --tw-ring-offset-shadow: 0 0 #0000;
+      --tw-ring-shadow: 0 0 #0000;
+      --tw-shadow: 0 0 #0000;
+      --tw-shadow-colored: 0 0 #0000;
+      --tw-blur:  ;
+      --tw-brightness:  ;
+      --tw-contrast:  ;
+      --tw-grayscale:  ;
+      --tw-hue-rotate:  ;
+      --tw-invert:  ;
+      --tw-saturate:  ;
+      --tw-sepia:  ;
+      --tw-drop-shadow:  ;
+      --tw-backdrop-blur:  ;
+      --tw-backdrop-brightness:  ;
+      --tw-backdrop-contrast:  ;
+      --tw-backdrop-grayscale:  ;
+      --tw-backdrop-hue-rotate:  ;
+      --tw-backdrop-invert:  ;
+      --tw-backdrop-opacity:  ;
+      --tw-backdrop-saturate:  ;
+      --tw-backdrop-sepia:  ;
+      --tw-contain-size:  ;
+      --tw-contain-layout:  ;
+      --tw-contain-paint:  ;
+      --tw-contain-style:  ;
+    }
+    ::backdrop {
+      --tw-border-spacing-x: 0;
+      --tw-border-spacing-y: 0;
+      --tw-translate-x: 0;
+      --tw-translate-y: 0;
+      --tw-rotate: 0;
+      --tw-skew-x: 0;
+      --tw-skew-y: 0;
+      --tw-scale-x: 1;
+      --tw-scale-y: 1;
+      --tw-pan-x:  ;
+      --tw-pan-y:  ;
+      --tw-pinch-zoom:  ;
+      --tw-scroll-snap-strictness: proximity;
+      --tw-gradient-from-position:  ;
+      --tw-gradient-via-position:  ;
+      --tw-gradient-to-position:  ;
+      --tw-ordinal:  ;
+      --tw-slashed-zero:  ;
+      --tw-numeric-figure:  ;
+      --tw-numeric-spacing:  ;
+      --tw-numeric-fraction:  ;
+      --tw-ring-inset:  ;
+      --tw-ring-offset-width: 0px;
+      --tw-ring-offset-color: #fff;
+      --tw-ring-color: rgb(59 130 246 / 0.5);
+      --tw-ring-offset-shadow: 0 0 #0000;
+      --tw-ring-shadow: 0 0 #0000;
+      --tw-shadow: 0 0 #0000;
+      --tw-shadow-colored: 0 0 #0000;
+      --tw-blur:  ;
+      --tw-brightness:  ;
+      --tw-contrast:  ;
+      --tw-grayscale:  ;
+      --tw-hue-rotate:  ;
+      --tw-invert:  ;
+      --tw-saturate:  ;
+      --tw-sepia:  ;
+      --tw-drop-shadow:  ;
+      --tw-backdrop-blur:  ;
+      --tw-backdrop-brightness:  ;
+      --tw-backdrop-contrast:  ;
+      --tw-backdrop-grayscale:  ;
+      --tw-backdrop-hue-rotate:  ;
+      --tw-backdrop-invert:  ;
+      --tw-backdrop-opacity:  ;
+      --tw-backdrop-saturate:  ;
+      --tw-backdrop-sepia:  ;
+      --tw-contain-size:  ;
+      --tw-contain-layout:  ;
+      --tw-contain-paint:  ;
+      --tw-contain-style:  ;
+    }
+    /* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */
+    /*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+    *,
+    ::before,
+    ::after {
+      box-sizing: border-box; /* 1 */
+      border-width: 0; /* 2 */
+      border-style: solid; /* 2 */
+      border-color: #e5e7eb; /* 2 */
+    }
+    ::before,
+    ::after {
+      --tw-content: '';
+    }
+    /*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+    html,
+    :host {
+      line-height: 1.5; /* 1 */
+      -webkit-text-size-adjust: 100%; /* 2 */
+      -moz-tab-size: 4; /* 3 */
+      tab-size: 4; /* 3 */
+      font-family:
+        Manrope,
+        system-ui,
+        -apple-system,
+        sans-serif; /* 4 */
+      font-feature-settings: normal; /* 5 */
+      font-variation-settings: normal; /* 6 */
+      -webkit-tap-highlight-color: transparent; /* 7 */
+    }
+    /*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
+    body {
+      margin: 0; /* 1 */
+      line-height: inherit; /* 2 */
+    }
+    /*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+    hr {
+      height: 0; /* 1 */
+      color: inherit; /* 2 */
+      border-top-width: 1px; /* 3 */
+    }
+    /*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+    abbr:where([title]) {
+      text-decoration: underline dotted;
+    }
+    /*
+Remove the default font size and weight for headings.
+*/
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+      font-size: inherit;
+      font-weight: inherit;
+    }
+    /*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+    a {
+      color: inherit;
+      text-decoration: inherit;
+    }
+    /*
+Add the correct font weight in Edge and Safari.
+*/
+    b,
+    strong {
+      font-weight: bolder;
+    }
+    /*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+    code,
+    kbd,
+    samp,
+    pre {
+      font-family:
+        IBM Plex Mono,
+        Courier New,
+        monospace; /* 1 */
+      font-feature-settings: normal; /* 2 */
+      font-variation-settings: normal; /* 3 */
+      font-size: 1em; /* 4 */
+    }
+    /*
+Add the correct font size in all browsers.
+*/
+    small {
+      font-size: 80%;
+    }
+    /*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
+    sub,
+    sup {
+      font-size: 75%;
+      line-height: 0;
+      position: relative;
+      vertical-align: baseline;
+    }
+    sub {
+      bottom: -0.25em;
+    }
+    sup {
+      top: -0.5em;
+    }
+    /*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+    table {
+      text-indent: 0; /* 1 */
+      border-color: inherit; /* 2 */
+      border-collapse: collapse; /* 3 */
+    }
+    /*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+    button,
+    input,
+    optgroup,
+    select,
+    textarea {
+      font-family: inherit; /* 1 */
+      font-feature-settings: inherit; /* 1 */
+      font-variation-settings: inherit; /* 1 */
+      font-size: 100%; /* 1 */
+      font-weight: inherit; /* 1 */
+      line-height: inherit; /* 1 */
+      letter-spacing: inherit; /* 1 */
+      color: inherit; /* 1 */
+      margin: 0; /* 2 */
+      padding: 0; /* 3 */
+    }
+    /*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+    button,
+    select {
+      text-transform: none;
+    }
+    /*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+    button,
+    input:where([type='button']),
+    input:where([type='reset']),
+    input:where([type='submit']) {
+      -webkit-appearance: button; /* 1 */
+      background-color: transparent; /* 2 */
+      background-image: none; /* 2 */
+    }
+    /*
+Use the modern Firefox focus style for all focusable elements.
+*/
+    :-moz-focusring {
+      outline: auto;
+    }
+    /*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+    :-moz-ui-invalid {
+      box-shadow: none;
+    }
+    /*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+    progress {
+      vertical-align: baseline;
+    }
+    /*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+    ::-webkit-inner-spin-button,
+    ::-webkit-outer-spin-button {
+      height: auto;
+    }
+    /*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+    [type='search'] {
+      -webkit-appearance: textfield; /* 1 */
+      outline-offset: -2px; /* 2 */
+    }
+    /*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+    ::-webkit-search-decoration {
+      -webkit-appearance: none;
+    }
+    /*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+    ::-webkit-file-upload-button {
+      -webkit-appearance: button; /* 1 */
+      font: inherit; /* 2 */
+    }
+    /*
+Add the correct display in Chrome and Safari.
+*/
+    summary {
+      display: list-item;
+    }
+    /*
+Removes the default spacing and border for appropriate elements.
+*/
+    blockquote,
+    dl,
+    dd,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    hr,
+    figure,
+    p,
+    pre {
+      margin: 0;
+    }
+    fieldset {
+      margin: 0;
+      padding: 0;
+    }
+    legend {
+      padding: 0;
+    }
+    ol,
+    ul,
+    menu {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    /*
+Reset default styling for dialogs.
+*/
+    dialog {
+      padding: 0;
+    }
+    /*
+Prevent resizing textareas horizontally by default.
+*/
+    textarea {
+      resize: vertical;
+    }
+    /*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+    input::placeholder,
+    textarea::placeholder {
+      opacity: 1; /* 1 */
+      color: #9ca3af; /* 2 */
+    }
+    /*
+Set the default cursor for buttons.
+*/
+    button,
+    [role='button'] {
+      cursor: pointer;
+    }
+    /*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+    :disabled {
+      cursor: default;
+    }
+    /*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+    img,
+    svg,
+    video,
+    canvas,
+    audio,
+    iframe,
+    embed,
+    object {
+      display: block; /* 1 */
+      vertical-align: middle; /* 2 */
+    }
+    /*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+    img,
+    video {
+      max-width: 100%;
+      height: auto;
+    }
+    /* Make elements with the HTML hidden attribute stay hidden by default */
+    [hidden]:where(:not([hidden='until-found'])) {
+      display: none;
+    }
+    body {
+      background-color: var(--tag-bg);
+      font-family:
+        Manrope,
+        system-ui,
+        -apple-system,
+        sans-serif;
+      color: var(--tag-text);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    .mb-2 {
+      margin-bottom: 0.5rem;
+    }
+    .mt-1 {
+      margin-top: 0.25rem;
+    }
+    .mt-2 {
+      margin-top: 0.5rem;
+    }
+    .mt-4 {
+      margin-top: 1rem;
+    }
+    .mt-6 {
+      margin-top: 1.5rem;
+    }
+    .block {
+      display: block;
+    }
+    .inline-block {
+      display: inline-block;
+    }
+    .flex {
+      display: flex;
+    }
+    .hidden {
+      display: none;
+    }
+    .h-4 {
+      height: 1rem;
+    }
+    .min-h-screen {
+      min-height: 100vh;
+    }
+    .w-4 {
+      width: 1rem;
+    }
+    .w-60 {
+      width: 15rem;
+    }
+    .w-full {
+      width: 100%;
+    }
+    .max-w-3xl {
+      max-width: 48rem;
+    }
+    .flex-1 {
+      flex: 1 1 0%;
+    }
+    .shrink-0 {
+      flex-shrink: 0;
+    }
+    .transform {
+      transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate))
+        skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x))
+        scaleY(var(--tw-scale-y));
+    }
+    .flex-col {
+      flex-direction: column;
+    }
+    .items-start {
+      align-items: flex-start;
+    }
+    .items-center {
+      align-items: center;
+    }
+    .justify-between {
+      justify-content: space-between;
+    }
+    .gap-1 {
+      gap: 0.25rem;
+    }
+    .gap-2 {
+      gap: 0.5rem;
+    }
+    .gap-3 {
+      gap: 0.75rem;
+    }
+    .gap-4 {
+      gap: 1rem;
+    }
+    .gap-6 {
+      gap: 1.5rem;
+    }
+    .rounded {
+      border-radius: 0.25rem;
+    }
+    .rounded-2xl {
+      border-radius: 1rem;
+    }
+    .rounded-full {
+      border-radius: 9999px;
+    }
+    .rounded-lg {
+      border-radius: 0.5rem;
+    }
+    .border {
+      border-width: 1px;
+    }
+    .border-l-4 {
+      border-left-width: 4px;
+    }
+    .border-r {
+      border-right-width: 1px;
+    }
+    .border-tag-border {
+      border-color: var(--tag-border);
+    }
+    .border-tag-muted {
+      border-color: var(--tag-muted);
+    }
+    .border-tag-primary {
+      border-color: var(--tag-primary);
+    }
+    .border-tag-secondary {
+      border-color: var(--tag-secondary);
+    }
+    .border-l-tag-muted {
+      border-left-color: var(--tag-muted);
+    }
+    .border-l-tag-primary {
+      border-left-color: var(--tag-primary);
+    }
+    .border-l-tag-secondary {
+      border-left-color: var(--tag-secondary);
+    }
+    .bg-tag-bg {
+      background-color: var(--tag-bg);
+    }
+    .bg-tag-primary {
+      background-color: var(--tag-primary);
+    }
+    .bg-transparent {
+      background-color: transparent;
+    }
+    .p-3 {
+      padding: 0.75rem;
+    }
+    .p-4 {
+      padding: 1rem;
+    }
+    .p-6 {
+      padding: 1.5rem;
+    }
+    .p-8 {
+      padding: 2rem;
+    }
+    .px-3 {
+      padding-left: 0.75rem;
+      padding-right: 0.75rem;
+    }
+    .px-4 {
+      padding-left: 1rem;
+      padding-right: 1rem;
+    }
+    .py-1 {
+      padding-top: 0.25rem;
+      padding-bottom: 0.25rem;
+    }
+    .py-2 {
+      padding-top: 0.5rem;
+      padding-bottom: 0.5rem;
+    }
+    .text-2xl {
+      font-size: 1.5rem;
+      line-height: 2rem;
+    }
+    .text-lg {
+      font-size: 1.125rem;
+      line-height: 1.75rem;
+    }
+    .text-sm {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+    .text-xs {
+      font-size: 0.75rem;
+      line-height: 1rem;
+    }
+    .font-bold {
+      font-weight: 700;
+    }
+    .font-medium {
+      font-weight: 500;
+    }
+    .font-semibold {
+      font-weight: 600;
+    }
+    .text-tag-muted {
+      color: var(--tag-muted);
+    }
+    .text-tag-primary {
+      color: var(--tag-primary);
+    }
+    .text-tag-primary-fg {
+      color: var(--tag-primary-fg);
+    }
+    .text-tag-secondary {
+      color: var(--tag-secondary);
+    }
+    .text-tag-text {
+      color: var(--tag-text);
+    }
+    .underline {
+      text-decoration-line: underline;
+    }
+    .underline-offset-2 {
+      text-underline-offset: 2px;
+    }
+    .accent-tag-primary {
+      accent-color: var(--tag-primary);
+    }
+    .shadow-sm {
+      --tw-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+      --tw-shadow-colored: 0 1px 2px 0 var(--tw-shadow-color);
+      box-shadow:
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    }
+    .transition-all {
+      transition-property: all;
+      transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      transition-duration: 150ms;
+    }
+    .transition-colors {
+      transition-property:
+        color, background-color, border-color, text-decoration-color, fill, stroke;
+      transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      transition-duration: 150ms;
+    }
+    .duration-200 {
+      transition-duration: 200ms;
+    }
+    .hover\:bg-tag-border:hover {
+      background-color: var(--tag-border);
+    }
+    .hover\:text-tag-text:hover {
+      color: var(--tag-text);
+    }
+    .hover\:opacity-90:hover {
+      opacity: 0.9;
+    }
+    .focus-visible\:outline-none:focus-visible {
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+    }
+    .focus-visible\:ring-2:focus-visible {
+      --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width)
+        var(--tw-ring-offset-color);
+      --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width))
+        var(--tw-ring-color);
+      box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
+    }
+    .focus-visible\:ring-tag-primary:focus-visible {
+      --tw-ring-color: var(--tag-primary);
+    }
+    .focus-visible\:ring-offset-2:focus-visible {
+      --tw-ring-offset-width: 2px;
+    }
+    .focus-visible\:ring-offset-tag-bg:focus-visible {
+      --tw-ring-offset-color: var(--tag-bg);
+    }
+    .disabled\:cursor-not-allowed:disabled {
+      cursor: not-allowed;
+    }
+    .disabled\:opacity-50:disabled {
+      opacity: 0.5;
+    }
+    .disabled\:opacity-60:disabled {
+      opacity: 0.6;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .motion-reduce\:transition-none {
+        transition-property: none;
+      }
+    }
+  </style>
+  <body>
+    <!-- prettier-ignore -->
+    <section data-frame="setup-slack" hidden><div class="flex min-h-screen"><aside class="flex w-60 shrink-0 flex-col gap-6 border-r border-tag-border p-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40" role="img" aria-label="FooTag" class="tag-logo"><g transform="scale(0.625)"><path data-logo-mark="" class="tag-logo-mark" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" fill="var(--tag-primary)" fill-rule="evenodd"></path></g><text x="46" y="29" font-size="26" font-weight="800" letter-spacing="-0.5" fill="var(--tag-text)" style="font-family:var(--font-sans)">Foo<tspan fill="var(--tag-primary)">Tag</tspan></text></svg><nav aria-label="Principale" class="flex flex-1 flex-col gap-1"><a href="#setup-slack" aria-current="page" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary bg-tag-primary text-tag-primary-fg">Setup</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Dashboard</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Provider AI</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Connectors</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Canali</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Utenti e ruoli</a></nav><div class="flex flex-col items-start gap-3"><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border" data-theme="">Tema chiaro/scuro</button><p class="text-sm font-medium">Ada Rossi</p><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Esci</button></div></aside><main class="flex-1 p-8"><div class="max-w-3xl"><h1 class="text-2xl font-bold">Setup</h1><p class="mt-1 text-tag-muted">Collega la chat e il primo provider AI, senza modificare file.</p><ol aria-label="Passi del setup" class="mt-6 flex gap-3"><li aria-current="step"><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-primary bg-tag-primary text-tag-primary-fg">1. Slack</span></li><li><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-border text-tag-text">2. Provider AI: da fare</span></li></ol><div class="mt-6 flex flex-col gap-6"><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm"><h2 class="text-lg font-semibold">1. Crea l’app Slack</h2><p class="mt-2 text-sm text-tag-muted">Il link apre Slack con permessi, eventi e Request URL già compilati. Scegli il workspace, crea l’app e installala.</p><div class="mt-4"><a class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border inline-block" href="#">Crea l’app su Slack (nuova scheda)</a></div></div><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm"><h2 class="text-lg font-semibold">2. Incolla i token</h2><form class="mt-4 flex flex-col gap-4"><div class="tag-field flex flex-col gap-1"><label for=":setup-slackRqi:" class="text-sm font-medium text-tag-text">Bot User OAuth Token</label><input id=":setup-slackRqi:" type="password" autoComplete="off" spellCheck="false" aria-describedby=":setup-slackRqiH1:-hint" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value=""/><span id=":setup-slackRqiH1:-hint" class="text-sm text-tag-muted">In Slack: OAuth &amp; Permissions. Inizia con xoxb-.</span></div><div class="tag-field flex flex-col gap-1"><label for=":setup-slackR1ai:" class="text-sm font-medium text-tag-text">Signing Secret</label><input id=":setup-slackR1ai:" type="password" autoComplete="off" spellCheck="false" aria-describedby=":setup-slackR1aiH1:-hint" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value=""/><span id=":setup-slackR1aiH1:-hint" class="text-sm text-tag-muted">In Slack: Basic Information, App Credentials.</span></div><p class="text-sm text-tag-muted">Dopo il salvataggio non sono più leggibili: si possono solo sostituire.</p><div><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg primary bg-tag-primary text-tag-primary-fg hover:opacity-90">Verifica e salva</button></div></form></div><div class="tag-callout rounded-lg p-4 border border-l-4 border-tag-border bg-tag-bg text-tag-text tip border-l-tag-muted"><div class="font-semibold mb-2">Request URL non verificata?</div><div>Slack la verifica solo dopo il salvataggio dei token. Salva, poi in Slack apri Event Subscriptions e premi Retry.</div></div></div></div></main></div></section>
+    <!-- prettier-ignore -->
+    <section data-frame="setup-slack-error" hidden><div class="flex min-h-screen"><aside class="flex w-60 shrink-0 flex-col gap-6 border-r border-tag-border p-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40" role="img" aria-label="FooTag" class="tag-logo"><g transform="scale(0.625)"><path data-logo-mark="" class="tag-logo-mark" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" fill="var(--tag-primary)" fill-rule="evenodd"></path></g><text x="46" y="29" font-size="26" font-weight="800" letter-spacing="-0.5" fill="var(--tag-text)" style="font-family:var(--font-sans)">Foo<tspan fill="var(--tag-primary)">Tag</tspan></text></svg><nav aria-label="Principale" class="flex flex-1 flex-col gap-1"><a href="#setup-slack" aria-current="page" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary bg-tag-primary text-tag-primary-fg">Setup</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Dashboard</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Provider AI</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Connectors</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Canali</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Utenti e ruoli</a></nav><div class="flex flex-col items-start gap-3"><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border" data-theme="">Tema chiaro/scuro</button><p class="text-sm font-medium">Ada Rossi</p><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Esci</button></div></aside><main class="flex-1 p-8"><div class="max-w-3xl"><h1 class="text-2xl font-bold">Setup</h1><p class="mt-1 text-tag-muted">Collega la chat e il primo provider AI, senza modificare file.</p><ol aria-label="Passi del setup" class="mt-6 flex gap-3"><li aria-current="step"><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-primary bg-tag-primary text-tag-primary-fg">1. Slack</span></li><li><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-border text-tag-text">2. Provider AI: da fare</span></li></ol><div role="alert" class="mt-6"><div class="tag-callout rounded-lg p-4 border border-l-4 border-tag-border bg-tag-bg text-tag-text warning border-l-tag-primary"><div class="font-semibold mb-2">Mancano dei permessi</div><div>Il bot token non ha <b>files:write</b> e <b>reactions:write</b>. Aggiungili nell’app, reinstallala e incolla il nuovo token. Non è stato salvato nulla.</div></div></div><div class="mt-6 flex flex-col gap-6"><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm"><h2 class="text-lg font-semibold">1. Crea l’app Slack</h2><p class="mt-2 text-sm text-tag-muted">Il link apre Slack con permessi, eventi e Request URL già compilati. Scegli il workspace, crea l’app e installala.</p><div class="mt-4"><a class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border inline-block" href="#">Crea l’app su Slack (nuova scheda)</a></div></div><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm"><h2 class="text-lg font-semibold">2. Incolla i token</h2><form class="mt-4 flex flex-col gap-4"><div class="tag-field flex flex-col gap-1"><label for=":setup-slack-errorRqi:" class="text-sm font-medium text-tag-text">Bot User OAuth Token</label><input id=":setup-slack-errorRqi:" type="password" autoComplete="off" spellCheck="false" aria-invalid="true" aria-describedby=":setup-slack-errorRqiH1:-error :setup-slack-errorRqiH1:-hint" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value="xxxxxxxxxxxxxxxx"/><span id=":setup-slack-errorRqiH1:-error" class="text-sm font-medium text-tag-primary">Permessi insufficienti: files:write, reactions:write.</span><span id=":setup-slack-errorRqiH1:-hint" class="text-sm text-tag-muted">In Slack: OAuth &amp; Permissions. Inizia con xoxb-.</span></div><div class="tag-field flex flex-col gap-1"><label for=":setup-slack-errorR1ai:" class="text-sm font-medium text-tag-text">Signing Secret</label><input id=":setup-slack-errorR1ai:" type="password" autoComplete="off" spellCheck="false" aria-describedby=":setup-slack-errorR1aiH1:-hint" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value="xxxxxxxxxxxxxxxx"/><span id=":setup-slack-errorR1aiH1:-hint" class="text-sm text-tag-muted">In Slack: Basic Information, App Credentials.</span></div><p class="text-sm text-tag-muted">Dopo il salvataggio non sono più leggibili: si possono solo sostituire.</p><div><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg primary bg-tag-primary text-tag-primary-fg hover:opacity-90">Verifica e salva</button></div></form></div><div class="tag-callout rounded-lg p-4 border border-l-4 border-tag-border bg-tag-bg text-tag-text tip border-l-tag-muted"><div class="font-semibold mb-2">Request URL non verificata?</div><div>Slack la verifica solo dopo il salvataggio dei token. Salva, poi in Slack apri Event Subscriptions e premi Retry.</div></div></div></div></main></div></section>
+    <!-- prettier-ignore -->
+    <section data-frame="setup-provider" hidden><div class="flex min-h-screen"><aside class="flex w-60 shrink-0 flex-col gap-6 border-r border-tag-border p-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40" role="img" aria-label="FooTag" class="tag-logo"><g transform="scale(0.625)"><path data-logo-mark="" class="tag-logo-mark" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" fill="var(--tag-primary)" fill-rule="evenodd"></path></g><text x="46" y="29" font-size="26" font-weight="800" letter-spacing="-0.5" fill="var(--tag-text)" style="font-family:var(--font-sans)">Foo<tspan fill="var(--tag-primary)">Tag</tspan></text></svg><nav aria-label="Principale" class="flex flex-1 flex-col gap-1"><a href="#setup-slack" aria-current="page" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary bg-tag-primary text-tag-primary-fg">Setup</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Dashboard</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Provider AI</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Connectors</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Canali</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Utenti e ruoli</a></nav><div class="flex flex-col items-start gap-3"><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border" data-theme="">Tema chiaro/scuro</button><p class="text-sm font-medium">Ada Rossi</p><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Esci</button></div></aside><main class="flex-1 p-8"><div class="max-w-3xl"><h1 class="text-2xl font-bold">Setup</h1><p class="mt-1 text-tag-muted">Collega la chat e il primo provider AI, senza modificare file.</p><ol aria-label="Passi del setup" class="mt-6 flex gap-3"><li><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-secondary text-tag-secondary">✓ Slack: completato</span></li><li aria-current="step"><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-primary bg-tag-primary text-tag-primary-fg">2. Provider AI</span></li></ol><div role="status" class="mt-6"><div class="tag-callout rounded-lg p-4 border border-l-4 border-tag-border bg-tag-bg text-tag-text info border-l-tag-secondary"><div class="font-semibold mb-2">Slack collegato come @FooTag</div><div>Se Slack segnala la Request URL come non verificata, apri Event Subscriptions e premi Retry.</div></div></div><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm   mt-6"><h2 class="text-lg font-semibold">Primo provider AI</h2><form class="mt-4 flex flex-col gap-4"><select aria-label="Provider" class="tag-select rounded-lg border border-tag-muted bg-tag-bg px-3 py-2 text-sm text-tag-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary disabled:cursor-not-allowed"><option value="anthropic" selected="">Anthropic</option><option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option></select><div class="tag-field flex flex-col gap-1"><label for=":setup-providerRai:" class="text-sm font-medium text-tag-text">Chiave API</label><input id=":setup-providerRai:" type="password" autoComplete="off" spellCheck="false" aria-describedby=":setup-providerRaiH1:-hint" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value=""/><span id=":setup-providerRaiH1:-hint" class="text-sm text-tag-muted">Dopo il salvataggio non è più leggibile.</span></div><fieldset class="flex flex-col gap-4"><legend class="text-sm font-semibold">Modelli ammessi</legend><div class="flex flex-col gap-2 rounded-lg border border-tag-border p-3"><div class="tag-field flex flex-col gap-1"><label for=":setup-providerR6ei:" class="text-sm font-medium text-tag-text">Modello 1</label><input id=":setup-providerR6ei:" type="text" autoComplete="off" spellCheck="false" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value="claude-example"/></div><span class="tag-checkbox flex flex-col gap-1"><label class="flex items-center gap-2 text-sm text-tag-text"><input type="checkbox" class="h-4 w-4 rounded accent-tag-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" checked=""/><span>Il modello 1 accetta l’effort</span></label></span></div><div><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Aggiungi modello</button></div></fieldset><div class="tag-field flex flex-col gap-1"><label for=":setup-providerRii:" class="text-sm font-medium text-tag-text">Tetto mensile (USD)</label><input id=":setup-providerRii:" type="text" autoComplete="off" spellCheck="false" aria-describedby=":setup-providerRiiH1:-hint" class="w-full rounded-lg border bg-tag-bg px-3 py-2 text-sm text-tag-text border-tag-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg disabled:cursor-not-allowed disabled:opacity-60" value="150"/><span id=":setup-providerRiiH1:-hint" class="text-sm text-tag-muted">Vuoto: nessun tetto.</span></div><div><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg primary bg-tag-primary text-tag-primary-fg hover:opacity-90">Verifica e salva</button></div></form></div></div></main></div></section>
+    <!-- prettier-ignore -->
+    <section data-frame="setup-summary" hidden><div class="flex min-h-screen"><aside class="flex w-60 shrink-0 flex-col gap-6 border-r border-tag-border p-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40" role="img" aria-label="FooTag" class="tag-logo"><g transform="scale(0.625)"><path data-logo-mark="" class="tag-logo-mark" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" fill="var(--tag-primary)" fill-rule="evenodd"></path></g><text x="46" y="29" font-size="26" font-weight="800" letter-spacing="-0.5" fill="var(--tag-text)" style="font-family:var(--font-sans)">Foo<tspan fill="var(--tag-primary)">Tag</tspan></text></svg><nav aria-label="Principale" class="flex flex-1 flex-col gap-1"><a href="#setup-slack" aria-current="page" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary bg-tag-primary text-tag-primary-fg">Setup</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Dashboard</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Provider AI</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Connectors</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Canali</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Utenti e ruoli</a></nav><div class="flex flex-col items-start gap-3"><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border" data-theme="">Tema chiaro/scuro</button><p class="text-sm font-medium">Ada Rossi</p><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Esci</button></div></aside><main class="flex-1 p-8"><div class="max-w-3xl"><h1 class="text-2xl font-bold">Setup</h1><p class="mt-1 text-tag-muted">Tutto collegato. Da qui puoi sostituire i token in qualsiasi momento.</p><ol aria-label="Passi del setup" class="mt-6 flex gap-3"><li><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-secondary text-tag-secondary">✓ Slack: completato</span></li><li><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-secondary text-tag-secondary">✓ Provider AI: completato</span></li></ol><div class="mt-6 flex flex-col gap-4"><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm"><div class="flex items-center justify-between gap-4"><div><h2 class="text-lg font-semibold">Slack</h2><p class="mt-1 text-sm text-tag-muted">Bot @FooTag. Token salvati dalla console.</p></div><div class="flex shrink-0 items-center gap-3"><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-secondary text-tag-secondary">✓ collegato</span><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Sostituisci token</button></div></div></div><div class="tag-card rounded-2xl border border-tag-border bg-tag-bg text-tag-text p-6 shadow-sm"><div class="flex items-center justify-between gap-4"><div><h2 class="text-lg font-semibold">Provider AI</h2><p class="mt-1 text-sm text-tag-muted">Anthropic, chiave ••••7f2a.</p></div><div class="flex shrink-0 items-center gap-3"><span class="tag-badge inline-block rounded-full border px-3 py-1 text-xs font-medium border-tag-secondary text-tag-secondary">✓ collegato</span><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Gestisci provider</button></div></div></div><p class="text-sm text-tag-muted">I token e le chiavi si sostituiscono, non si rileggono.</p><div><a class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg primary bg-tag-primary text-tag-primary-fg hover:opacity-90 inline-block" href="#">Vai alla dashboard</a></div></div></div></main></div></section>
+    <!-- prettier-ignore -->
+    <section data-frame="setup-denied" hidden><div class="flex min-h-screen"><aside class="flex w-60 shrink-0 flex-col gap-6 border-r border-tag-border p-4"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 212 40" width="212" height="40" role="img" aria-label="FooTag" class="tag-logo"><g transform="scale(0.625)"><path data-logo-mark="" class="tag-logo-mark" d="M26 10H50Q56 10 56 16V48Q56 54 50 54H26Q23 54 21 51.5L9.5 35Q7.5 32 9.5 29L21 12.5Q23 10 26 10ZM25 32A4 4 0 1 0 17 32A4 4 0 1 0 25 32ZM33.5 21H46.5A2.5 2.5 0 0 1 46.5 26H33.5A2.5 2.5 0 0 1 33.5 21ZM37.5 37H44.5A2.5 2.5 0 0 1 44.5 42H37.5A2.5 2.5 0 0 1 37.5 37Z" fill="var(--tag-primary)" fill-rule="evenodd"></path></g><text x="46" y="29" font-size="26" font-weight="800" letter-spacing="-0.5" fill="var(--tag-text)" style="font-family:var(--font-sans)">Foo<tspan fill="var(--tag-primary)">Tag</tspan></text></svg><nav aria-label="Principale" class="flex flex-1 flex-col gap-1"><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Dashboard</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Provider AI</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Connectors</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Canali</a><a href="#" class="block rounded-lg px-3 py-2 text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary text-tag-muted hover:bg-tag-border hover:text-tag-text">Utenti e ruoli</a></nav><div class="flex flex-col items-start gap-3"><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border" data-theme="">Tema chiaro/scuro</button><p class="text-sm font-medium">Bruno Verdi</p><button type="button" class="tag-button px-4 py-2 rounded-lg font-medium transition-all duration-200 motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tag-primary focus-visible:ring-offset-2 focus-visible:ring-offset-tag-bg ghost bg-transparent text-tag-text border border-tag-border hover:bg-tag-border">Esci</button></div></aside><main class="flex-1 p-8"><div class="max-w-3xl"><h1 class="text-2xl font-bold">Setup</h1><p class="mt-1 text-tag-muted">Collega la chat e il primo provider AI.</p><div role="alert" class="mt-6"><div class="tag-callout rounded-lg p-4 border border-l-4 border-tag-border bg-tag-bg text-tag-text warning border-l-tag-primary"><div class="font-semibold mb-2">Serve un admin org</div><div>Solo un admin org può vedere e completare il setup. Chiedi a chi amministra FooTag nella tua azienda.</div></div></div><p class="mt-6 text-sm"><a class="underline underline-offset-2" href="#">Vai alla dashboard</a></p></div></main></div></section>
+    <script>
+      const show = () => {
+        const frames = [...document.querySelectorAll('[data-frame]')]
+        const wanted = frames.find(f => f.dataset.frame === location.hash.slice(1)) ?? frames[0]
+        frames.forEach(f => (f.hidden = f !== wanted))
+      }
+      document
+        .querySelectorAll('[data-theme]')
+        .forEach(b => (b.onclick = () => document.documentElement.classList.toggle('dark')))
+      onhashchange = show
+      show()
+    </script>
+  </body>
+</html>

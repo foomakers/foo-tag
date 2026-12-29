@@ -1,4 +1,6 @@
 import type { AppConfig } from '../config.js'
+import type { AgentId } from '../environment.js'
+import type { Effort } from '../provider-settings.js'
 import type { Readable } from '../read.js'
 
 /** The fields of a delivered mention that become a registered input. */
@@ -14,6 +16,8 @@ export interface InputCandidate {
   eventTs?: string
   /** message ts: the target of an edit or deletion. */
   messageTs?: string
+  /** Whether the adapter identified a direct address. Older inputs omit this. */
+  addressed?: boolean
   /** The attachment notice is still due, even if another event resumes delivery. */
   attachmentNoticePending?: boolean
   /** Retained as completed conversation context outside the job input queue. */
@@ -79,6 +83,19 @@ export interface InputStore {
   remove(key: MessageKey): Promise<RemoveOutcome>
   /** Idempotent claim on (team, channel, event). Passive inputs start completed. */
   register(input: InputCandidate): Promise<RegisterResult>
+  /** Atomically exclude a pending or leased input from routing and save its repository denial. */
+  rejectWithRepositoryNotice(input: InputKey, text: string): Promise<boolean>
+  /** Returns the notice to its claimant, false for another claim, or undefined if never denied. */
+  claimRepositoryNotice(input: InputKey, claimId: string): Promise<string | false | undefined>
+  /** Reopens only this sender's claim when the reply is known to be unsent. */
+  releaseRepositoryNotice(input: InputKey, claimId: string): Promise<void>
+  /** Records that the claimant's reply was delivered; only the claim's owner confirms. The notice stays claimed. */
+  confirmRepositoryNotice(input: InputKey, claimId: string): Promise<void>
+  /** Conditional write: settles the thread's claimed, unconfirmed notices for good, without resending. */
+  closeUncertainRepositoryNotices(
+    thread: ThreadKey,
+    by: { operatorId: string; declaration: string },
+  ): Promise<ClosedRepositoryNotice[]>
   /** Idempotent claim: the notice is taken once across immediate and queued delivery. */
   takeAttachmentNotice(input: InputKey): Promise<boolean>
   restoreAttachmentNotice(input: InputKey): Promise<void>
@@ -103,7 +120,11 @@ export interface InputStore {
   consumeText(input: InputKey, accept?: (text: string) => boolean): Promise<string | undefined>
   /** Conditional write consumed → completed. */
   complete(input: InputKey): Promise<boolean>
-  /** Idempotent claim per input: lease a conversation's pending inputs, oldest→newest by event ts; returns the ones won (each input won by exactly one caller). */
+  /**
+   * All-or-nothing write: lease a batch of pending inputs, oldest first by event ts and event ID.
+   * One caller wins the batch and other contenders return `[]`. DynamoDB caps each call at
+   * `ATOMIC_WRITE_LIMIT` inputs and leaves any overflow pending.
+   */
   leaseConversation(conv: ThreadKey): Promise<InputCandidate[]>
   /** Recovery: inputs leased but never consumed become pending again; returns how many. */
   recoverLeased(): Promise<number>
@@ -153,7 +174,11 @@ export interface PendingInputs {
   /** The job's pending inputs, FIFO by `seq` (read-only). */
   listPending(jobId: string): Promise<string[]>
   /** Count thread and legacy session rows without moving or consuming them. */
-  countPending(jobId: string, previousId?: string): Promise<number>
+  countPending(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<number>
   clearPending(jobId: string): Promise<void>
   /**
    * All-or-nothing write (idempotent claim per input): prepare the latest text at dispatch, FIFO by
@@ -166,7 +191,16 @@ export interface PendingInputs {
    * confirmed rejection or `accept` + `acknowledge` once it answers. A row whose attempt never
    * resolved is `inDoubt`: it may have been delivered, so it is never sent again.
    */
-  forDelivery(jobId: string, previousId?: string): Promise<DeliveryRow[]>
+  forDelivery(
+    jobId: string,
+    previousId?: string,
+    legacyThread?: LegacyThreadQueue,
+  ): Promise<DeliveryRow[]>
+}
+
+/** Match older channel-keyed rows using their recorded conversation. */
+export interface LegacyThreadQueue extends ThreadKey {
+  jobId: string
 }
 
 export interface DeliveryRow {
@@ -198,6 +232,15 @@ export interface GrantChange {
   grant: AllowlistGrant
 }
 
+/** `actorId` is a Google account id, `targetId` a chat user id. */
+export interface OrgGrantChange {
+  actorId: string
+  channelId: string
+  targetId: string
+  action: 'add' | 'remove'
+  grant: AllowlistGrant
+}
+
 export interface AllowlistStore {
   list(channelId: string): Promise<AllowlistEntry[]>
   add(channelId: string, slackUserId: string, grant: AllowlistGrant): Promise<void>
@@ -218,6 +261,11 @@ export interface AllowlistStore {
    * time, else nothing is written and `admin-required` is returned.
    */
   manageGrant(change: GrantChange): Promise<'applied' | 'admin-required'>
+  /**
+   * Conditional write: give or remove a grant in any channel, only if the actor is org admin at
+   * write time, else nothing is written.
+   */
+  changeGrantAsOrgAdmin(change: OrgGrantChange): Promise<'applied' | 'org-admin-required'>
 }
 
 export interface RaiseQuestion {
@@ -315,19 +363,208 @@ export interface PublishLedger {
   retryMeasurement?(runId: string): Promise<void>
 }
 
+/** A refusal claimed but never confirmed delivered: possibly sent, never resent. No text or author. */
+export interface UncertainRepositoryNotice {
+  teamId: string
+  channelId: string
+  threadTs: string
+  eventId: string
+  /** ISO time of the claim. */
+  claimedAt: string
+}
+
+/** An uncertain refusal settled by an operator's declaration. */
+export interface ClosedRepositoryNotice extends InputKey, ThreadKey {
+  closedBy: string
+  /** ISO time of the closing. */
+  closedAt: string
+  declaration: string
+}
+
+/** A registered input as the dashboard reads it: who, where and how far. Never the text. */
+export type InputTrace = ThreadKey &
+  InputKey & {
+    authorId?: string
+    eventTs?: string
+    state: 'pending' | 'leased' | 'consumed' | 'completed'
+    /** ISO UTC. */
+    consumedAt?: string
+  }
+
 export interface CollaborationReads {
+  /** Claimed, unconfirmed repository notices not closed by an operator, oldest first. */
+  uncertainRepositoryNotices(): Promise<Readable<UncertainRepositoryNotice[]>>
   /** Queue depth: inputs registered but not yet processed. */
   queueDepth(): Promise<Readable<number>>
+  /** Every input except passive and revoked ones, in no particular order. */
+  inputTraces(): Promise<Readable<InputTrace[]>>
   /** Threads whose published refinement had more than one participant (0 when not measured). */
   collaborativeRefinements(): Promise<number>
 }
 
-/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, reads. */
+/**
+ * What one thread overrides; an absent field means the default.
+ * Empty `connectors` = none of those enabled for the channel. Empty `repo` = no repository, not
+ * even the channel default. `repoLocked`: a sandbox was created on `repo`, which stays.
+ * `lockedAgent`: the agent of that sandbox; the fields of `lockedFields` stay too.
+ */
+export type ThreadSettings = {
+  model?: string
+  effort?: Effort
+  connectors?: string[]
+  repo?: string
+  repoLocked?: true
+  environmentId?: string
+  lockedAgent?: AgentId
+}
+
+/** What a created sandbox runs with; its agent decides which fields it fixes (`lockedFields`). */
+export interface SandboxLock {
+  agent: AgentId
+  environmentId: string
+  model: string
+  effort?: Effort | undefined
+}
+
+export interface ThreadSettingsStore {
+  /** The thread's settings; `{}` when none. */
+  getThreadSettings(thread: ThreadKey): Promise<ThreadSettings>
+  /**
+   * Atomic partial update: absent field untouched, `undefined` clears it. All cleared ⇒ no item.
+   * Conditional write: a patch naming a locked field writes nothing and returns false.
+   */
+  setThreadSettings(
+    thread: ThreadKey,
+    patch: {
+      model?: string | undefined
+      effort?: Effort | undefined
+      connectors?: string[] | undefined
+      repo?: string | undefined
+      environmentId?: string | undefined
+    },
+  ): Promise<boolean>
+  /** Idempotent claim: the thread's sandbox is on `repo`; the first lock stays. */
+  lockRepository(thread: ThreadKey, repo: string): Promise<void>
+  /** Write-once: the first lock stays. Answers the settings then in force. */
+  lockSandbox(thread: ThreadKey, lock: SandboxLock): Promise<ThreadSettings>
+}
+
+/** A company member who signed in to the console, keyed by Google `sub`. */
+export interface ConsoleUser {
+  id: string
+  email: string
+  name: string
+}
+
+/** A console session: only the SHA-256 of the cookie token is stored. `expiresAt` is epoch ms. */
+export interface ConsoleSession {
+  tokenHash: string
+  userId: string
+  expiresAt: number
+}
+
+/** Console users and their revocable sessions (ADR-015). */
+export interface ConsoleIdentityStore {
+  /** Idempotent claim on the user id: the first record wins, later ones write nothing. */
+  recordUser(user: ConsoleUser): Promise<void>
+  /** All-or-nothing write of one session. */
+  createSession(session: ConsoleSession): Promise<void>
+  /** The session's user while `now` is before its expiry; undefined when unknown, expired or the user is unrecorded (read-only). */
+  findSessionUser(tokenHash: string, now: number): Promise<ConsoleUser | undefined>
+  /** Idempotent claim: deletes this session only; deleting an absent one is a no-op. */
+  deleteSession(tokenHash: string): Promise<void>
+}
+
+/** A chat user in one workspace, as delivered by the platform. */
+export interface ChatUser {
+  teamId: string
+  userId: string
+}
+
+/** A Google account: `sub` and email. */
+export interface GoogleAccount {
+  id: string
+  email: string
+}
+
+/** A chat user's link state. `generation` starts at 0 and grows at every unlink. */
+export interface ChatIdentity {
+  generation: number
+  account?: GoogleAccount
+}
+
+/** One link attempt: the token's claims plus the account that signed in. `expiresAt` is epoch ms. */
+export interface LinkAttempt {
+  tokenId: string
+  user: ChatUser
+  generation: number
+  account: GoogleAccount
+  expiresAt: number
+}
+
+export type LinkOutcome = 'linked' | 'chat-user-linked' | 'account-linked' | 'stale'
+
+/** One link, seen from the Google account. */
+export interface IdentityLink {
+  accountId: string
+  user: ChatUser
+}
+
+/** Chat user ↔ Google account links, one-to-one per workspace, and single-use link redemptions. */
+export interface IdentityLinkStore {
+  /** The chat user's generation and linked account (read-only). */
+  findByChatUser(user: ChatUser): Promise<ChatIdentity>
+  /** The chat user linked to the account in that workspace (read-only). */
+  findByAccount(teamId: string, accountId: string): Promise<ChatUser | undefined>
+  /** Every current link, ordered by workspace and account (read-only). */
+  listLinks(): Promise<IdentityLink[]>
+  /** Idempotent claim on the token id: true once, also after the redemption was taken; false when expired at `now`. */
+  redeemToken(attempt: LinkAttempt, now: number): Promise<boolean>
+  /** Idempotent claim: hands the redemption to one caller, before its expiry only; keeps no account behind. */
+  takeRedeemed(tokenId: string, now: number): Promise<LinkAttempt | undefined>
+  /** One conditional write: of N concurrent calls one wins. `stale` when the generation changed. */
+  link(attempt: Pick<LinkAttempt, 'user' | 'generation' | 'account'>): Promise<LinkOutcome>
+  /** Removes both sides and moves to the next generation, voiding what started before. `stale` when the generation changed or nothing is linked. */
+  unlink(user: ChatUser, generation: number): Promise<'unlinked' | 'stale'>
+}
+
+/** `actorId` and `targetId` are Google account ids. */
+export interface OrgAdminChange {
+  actorId: string
+  targetId: string
+  action: 'add' | 'remove'
+}
+
+/** Console accounts and who among them is org admin. One org admin always remains once there is one. */
+export interface OrgRoleStore {
+  /** Accounts recorded at sign-in, ordered by id (read-only). */
+  listAccounts(): Promise<ConsoleUser[]>
+  isOrgAdmin(accountId: string): Promise<boolean>
+  /** Account ids, ordered (read-only). */
+  listOrgAdmins(): Promise<string[]>
+  /**
+   * Conditional write: applied only if the actor is org admin at write time and one org admin
+   * remains, else nothing is written.
+   */
+  changeOrgAdmin(
+    change: OrgAdminChange,
+  ): Promise<'applied' | 'org-admin-required' | 'last-org-admin'>
+  /** Idempotent claim: the first nonempty list of lower-case emails is kept; later ones write nothing. */
+  seedOrgAdmins(emails: readonly string[]): Promise<void>
+  /** Idempotent claim: an account signing in with a seeded email becomes org admin; each email counts once. */
+  claimSeed(account: GoogleAccount): Promise<void>
+}
+
+/** Collaboration ports: inputs, pending-input FIFO, allowlist, questions, publish ledger, console identity, org roles, reads. */
 export interface CollaborationStore {
   readonly inputs: InputStore
   readonly pendingInputs: PendingInputs
   readonly allowlist: AllowlistStore
   readonly questions: QuestionStore
   readonly publishLedger: PublishLedger
+  readonly consoleIdentity: ConsoleIdentityStore
+  readonly identityLinks: IdentityLinkStore
+  readonly orgRoles: OrgRoleStore
   readonly reads: CollaborationReads
+  readonly threadSettings: ThreadSettingsStore
 }

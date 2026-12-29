@@ -3,6 +3,11 @@ import { DARK, LIGHT } from '../tokens/colors'
 import { Button } from './Button'
 import { Card } from './Card'
 import { Callout } from './Callout'
+import { Checkbox, Select, Switch, TextField } from './index'
+import { OpenDialog } from './Dialog.story'
+import { FormControls } from './FormControls.story'
+import { Meter } from './Meter'
+import { Stat } from './Stat'
 import { ThemeToggleDark, ThemeToggleLight } from './ThemeToggle.story'
 import { LanguageSelectDark, LanguageSelectLight } from './LanguageSelect.story'
 
@@ -62,6 +67,51 @@ for (const [mode, palette] of modes) {
       await checkA11y()
     })
 
+    test('form controls use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <TextField label='Name' value='a' onChange={() => {}} hint='A hint' />
+          <TextField label='Key' value='b' onChange={() => {}} error='Refused' />
+          <Checkbox label='Checked' checked onChange={() => {}} />
+          <Checkbox label='Unchecked' checked={false} onChange={() => {}} error='Needed' />
+          <Switch label='On' checked onChange={() => {}} />
+          <Switch label='Off' checked={false} onChange={() => {}} />
+        </div>,
+      )
+      await setMode(mode)
+      const name = component.getByLabel('Name')
+      await expect(name).toHaveCSS('background-color', rgb(palette.bg))
+      await expect(name).toHaveCSS('border-top-color', rgb(palette.muted))
+      await expect(component.getByLabel('Key')).toHaveCSS('border-top-color', rgb(palette.primary))
+      await expect(component.getByLabel('Checked', { exact: true })).toHaveCSS(
+        'accent-color',
+        rgb(palette.primary),
+      )
+      const on = component.getByRole('switch', { name: 'On' })
+      await expect(on).toHaveCSS('background-color', rgb(palette.primary))
+      await on.focus()
+      await expect(on).not.toHaveCSS('box-shadow', 'none')
+      await checkA11y()
+    })
+
+    test('Dialog is modal, closes with Escape and passes axe', async ({
+      mount,
+      page,
+      setMode,
+      checkA11y,
+    }) => {
+      await mount(<OpenDialog />)
+      await setMode(mode)
+      await page.getByRole('button', { name: 'Open' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Edit' })
+      await expect(dialog).toHaveCSS('background-color', rgb(palette.bg))
+      await expect(dialog.getByLabel('Name')).toBeVisible()
+      await checkA11y()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(page.getByRole('button', { name: 'Open' })).toBeFocused()
+    })
+
     test('Callout types use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {
       const component = await mount(
         <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
@@ -79,6 +129,82 @@ for (const [mode, palette] of modes) {
         'border-left-color',
         rgb(palette.primary),
       )
+      await checkA11y()
+    })
+
+    test('Select and Checkbox use brand tokens, show focus and pass axe', async ({
+      mount,
+      page,
+      setMode,
+      checkA11y,
+    }) => {
+      const options = [{ value: 'a', label: 'Alpha' }]
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <Select label='Role' options={options} value='a' onChange={() => {}} />
+          <Select label='Locked' options={options} value='a' onChange={() => {}} disabled />
+          <Checkbox label='Linear' checked onChange={() => {}} />
+          <Checkbox label='GitHub' checked={false} onChange={() => {}} disabled />
+        </div>,
+      )
+      await setMode(mode)
+      const box = component.getByRole('checkbox', { name: 'Linear' })
+      await expect(box).toHaveCSS('accent-color', rgb(palette.primary))
+      await expect(component.getByText('Linear')).toHaveCSS('color', rgb(palette.text))
+      await page.keyboard.press('Tab')
+      await expect(component.getByRole('combobox', { name: 'Role' })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(box).toBeFocused()
+      await expect(box).not.toHaveCSS('box-shadow', 'none')
+      await checkA11y()
+    })
+
+    test('TextField uses brand tokens, shows focus and passes axe', async ({
+      mount,
+      page,
+      setMode,
+      checkA11y,
+    }) => {
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <TextField label='Name' value='Web' onChange={() => {}} />
+          <TextField label='Script' value='pnpm install' onChange={() => {}} multiline />
+          <TextField label='Refused' value='x' onChange={() => {}} invalid />
+          <TextField label='Locked' value='x' onChange={() => {}} disabled />
+        </div>,
+      )
+      await setMode(mode)
+      for (const name of ['Name', 'Script']) {
+        const box = component.getByRole('textbox', { name })
+        await expect(box).toHaveCSS('color', rgb(palette.text))
+        await expect(box).toHaveCSS('background-color', rgb(palette.bg))
+        await page.keyboard.press('Tab')
+        await expect(box).toBeFocused()
+        await expect(box).not.toHaveCSS('box-shadow', 'none')
+      }
+      await expect(component.getByRole('textbox', { name: 'Refused' })).toHaveCSS(
+        'border-top-color',
+        rgb(palette.primary),
+      )
+      await checkA11y()
+    })
+
+    test('Stat and Meter use brand tokens and pass axe', async ({ mount, setMode, checkA11y }) => {
+      const component = await mount(
+        <div style={{ background: 'var(--tag-bg)', padding: 16 }}>
+          <dl>
+            <Stat label='Threads' value='3' detail='Whole organization' />
+          </dl>
+          <Meter label='Anthropic' value={75} max={150} valueText='75 / 150 USD' />
+        </div>,
+      )
+      await setMode(mode)
+      await expect(component.getByText('Threads')).toHaveCSS('color', rgb(palette.muted))
+      const track = component.getByRole('meter', { name: 'Anthropic' })
+      const bar = track.locator('> *')
+      await expect(bar).toHaveCSS('background-color', rgb(palette.primary))
+      const [whole, part] = [await track.boundingBox(), await bar.boundingBox()]
+      expect((part?.width ?? 0) / (whole?.width ?? 1)).toBeCloseTo(0.5, 1)
       await checkA11y()
     })
   })
@@ -124,6 +250,33 @@ for (const mode of ['light', 'dark'] as const) {
     await trigger.click()
     await page.getByRole('button', { name: 'Italiano' }).click()
     await expect(page.getByLabel('Language: Italiano')).toBeVisible()
+  })
+}
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`Select and Checkbox ${mode}: keyboard, visible focus, axe`, async ({
+    mount,
+    page,
+    setMode,
+    checkA11y,
+  }) => {
+    await mount(<FormControls />)
+    await setMode(mode)
+    const select = page.getByRole('combobox', { name: 'Model', exact: true })
+    const unfocused = await select.evaluate(e => getComputedStyle(e).boxShadow)
+    await page.keyboard.press('Tab')
+    await expect(select).toBeFocused()
+    await expect(select).not.toHaveCSS('box-shadow', unfocused)
+    await page.keyboard.press('b')
+    await expect(select).toHaveValue('b')
+    const box = page.getByRole('checkbox', { name: 'Linear' })
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(box).toBeFocused()
+    await expect(box).not.toHaveCSS('box-shadow', 'none')
+    await page.keyboard.press('Space')
+    await expect(box).toBeChecked()
+    await checkA11y()
   })
 }
 

@@ -29,4 +29,4 @@ Maintainer decision (comments on #42/#45): AC-3 reduced to what #42 ships — ou
 
 Moved to #45 (write via credential proxy), no new cards: (1) write an `operations` row on proxy `rejected-grant`; (2) enforce `levels` at the proxy.
 
-Open, unowned: (3) build proxy `Grants` from `SkillGrants` at dispatch.
+Open, unowned: (3) build proxy `Grants` from `SkillGrants` at dispatch. Closed 2026-12-24 by [ADR-022](../tech/adr/adr-022-connectors-in-sandboxes.md): sandbox Connector grants come from the channel configuration, not from the declaration.

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { RepoRef } from '../github.js'
 import { GitHubAppCloneSource, type RepositoryCloneSource } from './clone-source.js'
 import { FakeInstallationTokenProvider } from '../test-utils/index.js'
@@ -50,6 +50,29 @@ describe('GitHubAppCloneSource contract', () => {
     })
     const url = await source.cloneUrl(repo)
     expect(url).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('requests a read token for the exact repository being cloned', async () => {
+    const token = vi.fn(async () => ({ ok: true as const, value: 'ghs_test_token' }))
+    const source = new GitHubAppCloneSource({ token: { token } })
+
+    await source.cloneUrl(repo)
+
+    expect(token).toHaveBeenCalledExactlyOnceWith(repo, 'read')
+  })
+
+  it('keeps App misses unavailable to clone callers', async () => {
+    const missing = {
+      ok: false,
+      reason: 'app-missing',
+      cause: 'not-installed',
+      installUrl: 'https://github.com/apps/learnn-test/installations/new',
+    } as const
+    const token = new FakeInstallationTokenProvider(missing)
+    const source = new GitHubAppCloneSource({ token })
+
+    expect(await token.token(repo, 'read')).toEqual(missing)
+    expect(await source.cloneUrl(repo)).toEqual({ ok: false, reason: 'unavailable' })
   })
 
   it('exposes only a read-only clone-URL surface — no push/write method', () => {

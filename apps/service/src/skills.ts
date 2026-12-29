@@ -1,13 +1,18 @@
-import type { AllowlistStore } from '@learnn/collaboration'
+import { boundRepo, presentPatch, type AllowlistStore } from '@learnn/collaboration'
 import { tmpdir } from 'node:os'
 import {
+  createConnectorProxy,
   createDockerPiFactory,
+  createEgressProxy,
   createModelProxy,
+  type ConnectorsFor,
   createProviderResolver,
   DockerLifecycle,
+  type DockerPiProviderDeps,
   gitWorkspace,
   loadSkillSnapshot,
   ManagedAgentsSandboxProvider,
+  type PatchService,
   NodeDockerRuntime,
   resolveProviderName,
   RunTracker,
@@ -15,7 +20,7 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
-  parseRepo,
+  endSandbox,
   readQueuedJobs,
   restoreRefusals,
   SandboxSkillExecutor,
@@ -25,14 +30,20 @@ import {
 } from '@learnn/session'
 import {
   loadDockerPiConfig,
+  loadPatchConfig,
   loadSandboxConfig,
   type AppConfig,
   type Logger,
   type ConversationPublisher,
+  type SecretStore,
   type StoragePorts,
 } from '@learnn/shared'
-import { managedAgentsSdk } from './sandbox.js'
+import { channelSkills } from './channel-skills.js'
+import { managedAgentsSdk, sandboxAnthropic } from './sandbox.js'
 import { archiveOutput, objectStoreFromEnv } from './sandbox-result.js'
+import { cloneUrlFor, githubTokensFor, type GitHubSource } from './github-access.js'
+import { modelRoutes, openCodeGoRoute } from './provider-access.js'
+import { repositoriesReader } from './repositories.js'
 
 export interface SkillRuntime {
   /** A function defers loading: an unavailable checkout must not disable read-only replies. */
@@ -43,94 +54,130 @@ export interface SkillRuntime {
 
 const MODEL_LEASE_TTL_MS = 24 * 60 * 60 * 1000
 
-function dockerFactory(
+const recordStopped =
+  ({ execution }: StoragePorts, logger: Logger) =>
+  (conversation: string, sandboxId: string) =>
+    void endSandbox(execution.threadSandboxes, conversation, sandboxId).catch((err: unknown) =>
+      logger.error({ event: 'sandbox.stop.unrecorded', sandboxId, err }, 'stop not recorded'),
+    )
+
+const connectorProxy = (connectors: ConnectorsFor | undefined) =>
+  createConnectorProxy({
+    socketRoot: tmpdir(),
+    ttlMs: MODEL_LEASE_TTL_MS,
+    ...(connectors && { connectors }),
+  })
+
+const egressProxy = ({ execution }: StoragePorts, logger: Logger) =>
+  createEgressProxy({ socketRoot: tmpdir(), denials: execution.egressDenials, logger })
+
+type DockerMount = Pick<DockerPiProviderDeps, 'resolveMount' | 'copyPlugins' | 'onLeftOut'> & {
+  workspace: ReturnType<typeof gitWorkspace>
+}
+
+interface DockerFactoryDeps {
+  ports: StoragePorts
+  logger: Logger
+  secrets?: Pick<SecretStore, 'get'> | undefined
+  openCodeGoTransport?: typeof fetch | undefined
+  settlementDir?: string | undefined
+  env?: NodeJS.ProcessEnv | undefined
+  connectors?: ConnectorsFor | undefined
+  publisher?: Pick<ConversationPublisher, 'publishInThread'> | undefined
+}
+
+export function patchService(
+  { ports, publisher, env = process.env }: Pick<DockerFactoryDeps, 'ports' | 'publisher' | 'env'>,
+  store = objectStoreFromEnv(env),
+): PatchService {
+  return {
+    ...loadPatchConfig(env),
+    patches: ports.execution.patches,
+    integrity: ports.integrity,
+    store,
+    async report({ channelId, threadTs }, outcome) {
+      if (!publisher) throw new Error('Patch publisher unavailable')
+      await publisher.publishInThread({ channelId, threadTs, text: presentPatch(outcome) })
+    },
+  }
+}
+
+/** docker-pi on this host. The service is the model proxy: every key stays here (ADR-005). */
+export function dockerFactory(
   config: AppConfig,
-  ports: StoragePorts,
+  deps: DockerFactoryDeps,
   docker: ReturnType<typeof loadDockerPiConfig>,
-  mount: {
-    resolveMount: Parameters<typeof createDockerPiFactory>[0]['resolveMount']
-    workspace: ReturnType<typeof gitWorkspace>
-  },
+  mount: DockerMount,
 ) {
-  const { resolveMount, workspace } = mount
+  const { ports, logger, secrets, env = process.env } = deps
+  const { workspace, ...mounts } = mount
+  const { model, apiKey } = sandboxAnthropic(config)
+  const store = objectStoreFromEnv(env)
   return createDockerPiFactory({
-    lifecycle: new DockerLifecycle(new NodeDockerRuntime()),
+    lifecycle: new DockerLifecycle(new NodeDockerRuntime(undefined, env['DB_PATH'])),
+    agents: ports.config,
     image: docker.image,
     modelProxy: createModelProxy({
       audit: ports.execution.modelAudit,
-      budget: createBudget({ store: ports.session }),
+      budget: createBudget({ store: ports.session, logger }),
       socketRoot: tmpdir(),
-      model: config.anthropic.model,
-      apiKey: config.anthropic.apiKey,
+      settlementDir: deps.settlementDir,
+      model,
+      provider: 'anthropic',
+      apiKey,
+      routes: modelRoutes(config, ports.config, secrets),
+      openCodeGo: openCodeGoRoute(ports.config, secrets, deps.openCodeGoTransport),
       ttlMs: MODEL_LEASE_TTL_MS,
     }),
-    resolveMount,
+    ...mounts,
     prepareWorkspace: (repo, sha) =>
       workspace(repo, sha).catch(() => {
         throw new Error('Cannot prepare the skill workspace')
       }),
-    // The model socket is the per-job lease above; this fills the credential role.
-    sockets: [
-      { hostPath: docker.credentialProxySocket, containerPath: '/run/credential-proxy.sock' },
-    ],
-    settle: archiveOutput(ports.integrity, objectStoreFromEnv()),
+    connectorProxy: connectorProxy(deps.connectors),
+    egressProxy: egressProxy(ports, logger),
+    settle: archiveOutput(ports.integrity, store),
+    patches: patchService(deps, store),
+    onStopped: recordStopped(ports, logger),
   })
 }
 
 async function repositoryRuntime(
   config: AppConfig,
-  ports: StoragePorts,
-  { channelId, repo: boundRepoName }: AppConfig['channels'][number],
+  deps: Pick<StartCommandsDeps, 'ports' | 'logger' | 'publisher'>,
+  { channelId, repo: boundRepoName }: { channelId: string; repo: string },
+  tokens: GitHubSource,
 ): Promise<SkillRuntime> {
   const sandbox = loadSandboxConfig()
   const docker =
     resolveProviderName(sandbox, channelId) === 'docker-pi' ? loadDockerPiConfig() : undefined
-  const { owner, name } = parseRepo(boundRepoName)
-  const url = new URL(
-    `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}.git`,
-  )
-  if (config.github.token) {
-    url.username = 'x-access-token'
-    url.password = config.github.token
-  }
-  const { skills, commit, branch } = await loadSkillSnapshot(url.href)
+  const cloneUrl = cloneUrlFor(config, tokens)
+  const { skills, commit, branch } = await repositorySnapshot(cloneUrl, boundRepoName)
   const resolveMount = async (repo: string) => {
     if (repo !== boundRepoName) throw new Error('Unbound repository')
     return { commit, skills: skills.runnable.map(skill => skill.path) }
   }
-  const workspace = gitWorkspace({ root: tmpdir(), cloneUrl: () => url.href, branch })
+  const workspace = gitWorkspace({ root: tmpdir(), cloneUrl, branch })
   const providers = createProviderResolver(sandbox, {
     'managed-agents': () =>
       new ManagedAgentsSandboxProvider({
-        sdk: managedAgentsSdk(config),
+        sdk: managedAgentsSdk(config, undefined, tokens),
         resolveMount,
+        patches: patchService(deps),
+        cloud: { store: deps.ports.config, logger: deps.logger },
       }),
     ...(docker && {
-      'docker-pi': dockerFactory(config, ports, docker, { resolveMount, workspace }),
+      'docker-pi': dockerFactory(config, deps, docker, { resolveMount, workspace }),
     }),
   })
   return { skills, executor: new SandboxSkillExecutor(providers.resolve(channelId)) }
 }
 
-/** Queued jobs are checked against the latest loaded set; a lazy loader is only awaited to restore a backlog. */
-async function knownSkills(
-  skills: SkillRuntime['skills'],
-  queued: Awaited<ReturnType<typeof readQueuedJobs>>,
-): Promise<{ known: SkillSet; load: SkillRuntime['skills'] }> {
-  if (typeof skills !== 'function') return { known: skills, load: skills }
-  let latest: SkillSet = { runnable: [], errors: [] }
-  const load = async () => (latest = await skills())
-  if (!queued.available || queued.value > 0) await load()
-  return {
-    known: {
-      get runnable() {
-        return latest.runnable
-      },
-      get errors() {
-        return latest.errors
-      },
-    },
-    load,
+export async function repositorySnapshot(cloneUrl: ReturnType<typeof cloneUrlFor>, repo: string) {
+  try {
+    return await loadSkillSnapshot(await cloneUrl(repo))
+  } catch {
+    throw new Error('Cannot read the bound repository for skills')
   }
 }
 
@@ -140,94 +187,129 @@ export const UNBOUND: SkillRuntime = {
   executor: { run: async () => ({ status: 'failed', output: '', reason: 'open_failed' }) },
 }
 
-async function bindingRuntimes(
+/** A function is asked for every repository of a channel; it must supply `publishSkill`. */
+export type RuntimeOption = SkillRuntime | ((channelId: string, repo: string) => SkillRuntime)
+
+type RuntimeFor = (channelId: string, repo: string) => SkillRuntime
+
+/** Without `runtime`, only the bindings' own repositories are cloned, at start. */
+async function runtimesFor(
   config: AppConfig,
-  ports: StoragePorts,
-  runtime: SkillRuntime | ((channelId: string) => SkillRuntime) | undefined,
-): Promise<Map<string, SkillRuntime>> {
+  deps: Pick<StartCommandsDeps, 'ports' | 'logger' | 'publisher'>,
+  runtime: RuntimeOption | undefined,
+  tokens: GitHubSource,
+): Promise<RuntimeFor> {
   const runtimes = new Map<string, SkillRuntime>()
-  for (const binding of config.channels) {
+  const keyOf = (channelId: string, repo: string) => JSON.stringify([channelId, repo])
+  const resolve = (channelId: string, repo: string) =>
+    typeof runtime === 'function' ? runtime(channelId, repo) : runtime
+  for (const { channelId, repo } of config.channels) {
+    if (repo === undefined) continue
     runtimes.set(
-      binding.channelId,
-      typeof runtime === 'function'
-        ? runtime(binding.channelId)
-        : (runtime ?? (await repositoryRuntime(config, ports, binding))),
+      keyOf(channelId, repo),
+      resolve(channelId, repo) ??
+        (await repositoryRuntime(config, deps, { channelId, repo }, tokens)),
     )
   }
-  return runtimes
+  return (channelId, repo) => {
+    const key = keyOf(channelId, repo)
+    const known = runtimes.get(key) ?? resolve(channelId, repo) ?? UNBOUND
+    runtimes.set(key, known)
+    return known
+  }
 }
 
-/** Each run and publication goes to the runtime of its own channel. */
-function routeByChannel(runtimes: Map<string, SkillRuntime>, publishes: boolean) {
-  const runtimeFor = (channelId: string) => runtimes.get(channelId) ?? UNBOUND
-  const executor: SkillExecutor = {
-    run: (invocation, ctx, started) =>
-      runtimeFor(invocation.channelId).executor.run(invocation, ctx, started),
+/** The set loaded last for each runtime; a queued job needs no reload. */
+function catalogue() {
+  const latest = new Map<SkillRuntime, SkillSet>()
+  const load = async (runtime: SkillRuntime) => {
+    const { skills } = runtime
+    const set = typeof skills === 'function' ? await skills() : skills
+    latest.set(runtime, set)
+    return set
   }
-  const routed = publishes || [...runtimes.values()].some(r => r.publishSkill)
-  const publishSkill: SkillCommandDeps['publishSkill'] | undefined = routed
-    ? async (ctx, ...rest) => runtimeFor(ctx.channelId).publishSkill?.(ctx, ...rest)
-    : undefined
-  return { executor, publishSkill }
+  return { load, known: async (runtime: SkillRuntime) => latest.get(runtime) ?? load(runtime) }
 }
 
-async function catalogues(runtimes: Map<string, SkillRuntime>, ports: StoragePorts) {
-  const queued = await readQueuedJobs(ports.session, true)
-  const entries = new Map<string, Awaited<ReturnType<typeof knownSkills>>>()
-  for (const [channelId, { skills }] of runtimes) {
-    entries.set(channelId, await knownSkills(skills, queued))
-  }
-  return entries
+type StartCommandsDeps = {
+  config: AppConfig
+  ports: StoragePorts
+  /** Host directory for run resources (the database's directory). */
+  dataDir: string
+  publisher: ConversationPublisher
+  logger: Logger
+  tracker?: RunTracker
+  githubTokens?: GitHubSource
+  allowlist?: Pick<AllowlistStore, 'isAllowed'>
+} & Pick<SkillCommandDeps, 'timings' | 'activity'>
+
+/** A coordinator-only deployment may omit the provider. Never silently strand a backlog. */
+async function withoutProvider(store: StoragePorts['session']): Promise<boolean> {
+  if (process.env['SANDBOX_PROVIDER'] !== undefined) return false
+  const queued = await readQueuedJobs(store, true)
+  return queued.available && queued.value === 0
+}
+
+/** Each result is published by the runtime of its own repository, when any publishes. */
+function publicationFor(
+  { channels }: AppConfig,
+  runtime: RuntimeOption | undefined,
+  runtimeFor: RuntimeFor,
+): SkillCommandDeps['publishSkill'] {
+  const publishes =
+    typeof runtime === 'function' ||
+    channels.some(c => c.repo && runtimeFor(c.channelId, c.repo).publishSkill)
+  if (!publishes) return undefined
+  return async (ctx, invocation, ...rest) =>
+    runtimeFor(ctx.channelId, invocation.repo).publishSkill?.(ctx, invocation, ...rest)
 }
 
 /**
- * Each channel binding runs its own repository's skills. `runtime` overrides the repository
- * runtimes: one shared instance, or a per-channel resolver (which must supply `publishSkill`).
+ * A run uses the skills, sandbox and publication of its own repository, which must be one of the
+ * channel's now. `runtime` overrides the repository runtimes: one shared instance, or a resolver.
  */
-export async function startCommands(
-  deps: {
-    config: AppConfig
-    ports: StoragePorts
-    /** Host directory for run resources (the database's directory). */
-    dataDir: string
-    publisher: ConversationPublisher
-    logger: Logger
-    tracker?: RunTracker
-    allowlist?: Pick<AllowlistStore, 'isAllowed'>
-  } & Pick<SkillCommandDeps, 'timings' | 'activity'>,
-  runtime?: SkillRuntime | ((channelId: string) => SkillRuntime),
-) {
+export async function startCommands(deps: StartCommandsDeps, runtime?: RuntimeOption) {
   const { config, ports } = deps
   const tracker = deps.tracker ?? new RunTracker()
   const store = ports.session
-  // A coordinator-only deployment may omit the provider. Never silently strand a backlog.
-  if (!runtime && process.env['SANDBOX_PROVIDER'] === undefined) {
-    const queued = await readQueuedJobs(store, true)
-    if (queued.available && queued.value === 0) {
-      await restoreRefusals({ ...deps, store })
-      return { tracker }
-    }
+  if (!runtime && (await withoutProvider(store))) {
+    await restoreRefusals({ ...deps, store })
+    return { tracker }
   }
-  const runtimes = await bindingRuntimes(config, ports, runtime)
-  const routing = routeByChannel(runtimes, typeof runtime === 'function')
-  const entries = await catalogues(runtimes, ports)
-  const entryFor = (channelId: string) =>
-    entries.get(channelId) ?? { known: NO_SKILLS, load: async () => NO_SKILLS }
-  const { executor, publishSkill } = routing
+  const tokens = deps.githubTokens ?? githubTokensFor(config)
+  const runtimeFor = await runtimesFor(config, deps, runtime, tokens)
+  const repositories = repositoriesReader(config, ports.config)
+  const { load, known } = catalogue()
+  const withPlugins = channelSkills(ports.config)
+  const allowedRuntime = async (channelId: string, repo: string) =>
+    (await repositories(channelId)).allowed.includes(repo) ? runtimeFor(channelId, repo) : UNBOUND
+  const executor: SkillExecutor = {
+    run: async (invocation, ctx, started) => {
+      const { executor } = await allowedRuntime(invocation.channelId, invocation.repo)
+      return executor.run(invocation, ctx, started)
+    },
+  }
+  const publishSkill = publicationFor(config, runtime, runtimeFor)
   const admission = await startSkillAdmission({
     ...deps,
     store,
     connectorState: ports.connectors.state,
     channels: config.channels,
+    repositories,
     tracker,
-    skills: channelId => entryFor(channelId).known,
+    skills: async (channelId, repo) =>
+      withPlugins(channelId, await known(runtimeFor(channelId, repo))),
     executor,
     ...(publishSkill && { publishSkill }),
     limits: config.admission,
     botName: config.channel.botName,
   })
   const commandsFor = (channelId: string) => ({
-    skills: entryFor(channelId).load,
+    skills: async (repo = boundRepo(config, channelId) ?? '') => {
+      const runtime = await allowedRuntime(channelId, repo)
+      const own = await load(runtime)
+      return runtime === UNBOUND ? own : withPlugins(channelId, own)
+    },
     executor,
     admission,
     ...(publishSkill && { publishSkill }),

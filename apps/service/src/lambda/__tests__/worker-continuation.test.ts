@@ -25,7 +25,7 @@ const group = conversationGroup(message)
 const event = (m: QueueMessage) => ({ Records: [{ body: JSON.stringify(m) }] as never })
 const queued: QueueMessage = { kind: 'message', source: 'app_mention', message }
 
-function setup(over: Partial<WorkerCore> = {}, sendFails = false) {
+function setup(over: Partial<WorkerCore> = {}, sendFails = false, finish = false) {
   const clock = { t: 0 }
   const sdk = new FakeManagedAgentsSdk()
   const checkpoints = new MemoryCheckpoints()
@@ -51,8 +51,17 @@ function setup(over: Partial<WorkerCore> = {}, sendFails = false) {
   const dispatched: string[] = []
   const worker = createWorker({
     dispatch: async () => {
-      const { jobId } = await provider.startJob({ channelId: 'C', repo: 'o/r', prompt: 'go' })
+      const { jobId } = await provider.startJob({
+        channelId: 'C',
+        repo: 'o/r',
+        prompt: 'go',
+        thread: 'T/C/1.1',
+      })
       dispatched.push(jobId)
+      if (finish) {
+        sdk.emitConnectorCall(jobId, 'call', 'crm__get', {})
+        sdk.completeTurn(jobId)
+      }
       for await (const _ of provider.events(jobId)) void _
     },
     hooks: { processChange: async () => {}, isActiveThread: async () => true } as never,
@@ -77,6 +86,7 @@ describe('worker deadline with a managed-agents run', () => {
       conversation: group,
       runId,
       sessionId: dispatched[0],
+      oneShot: { repo: 'o/r', commit: 'c' },
       continuation: 1,
       posted: false,
       cursor: expect.any(String),
@@ -89,6 +99,14 @@ describe('worker deadline with a managed-agents run', () => {
       },
     ])
     expect(publisher.replies).toEqual([])
+  })
+
+  it('removes a tool checkpoint when the run ends in its first invocation', async () => {
+    const { worker, sdk, sent, checkpoints } = setup({}, false, true)
+    await worker(event(queued), { getRemainingTimeInMillis: () => 60_000 })
+    expect(sdk.toolResults).toHaveLength(1)
+    expect(sent).toEqual([])
+    expect(checkpoints.items.size).toBe(0)
   })
 
   it('throws when the continuation cannot be sent, so SQS redelivers', async () => {

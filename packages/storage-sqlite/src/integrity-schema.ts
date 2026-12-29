@@ -41,7 +41,7 @@ export const INTEGRITY_MIGRATIONS: readonly string[] = [
 ]
 
 /** Lifecycle columns added to a pre-existing two-state `operations` table. */
-const OPERATION_COLUMNS = ['idempotency_key', 'input_json', 'external_ref'] as const
+const OPERATION_COLUMNS = ['idempotency_key', 'input_json', 'external_ref', 'call_key'] as const
 
 /** Apply the integrity schema to an open database; idempotent, upgrades legacy tables in place. */
 export function runIntegrityMigrations(db: Db): void {
@@ -51,4 +51,8 @@ export function runIntegrityMigrations(db: Db): void {
   )
   for (const col of OPERATION_COLUMNS)
     if (!have.has(col)) db.exec(`ALTER TABLE operations ADD COLUMN ${col} TEXT`)
+  // After the column exists on an upgraded table; one row per (call, run).
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS operations_call_key ON operations (call_key, run_id) WHERE call_key IS NOT NULL`,
+  )
 }

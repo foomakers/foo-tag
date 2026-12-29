@@ -33,6 +33,7 @@ async function setup(
     await setTariff(store, model, { inputMicroPerToken: 10_000, outputMicroPerToken: 20_000 })
   const publisher = new FakeConversationPublisher()
   const { progress, posts } = recordingProgress()
+  const { logger, others: warnings } = recordingLogger()
   let dispatch: SlackTransportDeps['process']
   const paths: string[] = []
   const bodies: { messages: { content: string }[] }[] = []
@@ -63,7 +64,7 @@ async function setup(
   vi.doMock('@learnn/shared', async original => ({
     ...(await original<typeof import('@learnn/shared')>()),
     loadConfig: () => config,
-    createLogger: () => recordingLogger().logger,
+    createLogger: () => logger,
   }))
   vi.doMock('@learnn/slack', async original => ({
     ...(await original<typeof import('@learnn/slack')>()),
@@ -114,7 +115,7 @@ async function setup(
     dispatch(makeChannelMessage({ eventId, threadTs, text: '' + text }), ack)
   const spent = (scope: string) =>
     db.prepare('SELECT spent_micro FROM budget_ledger WHERE scope = ?').pluck().all(scope)
-  return { db, send, paths, bodies, spent, replies: publisher.replies, posts }
+  return { db, send, paths, bodies, spent, replies: publisher.replies, posts, warnings }
 }
 
 async function holdFirstAnswer() {
@@ -244,6 +245,46 @@ it.each(['day', 'run', 'job'] as const)(
     expect(db.prepare('SELECT state FROM inputs').pluck().get()).toBe('completed')
   },
 )
+
+it('blocks Managed Agents when Anthropic is capped, not when another provider is', async () => {
+  const { db, send, posts } = await setup('managed')
+  const store = sessionStore(db)
+  await store.setProviderCap('openai', 0)
+  await send('E1')
+  expect(await store.activeBlocks('2026-03-10')).toEqual([])
+  await store.setProviderCap('anthropic', worst * 10)
+  await send('E2', '2.1')
+  const reason = 'Managed Agents cannot enforce the monthly cap for provider anthropic'
+  expect((await store.activeBlocks('2026-03-10')).map(b => b.reason)).toEqual([reason])
+  expect(posts.at(-1)).toMatchObject({
+    thread_ts: '2.1',
+    text: toMrkdwn(presentBudgetBlock({ reason, binding: 'month' })),
+  })
+})
+
+it('refuses over the monthly cap, naming the provider and the reset date, and logs one alert', async () => {
+  const { db, send, spent, replies, warnings } = await setup()
+  const store = sessionStore(db)
+  await store.setProviderCap('anthropic', worst + actual)
+  await send('E1')
+  expect(replies.map(r => r.text)).toEqual(['Hello'])
+  expect(spent('day')).toEqual([actual * 2])
+  expect(await store.providerMonths('2026-03')).toMatchObject([
+    { provider: 'anthropic', used: actual * 2 },
+  ])
+  await store.setProviderCap('anthropic', actual * 2)
+  await send('E2')
+  await send('E3')
+  const text = presentBudgetBlock({
+    reason:
+      'monthly cap for provider anthropic would be exceeded, resets on 2026-04-01 (Europe/Rome)',
+    binding: 'month',
+  })
+  expect(replies.slice(1).map(r => r.text)).toEqual([text, text])
+  expect(warnings.filter(w => w.obj['event'] === 'budget.cap_alert')).toHaveLength(1)
+  await send('E4', '1.1', 'status')
+  expect(replies.at(-1)?.text).toContain('month (anthropic) $0.26 / $0.26')
+})
 
 it('counts and charges both calls once per Slack event, sharing the job across the thread', async () => {
   const { db, send, paths, bodies, spent, replies } = await setup()

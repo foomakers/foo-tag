@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { type Question } from '@learnn/collaboration'
+import { LINK_ACTION, type Question } from '@learnn/collaboration'
 import { QuestionBroker } from '../question-broker.js'
 import { FakeQuestionPublisher } from '@learnn/shared/test-utils'
 import { type ChannelAnswer } from '@learnn/shared'
@@ -122,5 +122,60 @@ describe('QuestionBroker', () => {
     await click(broker, 'U_REQ', '9.1', [404])
     expect(slack.ephemerals).toHaveLength(1)
     expect(handedBack).toHaveLength(0)
+  })
+})
+
+describe('chat identity questions (#155 AC2, AC3)', () => {
+  const setup = () => {
+    const publisher = new FakeQuestionPublisher()
+    const clock = { now: 100 }
+    const handedBack: Question[] = []
+    const questions = new SqliteQuestions(openDb(':memory:'), () => clock.now)
+    const broker = new QuestionBroker({
+      questions,
+      publisher,
+      admins: () => ['U_ADM'],
+      handBack: q => void handedBack.push(q),
+      now: () => clock.now,
+      ttlMs: 1000,
+    })
+    const ask = () =>
+      broker.raise({ ...raise, action: LINK_ACTION, options: ['Yes', 'No'], expiresAt: 500 })
+    const click = async (userId: string, questionId: number) => {
+      const answer: ChannelAnswer = {
+        teamId: 'T1',
+        channelId: 'C1',
+        userId,
+        questionId,
+        option: 'Yes',
+        actionKey: `${userId}:1`,
+        messageTs: 'q-1',
+      }
+      await broker.respond(answer, await broker.resolve(answer))
+    }
+    return { publisher, clock, handedBack, ask, click }
+  }
+
+  it.each(['U_ADM', 'U_X'])('refuses %s: only the chat user of the link answers', async actor => {
+    const { publisher, handedBack, ask, click } = setup()
+    const { id } = await ask()
+    await click(actor, id)
+    expect(handedBack).toEqual([])
+    expect(publisher.ephemerals).toHaveLength(1)
+    expect(publisher.ephemerals[0]?.text).not.toMatch(/admin/)
+    await click('U_REQ', id)
+    expect(handedBack).toHaveLength(1)
+  })
+
+  it('keeps the expiry it was raised with and then says to request a new link', async () => {
+    const { publisher, clock, handedBack, ask, click } = setup()
+    const { id, expiresAt } = await ask()
+    expect(expiresAt).toBe(500)
+    clock.now = 500
+    await click('U_REQ', id)
+    expect(handedBack).toEqual([])
+    expect(publisher.ephemerals[0]?.text).toMatch(/expired.*`link`/)
+    // Telegram shows a notice as an alert of at most 200 characters.
+    expect(publisher.ephemerals[0]!.text.length).toBeLessThanOrEqual(200)
   })
 })

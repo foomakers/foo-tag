@@ -19,14 +19,17 @@ This document defines the **validated technology stack decisions** for the proje
 - pnpm v12.15 is the adopted package manager, with workspaces `apps/*`, `packages/*`, `tools/*`.
 - All dependency versions live in the single `catalog:` of `pnpm-workspace.yaml`; workspace packages reference `catalog:` and never pin versions themselves.
 - Turborepo v2.11 is adopted for task orchestration (`build`, `ts:check`, `test`, `lint`, `lint:fix`, `dev`, `clean`).
-- `tsc` per package is the build; no bundler (server-side service).
+- `tsc` per package is the build; no bundler (server-side service). Exceptions: `esbuild` for the Lambdas, Vite for `apps/console`.
 
 ## Application Libraries
 
 - `@earendil-works/pi-coding-agent` v1.4.0 is adopted as the executor, **pinned exactly** (gate A); it runs as `pi --mode rpc` inside the sandbox.
+- `@anthropic-ai/claude-code` 2.1.358 is pinned in its own Docker image. It runs headless with stream JSON through the existing Anthropic model proxy ([ADR-024](./adr/adr-024-agents-plugin-model.md)).
 - `@slack/bolt` v5.1 is adopted for Slack (Socket Mode, ack, Block Kit).
-- `@linear/sdk` v99.0 is adopted for Linear; `@octokit/app` v16.1 and `@octokit/rest` v22.0 are adopted for GitHub (GitHub App). Connector clients are used **only inside the credential proxy**; the sandbox reaches local endpoints.
-- `@anthropic-ai/sdk` v1.3 is adopted for coordinator calls and for the Claude Managed Agents API (beta header `managed-agents-2026-04-01`, pinned; `managed-agents` sandbox provider, ADR-004); Anthropic with an API key is the single model provider (the model proxy forwards executor traffic to it).
+- `@linear/sdk` v99.0 is adopted for Linear; `@octokit/app` v16.1 and `@octokit/rest` v22.0 are adopted for GitHub (GitHub App). A sandbox reaches connector clients **only through the service**: a job's Unix socket for pi, custom tools for Managed Agents ([ADR-022](adr/adr-022-connectors-in-sandboxes.md)). The coordinator and the sandboxes call Connectors (MCP servers) through the connector gateway, with a minimal JSON-RPC client over `fetch` and no MCP SDK ([ADR-016](adr/adr-016-connector-gateway.md)).
+- `@anthropic-ai/sdk` v1.3 is adopted for coordinator calls and for the Claude Managed Agents API (pinned beta header `managed-agents-2026-04-01`, ADR-004). The pi model proxy routes each run to its selected provider, Anthropic, OpenAI or OpenRouter ([ADR-021](./adr/adr-021-sandbox-start-from-environment.md)).
+- The OpenCode Go subscription path for pi uses the existing Messages validator and an injected Fetch-compatible transport ([ADR-028](./adr/adr-028-environment-subscriptions.md)). Only offline fixtures supply it. Production remains disabled and live verification is deferred.
+- OpenAI and OpenRouter, each with an API key, support chat answers and pi through native `fetch` over the Responses API ([ADR-017](./adr/adr-017-multi-provider-model-access.md), [ADR-021](./adr/adr-021-sandbox-start-from-environment.md)).
 - `zod` v4.6 is adopted for configuration and input validation.
 - `commander` v15.0 is adopted for the admin CLI.
 - `pino` v10.4 is adopted for structured JSON logging with secret redaction.
@@ -39,6 +42,14 @@ This document defines the **validated technology stack decisions** for the proje
 - DynamoDB is the second storage adapter ([ADR-010](./adr/adr-010-dynamodb-storage-adapter.md)): `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb` v3 (`^3.700.0`), imported only by `packages/storage-dynamodb`. CI runs the contract against `amazon/dynamodb-local`. Selected with `STORAGE=dynamodb`; SQLite stays the default.
 - Serverless transport ([ADR-011](./adr/adr-011-lambda-sqs-fifo-transport.md)): `@aws-sdk/client-sqs`, `@aws-sdk/client-ssm` and `@aws-sdk/client-ec2` (docker-pi runner handoff, #141) v3 (`^3.700.0`) in `apps/service`; `esbuild` (`^0.28.2`) bundles the Lambdas from `apps/infra`; `@types/aws-lambda` (`^8.10.150`).
 - Website diagrams (#135): `mermaid` (`^13.0.0`, catalog) in `apps/website` only, loaded dynamically in the browser by the `Mermaid` MDX component (`lib/mermaid.tsx`, `securityLevel: strict`); GitHub renders the README diagrams natively.
+
+## Web Console
+
+[ADR-015](./adr/adr-015-web-console-and-identity.md), `apps/console` only; versions in the `catalog:`.
+
+- Vite (`^7.0.0`, `@vitejs/plugin-react` `^4.7.0`), React 19.0.0, Tailwind CSS 3.4.17, `next-themes` 0.4.6. UI components and tokens come only from `@learnn/brand`.
+- Tests: Vitest with Testing Library and jsdom; Playwright component tests with axe (`@playwright/experimental-ct-react` 1.62.1, `@axe-core/playwright` 4.11.1).
+- Google sign-in uses `fetch` and `node:crypto`: no OIDC, JWT or session library.
 
 ## Isolation
 
@@ -58,7 +69,7 @@ This document defines the **validated technology stack decisions** for the proje
 
 ## Infrastructure as Code
 
-- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)).
+- AWS CDK v2 (`aws-cdk-lib`, `aws-cdk`, `constructs`, versions in the `catalog:`) is adopted in `apps/infra` to provision the EC2 host per sandbox provider ([ADR-007](./adr/adr-007-aws-cdk-host-provisioning.md)), and the serverless stack with the console's S3 bucket and CloudFront distribution ([ADR-015](./adr/adr-015-web-console-and-identity.md)).
 
 ## Testing
 

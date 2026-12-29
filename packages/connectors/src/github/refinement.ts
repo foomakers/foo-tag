@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { parseRepoName } from '../github.js'
+import { resolveGitHubToken, type GitHubTokenSource } from './clone-source.js'
 
 /** Match the credential proxy writer's updateIssue identity, including the exact refined body. */
 export function refinementUpdate(repo: string, number: number, body: string) {
@@ -18,21 +20,31 @@ export interface WrittenIssue {
 }
 
 /** Host side of the #29 proxy. The caller cannot select a repository or a different operation. */
-export function githubIssueProxy(repo: string, token: string | undefined) {
-  const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
+export function githubIssueProxy(repo: string, token: GitHubTokenSource | undefined) {
   return {
     async updateIssue(number: number, body: string): Promise<WrittenIssue | undefined> {
-      if (!token || !Number.isSafeInteger(number) || number < 1 || !body.trim()) return
-      const endpoint = `https://api.github.com/repos/${repo}/issues/${number}`
+      if (!Number.isSafeInteger(number) || number < 1 || !body.trim()) return
+      const ref = parseRepoName(repo)
+      const grant = await resolveGitHubToken(token, ref).catch(() => undefined)
+      if (!grant?.ok || !grant.value) return
+      const headers = {
+        Authorization: 'Bearer ' + grant.value,
+        'Content-Type': 'application/json',
+      }
+      const endpoint = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.name)}/issues/${number}`
       const url = `https://github.com/${repo}/issues/${number}`
       const options = { headers, redirect: 'error' as const, signal: AbortSignal.timeout(15000) }
-      if (!(await canUpdate(endpoint, options, url, body))) return
-      const response = await fetch(endpoint, {
-        ...options,
-        method: 'PATCH',
-        body: JSON.stringify({ body }),
-      })
-      return confirmedIssue(response, number, url, body)
+      try {
+        if (!(await canUpdate(endpoint, options, url, body))) return
+        const response = await fetch(endpoint, {
+          ...options,
+          method: 'PATCH',
+          body: JSON.stringify({ body }),
+        })
+        return await confirmedIssue(response, number, url, body)
+      } catch (error) {
+        throw typeof token === 'function' ? new Error('Unconfirmed issue update') : error
+      }
     },
   }
 }

@@ -1,12 +1,13 @@
-import { App } from 'aws-cdk-lib'
+import { withTestAssembly } from './__tests__/test-assembly.js'
 import { Match, Template } from 'aws-cdk-lib/assertions'
 import { describe, expect, it } from 'vitest'
 import { PROVIDERS, readConfig } from './config.js'
 import { TagStack } from './stack.js'
 
 const synth = (provider: (typeof PROVIDERS)[number], context: Record<string, string> = {}) => {
-  const app = new App({ context })
-  return Template.fromStack(new TagStack(app, 'Test', { config: readConfig(app.node, provider) }))
+  return withTestAssembly({ context }, app =>
+    Template.fromStack(new TagStack(app, 'Test', { config: readConfig(app.node, provider) })),
+  )
 }
 
 const userData = (template: Template) =>
@@ -37,16 +38,17 @@ describe.each(PROVIDERS)('TagStack %s', provider => {
 
 describe('provider differences', () => {
   it('uses distinct launch template names so both stacks deploy together', () => {
-    const app = new App()
-    const stacks = PROVIDERS.map(
-      provider =>
-        new TagStack(app, `FooTag-${provider}`, { config: readConfig(app.node, provider) }),
-    )
-    const names = stacks.map(stack => {
-      const found = Template.fromStack(stack).findResources('AWS::EC2::LaunchTemplate')
-      return Object.values(found)[0]?.Properties.LaunchTemplateName
+    withTestAssembly({}, app => {
+      const stacks = PROVIDERS.map(
+        provider =>
+          new TagStack(app, `FooTag-${provider}`, { config: readConfig(app.node, provider) }),
+      )
+      const names = stacks.map(stack => {
+        const found = Template.fromStack(stack).findResources('AWS::EC2::LaunchTemplate')
+        return Object.values(found)[0]?.Properties.LaunchTemplateName
+      })
+      expect(new Set(names).size).toBe(PROVIDERS.length)
     })
-    expect(new Set(names).size).toBe(PROVIDERS.length)
   })
 
   it('installs Docker only for docker-pi', () => {

@@ -74,7 +74,7 @@ describe('ingestThreadMessage', () => {
     expect(notices).toEqual([])
   })
 
-  it.each(['status', 'stop', 'resume', 'skills', 'run triage: x', 'stop'])(
+  it.each(['status', 'stop', 'resume', 'skills', 'run triage: x', 'tune'])(
     'control command %j is not queued as model input',
     async text => {
       const { deps, pending } = setup()

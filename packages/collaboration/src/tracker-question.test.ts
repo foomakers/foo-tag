@@ -3,6 +3,7 @@ import {
   raiseTrackerQuestion,
   openTrackerQuestion,
   trackerAnswer,
+  trackerRepository,
   TRACKER_ACTION,
 } from './tracker-question.js'
 import { openDb, SqliteQuestions } from '@learnn/storage-sqlite'
@@ -11,6 +12,7 @@ const ask = {
   teamId: 'T',
   channelId: 'C',
   threadTs: '1.0',
+  repo: 'org/web',
   jobId: 'j',
   requesterId: 'U1',
   expiresAt: 10_000,
@@ -26,7 +28,11 @@ describe('tracker question', () => {
 
   it('offers the supported trackers as buttons', async () => {
     const { question: q } = await raiseTrackerQuestion(setup(), ask)
-    expect(q).toMatchObject({ action: TRACKER_ACTION, options: ['github', 'linear'] })
+    expect(q).toMatchObject({
+      action: `${TRACKER_ACTION}:org/web`,
+      prompt: expect.stringContaining('org/web'),
+      options: ['github', 'linear'],
+    })
   })
 
   it('authorized click → chosen tracker; unauthorized is refused', async () => {
@@ -58,6 +64,14 @@ describe('tracker question', () => {
     })
     expect(await qs.find(q.id + 1)).toBeUndefined()
     expect(await qs.find(q.id)).toMatchObject({ status: 'open' })
+  })
+
+  it('each repository has its own question in the thread', async () => {
+    const qs = setup()
+    const { question: q } = await raiseTrackerQuestion(qs, ask)
+    const { question: other } = await raiseTrackerQuestion(qs, { ...ask, repo: 'org/api' })
+    expect(other.id).not.toBe(q.id)
+    expect([q, other].map(trackerRepository)).toEqual(['org/web', 'org/api'])
   })
 
   it('open question → pending, no duplicate (F3)', async () => {

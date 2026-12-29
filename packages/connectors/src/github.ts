@@ -5,6 +5,12 @@ export interface RepoRef {
   branch?: string
 }
 
+export function parseRepoName(repo: string): RepoRef {
+  const slash = repo.indexOf('/')
+  if (slash < 0) return { owner: repo, name: '' }
+  return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
+}
+
 /**
  * Result of a read-only connector call: a value, or a typed `unavailable`
  * (API error / rate-limit) so a caller can take the fallback path instead of

@@ -3,6 +3,7 @@ import {
   makeTestConfig,
   FakeConversationPublisher,
   makeChannelMessage,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import { createLogger } from '@learnn/shared'
@@ -33,17 +34,19 @@ it('F6: stop passes the job channel to the provider', async () => {
   const outcome = await openSandboxConversation(
     { provider: sandbox, progress: sink, logger, jobs, execution },
     { channelId: 'C2', repo: 'org/b', prompt: 'do it' },
-    { channelId: 'C2', threadTs: '1.1' },
+    { teamId: 'T1', channelId: 'C2', threadTs: '1.1' },
   )
   if (!outcome.ok) throw new Error('expected an open conversation')
   await handleMention(
     {
-      config: makeTestConfig({
-        channels: [
-          { channelId: 'C1', repo: 'org/a', allowlist: ['U_ALICE'], admins: [] },
-          { channelId: 'C2', repo: 'org/b', allowlist: ['U_ALICE'], admins: [] },
-        ],
-      }),
+      ...withChannels(
+        makeTestConfig({
+          channels: [
+            { channelId: 'C1', repo: 'org/a', allowlist: ['U_ALICE'], admins: [] },
+            { channelId: 'C2', repo: 'org/b', allowlist: ['U_ALICE'], admins: [] },
+          ],
+        }),
+      ),
       allowlist: { isAllowed: () => true },
       inputs: new SqliteInputStore(openTestDb()),
       anthropic: scriptCoordinator({ verdict: { verdict: 'answerable', confidence: 'high' } }),

@@ -9,7 +9,7 @@
 
 ### Executive Summary
 
-FooTag turns Slack into the collaborative frontend of a sandboxed coding agent (pi) working on a company repository. Mentioning the bot opens a thread and, when code work is needed, starts a sandbox with a clone of a repository and its skills; the team works with the agent in the thread — doing from Slack what they would do locally, together. Increment 1 binds each channel to one repository. Initiative #145 (increments 2–3) makes FooTag a configurable team assistant: it chats without repository or sandbox using the configured AI providers and company tools (Connectors), is managed from a web console, and opens a code sandbox only when needed; the channel→repository binding becomes an optional default.
+FooTag turns Slack into the collaborative frontend of a sandboxed coding agent (pi) working on a company repository. Mentioning the bot opens a thread and, when code work is needed, starts a sandbox with a clone of a repository and its skills; the team works with the agent in the thread — doing from Slack what they would do locally, together. Increment 1 binds each channel to one repository. Initiative #145 (increments 2–3) makes FooTag a configurable team assistant: it chats without repository or sandbox using the configured AI providers and company tools (Connectors), is managed from a web console, and opens a code sandbox only when needed; the channel→repository binding becomes a list of allowed repositories with an optional default (#161, [decision](../decision-log/2026-12-24-channel-repositories.md)).
 
 ## 2. Product Vision & Mission
 
@@ -92,14 +92,14 @@ Target (epic #129, owner decision 2026-12-21): a serverless core independent of 
 
 #### Must-Have (P0) — increment 1
 
-1. **Channel per repository:** the admin binds each Slack channel to one GitHub repository; N channels, one bot, one service.
+1. **Configured channels:** An admin can bind a Slack or Telegram channel to one GitHub repository; from increment 3, to a list of allowed repositories with an optional default (#161, [decision](../decision-log/2026-12-24-channel-repositories.md)). A configured channel without a repository supports chat only. One bot and one service support multiple channels.
 2. **Mention and triage:** in the main channel the bot acts only when mentioned; the coordinator answers simple requests without a sandbox and opens a job only for repository work.
-3. **Sandbox per job on the repository:** clone of the bound repository at a fixed commit; the agent can read and modify files in its workspace as it would locally.
+3. **Sandbox per job on the repository:** clone of the thread's repository at a fixed commit; the agent can read and modify files in its workspace as it would locally.
 4. **Repository skills:** skills are loaded only from the cloned repository (e.g. `.claude/skills`, `.agents/skills`) and validated; a skill's declared connectors and levels bound what it can do.
 5. **Thread as the frontend:** authorized users converse in the thread, invoke skills (`run <skill>: …`), answer questions with buttons; commands `status`, `stop`, `resume`, `redo`, `close`, `reopen`, `skills`.
 6. **Linear and GitHub connectors:** Linear (issues, comments, labels) and GitHub (issues, comments) through the credential proxy; no push, no PR in the POC. GitHub code access is read-only (clone), sufficient for the first iteration focused on refinement.
-7. **Issue tracker per repository:** where a repository's issues live (Linear or GitHub) is read from the repository itself (e.g. its pair adoption `way-of-working.md`); when the repository does not declare it, the agent asks in the thread and the answer is recorded for that channel. Only the resolved tracker's connector is granted for issue writes.
-8. **Security model:** fail-closed sandbox, no external network, no secrets in the sandbox, per-skill and per-user grants.
+7. **Issue tracker per repository:** where a repository's issues live (Linear or GitHub) is read from the repository itself (e.g. its pair adoption `way-of-working.md`); when the repository does not declare it, the agent asks in the thread before any backlog operation and the answer is recorded for that repository, never reused for another one of the channel. Only the resolved tracker's connector is granted for issue writes.
+8. **Security model:** fail-closed sandbox, no external network unless an org admin opens it per environment (ADR-026), no secrets in the sandbox, per-skill and per-user grants.
 9. **Operations and recovery:** every external write recorded before the call; after a crash, jobs that already wrote are blocked until an admin unblocks them.
 10. **Configurable bot identity:** the bot name and mention handle are configuration; nothing hard-codes a name.
 11. **Budget, backup, observability:** limits per run, job and day; continuous database replication and tested restore; structured logs and `agent status` (passive observability; active alerting and external heartbeat are v2).
@@ -120,9 +120,9 @@ Sacrifice order if time runs out: Stripe, PostHog, Notion, `redo`, advanced tria
 #### Increment 2 — Team assistant (#146, P1)
 
 1. **UI mockups first** (#148, approved 2026-12-22): no UI story is Ready without an approved mockup; all UI uses `packages/brand` and passes its contrast and axe checks (WCAG 2.1 AA).
-2. **Chat without repository:** answers in the thread through the coordinator, no sandbox (#149).
+2. **Chat without repository:** Allowed members get coordinator replies in configured channels without a sandbox (#149). For backlog questions, the bot asks which repository to use and waits for an authorized binding. If none is available, it explains how to set one up. Once a repository is available, its tracker rules apply.
 3. **Multiple AI providers:** central API keys, not only Anthropic; allowed models; model and effort selectable in the thread; monthly cap per provider with admin alert at 80% and refusal at 100%, on top of the run, job and day limits (#150, #151).
-4. **Connectors (MCP servers):** shared service keys (not personal), kept service-side; default catalog Linear, GitHub, Notion, PostHog, Stripe; enabled per channel; only admin-allowed tools; reads free, writes only when enabled by an admin, without per-action confirmation, recorded in `operations` before the call (#152, #153).
+4. **Connectors (MCP servers):** shared service keys (not personal), kept service-side; default catalog Linear, GitHub, Notion, PostHog, Stripe; enabled per channel; only admin-allowed tools; reads free, writes only when enabled by an admin, without per-action confirmation, recorded in `operations` before the call and never sent twice while the outcome is unknown; admin enablement replaces the confirmation buttons of the first v2 draft (#152, #153, [decision](../decision-log/2026-12-24-admin-enabled-connector-writes.md)).
 5. **Web console:** Google sign-in limited to the company domain, chat user linked by a signed link, roles; Providers, Connectors, Channels, Users and roles (#154–#158).
 6. **Tune:** per-thread settings page linked from the chat; resolution thread > channel > org (#159).
 7. **Dashboard:** status, running work, costs, alerts; admins see all threads, members their own (#160).
@@ -132,7 +132,7 @@ Out of scope: usage and audit dashboards, identity providers other than Google, 
 
 #### Increment 3 — Code work (#147, P2)
 
-1. **Repository in the thread:** named, or proposed from context and confirmed, among the channel's allowed repositories, with an optional channel default; GitHub App (#161, #126, #127).
+1. **Repository in the thread:** named, or proposed from context and confirmed, among the channel's allowed repositories, with an optional channel default; one per thread, locked with the sandbox; GitHub App (#161, #126, #127, [decision](../decision-log/2026-12-24-channel-repositories.md)).
 2. **Environments:** agent, provider, default model and effort, setup script, non-secret variables, network rules; default chosen by thread, channel, org; locked once the sandbox exists (on Managed Agents model and effort are locked too) (#162, #167).
 3. **On-demand sandbox:** started only when needed; stopped when idle and resumed with the thread context; unsaved changes kept as a named patch in our storage (#163, #165, #166).
 4. **Connectors in the sandbox** with the same rules as the chat; no connector key inside it (#164).
@@ -171,7 +171,7 @@ Epics 1–3 are increment 1; epics 4–5 summarize #146 and #147, whose stories 
 **User Story 2.1:** As an admin I want jobs to run with only the connectors their skill declares so that keys and data stay protected.
 
 - **AC1:** No API key or secret exists in the sandbox; connectors are local unauthenticated endpoints behind the credential proxy.
-- **AC2:** The sandbox has no external network; only the credential proxy and the model proxy are reachable.
+- **AC2:** The sandbox has no external network by default; only the credential proxy and the model proxy are reachable. An org admin can allow listed domains or any public destination per environment; on pi only through the egress proxy (ADR-026).
 - **AC3:** A user not authorized for a required connector or channel is told before anything runs.
 
 **User Story 2.2:** As an admin I want every external write recorded so that a crash never causes silent duplicate writes.
@@ -193,7 +193,7 @@ Epics 1–3 are increment 1; epics 4–5 summarize #146 and #147, whose stories 
 **User Story 4.1:** As a team member I want to ask the assistant in a thread with no repository so that I get answers from company data without waiting for a sandbox.
 
 - **AC1:** The thread gets answers from the configured provider and the Connectors enabled for its channel; no sandbox starts.
-- **AC2:** A request that needs code with no known repository is answered saying so.
+- **AC2:** A backlog question without a repository gets a repository question and setup guidance. Code and skill requests get setup guidance. A mixed request also gets an answer to the part that can be handled without a repository.
 
 **User Story 4.2:** As an admin I want to configure providers, caps, Connectors, channels and roles from the console so that no file is needed.
 
@@ -221,9 +221,9 @@ Target from epic #129 (ADR-009–012): storage ports over DynamoDB, serverless t
 ### Key Technical Requirements
 
 - **Performance:** up to 4 concurrent sandboxes; p95 targets in section 4; clone, sandbox preparation, human wait, queue and provider unavailability measured separately.
-- **Security:** fail-closed sandbox; no secrets, Docker socket or external network in the sandbox; least-privilege keys (Linear technical user, GitHub App on the bound repositories only, read-only access to code in the POC); privileged commands authorized by Slack user ID; pi version pinned.
+- **Security:** fail-closed sandbox; no secrets or Docker socket in the sandbox; external network only by the rules of its environment, default none for new ones (ADR-026); least-privilege keys (Linear technical user, GitHub App on the bound repositories only, read-only access to code in the POC); privileged commands authorized by Slack user ID; pi version pinned.
 - **Scalability:** N channels/repositories with one bot on one host; remote runners are v2.
-- **Integration:** Slack (Socket Mode), Linear, GitHub (GitHub App, clone and issues API), then Notion, PostHog, Stripe; one model provider with an API key; S3-compatible storage for backups. From increment 2: several AI providers, MCP connectors, Google sign-in, Telegram.
+- **Integration:** Slack (Socket Mode), Linear, GitHub (GitHub App, clone and issues API), then Notion, PostHog, Stripe; Anthropic, OpenAI and OpenRouter with API keys for chat answers, Anthropic only for sandbox runs; S3-compatible storage for backups. From increment 2: MCP connectors, Google sign-in, Telegram.
 
 ### Constraints
 
@@ -287,7 +287,7 @@ Every increment is released on the real services (dogfooding on `foomakers/foo-t
 | Risk                                          | Impact | Probability | Mitigation Strategy                                                                  |
 | --------------------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------ |
 | Sandbox isolation not provable                | High   | Medium      | Gate B in week 1; fail-closed; container profile verified by isolation tests (ADR-003)                        |
-| Hostile instructions in repository or tool content | High | Medium   | Structural defenses: scoped connectors, no network, recorded writes, untrusted input |
+| Hostile instructions in repository or tool content | High | Medium   | Structural defenses: scoped connectors, no network by default and rules never read from content, recorded writes, untrusted input |
 | Repository skills ask for capabilities not allowed | Medium | Medium | Skills validated at clone; grants limited to declared and allowed connectors         |
 | Clone time breaks the 60 s start target       | Medium | Medium      | Measure at gate B; shallow/partial clone; local mirror per repository                |
 | Sensitive data visible in channels            | High   | Medium      | Private channels per repository; aggregated data rule in Stripe/PostHog skills       |
@@ -334,8 +334,7 @@ Internal pilot: one week on at least one repository channel with authorized user
 - Initial list of AI providers, allowed and default models.
 - Which providers' terms allow shared subscription use (ChatGPT/Codex on a shared server not verified).
 - How skill-declared connector grants (increment 1) combine with channel enablement and admin-allowed tools.
-- Which issue tracker applies in a thread with no repository.
-- Idle timeout, patch retention period, default network level of environments.
+- Idle timeout, patch retention period.
 - Mockups do not cover the setup wizard, Audit and mobile layout.
 
 ### Research & Data

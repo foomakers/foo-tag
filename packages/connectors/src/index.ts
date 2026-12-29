@@ -2,6 +2,7 @@ export {
   GITHUB_READ_OPERATIONS,
   assertReadOperation,
   isReadOperation,
+  parseRepoName,
   type BacklogApi,
   type BacklogIssue,
   type ConnectorRead,
@@ -15,10 +16,39 @@ export {
 export { RestGitHubReadApi, type RestGitHubReadApiOptions } from './github-rest.js'
 export {
   GitHubAppCloneSource,
+  resolveGitHubToken,
   type GitHubAppCloneSourceOptions,
+  type GitHubAppMissingCause,
+  type GitHubTokenSource,
   type InstallationTokenProvider,
+  type InstallationTokenResult,
+  type InstallationTokenUse,
   type RepositoryCloneSource,
 } from './github/clone-source.js'
+export {
+  GitHubAppRepositoryAccess,
+  type RepositoryAccess,
+  type RepositoryAccessResult,
+} from './github/repository-access.js'
+export {
+  GitHubAppTokenProvider,
+  type GitHubAppAuthentication,
+  type GitHubAppTokenProviderOptions,
+} from './github/app-token-provider.js'
+export {
+  removeGitHubApp,
+  saveGitHubApp,
+  viewGitHubApp,
+  type GitHubAppAdminDeps,
+  type GitHubAppRemoveOutcome,
+  type GitHubAppSaveOutcome,
+  type GitHubAppView,
+  type GitHubRepositoryAccess,
+} from './github/app-admin.js'
+export {
+  EnvInstallationTokenProvider,
+  type EnvInstallationTokenProviderOptions,
+} from './github/env-token-provider.js'
 export { RestGitHubBacklogApi, type RestGitHubBacklogApiOptions } from './github-backlog-rest.js'
 export * from './retry/index.js'
 export * from './state/index.js'
@@ -74,3 +104,30 @@ export {
   type LinearReadOperation,
 } from './linear.js'
 export { LinearBacklogApi, type LinearBacklogApiOptions } from './linear-backlog-graphql.js'
+export {
+  ConnectorGateway,
+  type ConnectorGatewayOptions,
+  type GatewayCaller,
+  type GatewayEnableResult,
+  type GatewayResult,
+  type GatewayTool,
+  enabledConnectors,
+} from './gateway/gateway.js'
+export {
+  HttpMcpClient,
+  McpError,
+  type McpClient,
+  type McpErrorKind,
+  type McpServer,
+  type McpTool,
+  type McpToolResult,
+} from './gateway/mcp-client.js'
+export {
+  listConnectors,
+  saveConnector,
+  type ConnectorAdminDeps,
+  type ConnectorSaveOutcome,
+  type ConnectorView,
+} from './admin.js'
+export { gatewayWriteConnectors } from './gateway/write-connector.js'
+export { CATALOG, type CatalogEntry } from './gateway/catalog.js'

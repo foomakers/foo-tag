@@ -22,6 +22,21 @@ export interface PlannedOperation {
   readonly idempotencyKey?: string
 }
 
+/** One external write, identified across runs by `callKey` (hash of channel, thread, Connector, tool, input). */
+export interface PlannedCall extends PlannedOperation {
+  readonly callKey: string
+}
+
+/** `planned`: a new row to send. Otherwise the existing row for the key, left untouched. */
+export type CallPlan =
+  | { readonly planned: true; readonly id: number }
+  | {
+      readonly planned: false
+      readonly id: number
+      readonly state: OperationStatus
+      readonly runId: string
+    }
+
 export interface Operation {
   readonly id: number
   readonly runId: string
@@ -38,6 +53,8 @@ export interface Operation {
 export interface TransitionExtras {
   readonly detail?: string
   readonly externalRef?: string
+  /** Append this audit record atomically with a successful transition. */
+  readonly audit?: Omit<AuditRecord, 'operationId'>
 }
 
 export interface AuditRecord {
@@ -62,6 +79,15 @@ export interface UncertainOperation {
   readonly keyed: boolean
 }
 
+/** An operation that did not succeed, as the dashboard reads it. Never its input. */
+export interface OperationFailure {
+  readonly runId: string
+  readonly type: string
+  readonly state: 'failed' | 'uncertain'
+  /** ISO UTC time the row was recorded. */
+  readonly at: string
+}
+
 /** Stored operation of a run, as recovery reads it (raw status). */
 export interface RecordedOperation {
   readonly runId: string
@@ -83,6 +109,12 @@ export interface IntegrityStore {
   recordOperation(row: OperationRow): Promise<number>
   /** Record an external write as `planned`; returns its id. Single-row write. */
   recordPlanned(op: PlannedOperation): Promise<number>
+  /**
+   * Atomic plan of a call by key. Returns, without writing, the row this run already recorded
+   * for the key, else the key's unsettled row (`planned`, `in_flight`, `uncertain`); otherwise
+   * inserts a `planned` row. Of N parallel plans exactly one plans.
+   */
+  planCall(call: PlannedCall): Promise<CallPlan>
   getOperation(id: number): Promise<Operation | undefined>
   /**
    * Conditional write: move `from → to` only while the row is still in `from`, so
@@ -132,4 +164,6 @@ export interface IntegrityStore {
   lastBackupAt(): Promise<Readable<string | null>>
   /** Uncertain operations, oldest first; `unavailable` on an older schema. */
   uncertainList(): Promise<Readable<readonly UncertainOperation[]>>
+  /** Failed and uncertain operations recorded at or after `since`, in id order; `unavailable` on an older schema. */
+  failuresSince(since: Date): Promise<Readable<OperationFailure[]>>
 }

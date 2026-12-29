@@ -5,9 +5,10 @@ export interface UnsupportedTracker {
   readonly unsupported: string
 }
 
-/** How a refinement's tracker was resolved. `ask` holds the write until a human answers. */
+/** How a repository's tracker was resolved. `ask` holds the operation until a human answers. */
 export type TrackerResolution =
   | { readonly kind: 'declared'; readonly tracker: TrackerId }
+  | { readonly kind: 'configured'; readonly tracker: TrackerId }
   | { readonly kind: 'remembered'; readonly tracker: TrackerId }
   | { readonly kind: 'ask' }
 

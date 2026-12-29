@@ -1,0 +1,63 @@
+---
+title: 'Primer recorrido completo'
+description: 'Del inicio de sesión con Google a una respuesta permitida, una escritura denegada, un cambio con Tune y un aviso de presupuesto.'
+sourceRevision: c714306c4a8e
+---
+
+Un único recorrido por el [stack serverless](/docs/operations/infrastructure), para un admin de la organización o un revisor. Usa un canal y un proyecto de prueba. Las pruebas automáticas cubren cada paso con datos sintéticos; el recorrido completo en AWS, Google, Slack y Linear reales **no está verificado**.
+
+## 1. Inicia sesión y configura
+
+1. Desígnate admin de la organización y después [inicia sesión con Google](/docs/getting-started/setup#11-consola-web-e-inicio-de-sesión-con-google-solo-stack-serverless).
+2. En [Setup](/docs/getting-started/setup#configuración-guiada), conecta Slack y un modelo de Anthropic: los Connectors solo funcionan cuando responde un modelo de Anthropic. Pide al operador que defina su [tarifa](/docs/operations/budgets#stack-serverless).
+
+**Resultado esperado**: el resumen muestra Slack y el proveedor conectados, y de la clave solo los últimos 4 caracteres.
+
+## 2. Obtén una respuesta de solo chat
+
+1. [Vincula el canal de prueba](/docs/operations/onboarding#vincula-un-canal-desde-la-consola) y añade tu usuario de chat en **Accessi**.
+2. Menciona al bot: “¿Cómo podemos empezar nuestro taller de equipo?”
+
+**Resultado esperado**: una respuesta en el hilo, sin repositorio y sin sandbox. La mención de alguien que no está en la lista se rechaza.
+
+## 3. Comprueba una escritura denegada
+
+1. En **Connectors**, pulsa **Attiva** en Linear y pega su clave de servicio. Marca `ListIssues` y el canal de prueba, deja sin marcar todas las herramientas de tipo **scrittura** (escritura) y pulsa **Salva**.
+2. En el hilo, pregunta “¿Qué issues están abiertas?” La respuesta usa `ListIssues`.
+3. Pide “Crea una issue con el título Prueba del recorrido”.
+
+**Resultado esperado**: no se crea ninguna issue.
+
+| Dónde | Qué ves |
+| --- | --- |
+| Hilo | El asistente responde sin crear la issue. El texto lo escribe el modelo, así que varía |
+| Linear | Ninguna issue nueva |
+| Dashboard | Ninguna “Scrittura da controllare” (escritura por comprobar) ni “Scrittura non riuscita” (escritura fallida): no se envió nada, así que no hay escritura registrada |
+
+Al modelo solo se le ofrecen las herramientas marcadas. Si aun así pide otra, el servicio la rechaza antes de leer la clave y guarda un [registro de auditoría](/docs/concepts/security#credential-proxy) con resultado `rejected-grant`: canal, hilo, usuario, Connector y herramienta, nunca el texto de la petición. Ni Tune ni un valor predeterminado del canal pueden activar la escritura.
+
+Para ver el caso contrario, marca `CreateIssue`, guarda y repite la petición: la escritura se ejecuta [sin confirmación](/docs/concepts/security#escrituras-registradas). Desmárcala al terminar.
+
+## 4. Cambia el hilo con Tune
+
+1. En el hilo, escribe `tune` y abre el enlace. La primera vez te pide [vincular tu cuenta de Google](/docs/getting-started/slack#vincula-tu-cuenta-de-google).
+2. Pon **Effort** en `high` y pulsa **Salva**.
+
+**Resultado esperado**: una nota en el hilo, por ejemplo “Effort: `medium` (default) → `high`”. Solo cambia este hilo: los [valores predeterminados del canal](/docs/operations/configuration#valores-predeterminados-del-canal) requieren un admin del canal o de la organización.
+
+## 5. Comprueba un aviso de presupuesto
+
+1. En **Dashboard**, lee el gasto del mes del proveedor en **Spesa per provider**.
+2. En **Provider AI**, anota el tope actual y pon **Tetto mensile (USD)** justo por encima de ese gasto, de modo que el gasto supere el 80% del tope.
+3. Haz otra pregunta en el hilo y recarga el panel.
+
+**Resultado esperado**: **Avvisi** muestra el proveedor con “soglia dell'80%” (umbral del 80%). Si la petición no cabía en el tope, el hilo recibe un rechazo y el aviso dice “tetto raggiunto” (tope alcanzado).
+
+Restablece el tope anterior. El aviso permanece hasta fin de mes, y un tope en `anthropic` también [bloquea Managed Agents](/docs/operations/budgets#tope-mensual-por-proveedor).
+
+## Diseños aprobados
+
+Los diseños son una referencia con datos de ejemplo: las páginas publicadas pueden diferir.
+
+- Páginas de la consola: [diseños](https://github.com/foomakers/foo-tag/blob/410c464338e1056f0d87683d6a2229fd9c708007/docs/mockups/index.html), aprobados por el owner el 2026-12-22 en [#148](https://github.com/foomakers/foo-tag/issues/148).
+- Setup: [diseños](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html), aprobados por separado por el owner el 2026-12-25 en [#174](https://github.com/foomakers/foo-tag/issues/174).

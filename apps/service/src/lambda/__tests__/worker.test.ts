@@ -5,6 +5,7 @@ import { setTariff } from '@learnn/session'
 import {
   boundChannel,
   FakeConversationPublisher,
+  FakeQuestionPublisher,
   makeChannelMessage,
   makeTestConfig,
 } from '@learnn/shared/test-utils'
@@ -15,10 +16,14 @@ import { compose } from '../../compose.js'
 import { routeChat } from '../../chat.js'
 import { createWorker } from '../worker.js'
 import type { QueueMessage } from '../queue.js'
+import { InMemoryStopStore } from '../../runner/stop.js'
 
 const base = makeTestConfig()
 const config = makeTestConfig({
-  channels: [{ ...boundChannel(base), allowlist: ['U_HUMAN'] }],
+  channels: [
+    { ...boundChannel(base), allowlist: ['U_HUMAN'] },
+    { channelId: 'C_CHAT_ONLY', allowlist: ['U_HUMAN'], admins: [] },
+  ],
   commandAllowlist: ['U_HUMAN'],
 })
 const { channelId } = boundChannel(config)
@@ -41,7 +46,9 @@ const mention = (eventId: string, text = 'hello'): QueueMessage => ({
 describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
   let drop: () => Promise<void>
   let publisher: FakeConversationPublisher
+  let questions: FakeQuestionPublisher
   let worker: ReturnType<typeof createWorker>
+  let stops: InMemoryStopStore
 
   beforeEach(async () => {
     vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
@@ -71,14 +78,25 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
       inputMicroPerToken: 10_000,
       outputMicroPerToken: 20_000,
     })
-    publisher = new FakeConversationPublisher()
+    questions = new FakeQuestionPublisher()
+    publisher = Object.assign(new FakeConversationPublisher(), {
+      postQuestion: questions.postQuestion.bind(questions),
+      resolveQuestion: questions.resolveQuestion.bind(questions),
+      postEphemeral: questions.postEphemeral.bind(questions),
+    })
     const chat = { publisher, progress: recordingProgress().progress }
     const core = await compose(config, recordingLogger().logger, routeChat({ slack: chat }), {
       storage: () => ({ ports, dataDir: '/tmp' }),
       runtime: () => noSkills,
       recovery: false,
     })
-    worker = createWorker({ ...core, rawEvents: ports.slack.rawEvents, chat })
+    stops = new InMemoryStopStore()
+    worker = createWorker({
+      ...core,
+      rawEvents: ports.slack.rawEvents,
+      chat,
+      runner: { stops, isDockerPi: () => true },
+    })
   })
 
   afterEach(async () => {
@@ -90,6 +108,18 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
     await worker(sqs(mention('Ev1')), context)
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]).toMatchObject({ channelId, threadTs: '1.1' })
+  })
+
+  it('does not send chat-only job controls to the runner', async () => {
+    const message = makeChannelMessage({
+      channelId: 'C_CHAT_ONLY',
+      eventId: 'Ev-chat-stop',
+      threadTs: '1.1',
+      text: 'stop',
+    })
+    await worker(sqs({ kind: 'message', source: 'app_mention', message }), context)
+    expect.soft(await stops.pending()).toEqual([])
+    expect(publisher.replies.at(-1)?.text).toContain('configure a repository')
   })
 
   it('a redelivered message gives one reply', async () => {
@@ -119,5 +149,22 @@ describe.skipIf(!testEndpoint())('worker on DynamoDB Local', () => {
     await worker(sqs(mention('Ev4', 'run nothing: x')), context)
     expect(publisher.replies).toHaveLength(1)
     expect(publisher.replies[0]?.text).toMatch(/isn't available/)
+  })
+
+  it('asks the chat user of a console handoff in their thread (#155 AC2)', async () => {
+    const expiresAt = Date.now() + 60_000
+    const confirmation = {
+      teamId: 'T1',
+      userId: 'U_HUMAN',
+      channelId,
+      threadTs: '1.1',
+      tokenId: 't-1',
+      email: 'ada@example.com',
+      expiresAt,
+    }
+    await worker(sqs({ kind: 'link-confirmation', confirmation }), context)
+    expect(questions.posts).toHaveLength(1)
+    expect(questions.posts[0]).toMatchObject({ channelId, threadTs: '1.1' })
+    expect(questions.posts[0]?.prompt).toContain('ada@example.com')
   })
 })

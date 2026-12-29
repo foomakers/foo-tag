@@ -1,0 +1,63 @@
+---
+title: 'Primo percorso completo'
+description: 'Dall’accesso con Google a una risposta consentita, una scrittura negata, una modifica con Tune e un avviso di budget.'
+sourceRevision: c714306c4a8e
+---
+
+Un solo percorso nello [stack serverless](/docs/operations/infrastructure), per un admin org o un revisore. Usa un canale e un progetto di prova. I test automatici coprono i singoli passi con dati sintetici; l’intero percorso su AWS, Google, Slack e Linear reali **non è verificato**.
+
+## 1. Accedi e configura
+
+1. Indicati come admin org, poi [accedi con Google](/docs/getting-started/setup#11-console-web-e-accesso-con-google-solo-stack-serverless).
+2. Nel [Setup](/docs/getting-started/setup#setup-guidato) collega Slack e un modello Anthropic: i Connectors funzionano solo quando risponde un modello Anthropic. Fai impostare la sua [tariffa](/docs/operations/budgets#stack-serverless) all’operatore.
+
+**Risultato atteso**: il riepilogo mostra Slack e il provider collegati, e della chiave solo gli ultimi 4 caratteri.
+
+## 2. Ottieni una risposta solo chat
+
+1. [Collega il canale di prova](/docs/operations/onboarding#collega-un-canale-dalla-console) e aggiungi il tuo utente chat in **Accessi**.
+2. Menziona il bot: “Come possiamo iniziare il nostro workshop di squadra?”
+
+**Risultato atteso**: una risposta nel thread, senza repository e senza sandbox. La menzione di chi non è in lista viene rifiutata.
+
+## 3. Verifica una scrittura negata
+
+1. In **Connectors** premi **Attiva** su Linear e incolla la sua chiave di servizio. Spunta `ListIssues` e il canale di prova, lascia senza spunta ogni strumento di tipo **scrittura**, poi premi **Salva**.
+2. Nel thread chiedi “Quali issue sono aperte?” La risposta usa `ListIssues`.
+3. Chiedi “Crea una issue dal titolo Prova percorso”.
+
+**Risultato atteso**: nessuna issue viene creata.
+
+| Dove | Che cosa vedi |
+| --- | --- |
+| Thread | L’assistente risponde senza creare la issue. Il testo lo scrive il modello, quindi varia |
+| Linear | Nessuna nuova issue |
+| Dashboard | Nessuna “Scrittura da controllare” o “Scrittura non riuscita”: non è stato inviato nulla, quindi non c’è una scrittura registrata |
+
+Al modello vengono offerti solo gli strumenti spuntati. Se ne chiede comunque un altro, il servizio rifiuta prima di leggere la chiave e salva un [record di audit](/docs/concepts/security#credential-proxy) con esito `rejected-grant`: canale, thread, utente, Connector e strumento, mai il testo della richiesta. Né Tune né un default del canale possono attivare la scrittura.
+
+Per vedere il caso opposto, spunta `CreateIssue`, salva e ripeti la richiesta: la scrittura parte [senza conferma](/docs/concepts/security#scritture-registrate). Alla fine togli la spunta.
+
+## 4. Modifica il thread con Tune
+
+1. Nel thread scrivi `tune` e apri il link. La prima volta ti chiede di [collegare il tuo account Google](/docs/getting-started/slack#collega-il-tuo-account-google).
+2. Imposta **Effort** su `high` e premi **Salva**.
+
+**Risultato atteso**: una nota nel thread, per esempio “Effort: `medium` (default) → `high`”. Cambia solo questo thread: per i [default del canale](/docs/operations/configuration#default-del-canale) serve un admin del canale o org.
+
+## 5. Verifica un avviso di budget
+
+1. In **Dashboard** leggi la spesa del mese del provider in **Spesa per provider**.
+2. In **Provider AI** annota il tetto attuale, poi imposta **Tetto mensile (USD)** appena sopra quella spesa, in modo che la spesa superi l’80% del tetto.
+3. Fai un’altra domanda nel thread, poi ricarica la dashboard.
+
+**Risultato atteso**: **Avvisi** elenca il provider con “soglia dell'80%”. Se la richiesta non rientrava nel tetto, il thread riceve un rifiuto e l’avviso dice “tetto raggiunto”.
+
+Ripristina il tetto precedente. L’avviso resta fino a fine mese, e un tetto su `anthropic` [blocca anche Managed Agents](/docs/operations/budgets#tetto-mensile-per-provider).
+
+## Frame approvati
+
+I frame sono un riferimento con dati di esempio: le pagine rilasciate possono differire.
+
+- Pagine della console: [frame](https://github.com/foomakers/foo-tag/blob/410c464338e1056f0d87683d6a2229fd9c708007/docs/mockups/index.html), approvati dall’owner il 2026-12-22 in [#148](https://github.com/foomakers/foo-tag/issues/148).
+- Setup: [frame](https://github.com/foomakers/foo-tag/blob/3073fb15fbee2af522ab3acf193fa89f2a5e3418/docs/mockups/setup.html), approvati separatamente dall’owner il 2026-12-25 in [#174](https://github.com/foomakers/foo-tag/issues/174).

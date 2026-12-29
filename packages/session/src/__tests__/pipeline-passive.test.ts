@@ -11,6 +11,7 @@ import {
   FakeConversationPublisher,
   makeChannelMessage,
   makeTestConfig,
+  withChannels,
 } from '@learnn/shared/test-utils'
 import { openTestDb, SqliteInputStore } from '@learnn/storage-sqlite'
 import {
@@ -54,7 +55,7 @@ function setup(inputs = new SqliteInputStore(openTestDb())) {
   })
   const publisher = new FakeConversationPublisher()
   const deps: MentionPipelineDeps = {
-    config: makeTestConfig(),
+    ...withChannels(makeTestConfig()),
     allowlist: { isAllowed: async (_channel, user) => grants.has(user) },
     inputs,
     anthropic,

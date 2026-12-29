@@ -1,6 +1,6 @@
 /**
  * Idle self-stop (ADR-012): after `idleMs` with no active run and an empty queue the instance
- * powers itself off, once. Any active run resets the timer.
+ * powers itself off, once. Any active run or kept sandbox resets the timer.
  */
 export class IdleStop {
   private active = 0
@@ -29,9 +29,9 @@ export class IdleStop {
     this.idleSince = this.now()
   }
 
-  /** Called once per poll cycle, with whether the queue returned work. */
-  tick(queued: boolean): void {
-    if (this.active > 0 || queued) this.idleSince = this.now()
+  /** Called once per poll cycle, with whether the queue returned work or a sandbox is kept. */
+  tick(busy: boolean): void {
+    if (this.active > 0 || busy) this.idleSince = this.now()
     else if (!this.fired && this.now() - this.idleSince >= this.idleMs) {
       this.fired = true
       void this.shutdown()

@@ -1,23 +1,60 @@
 ---
 title: 'L’utiliser dans Slack'
 description: 'Mentionnez le bot, continuez dans le fil, pilotez le job avec des commandes.'
-sourceRevision: 16ec6edebbe2
+sourceRevision: b9de3fadfa34
 ---
 
 ## D’abord la mention, puis le fil
 
-**Mentionnez** le bot dans un canal lié à un dépôt. Il réagit en quelques secondes pour indiquer qu’il a reçu le message, puis :
+Mentionnez le bot dans un canal configuré. Il confirme la réception en quelques secondes, puis agit selon la demande.
 
 - il répond directement aux **demandes simples**, sans sandbox ;
-- le **travail sur le dépôt** ouvre un **job** et un **fil**. Le job reçoit un sandbox avec un clone du dépôt et ses skills.
+- le **travail sur le dépôt** dans un canal lié ouvre un **job**. Il reçoit un sandbox avec un clone du dépôt et ses skills.
 
-Une mention autorisée dans le message initial ou dans une réponse lance ou renouvelle le suivi de **24 heures** par défaut. Pendant cette période, le bot évalue les réponses ordinaires des membres autorisés du canal avec jusqu’à dix messages précédents admissibles, dans l’ordre d’envoi. Il intervient une fois dans le fil s’il peut apporter une réponse, une correction ou une suggestion utile. Remerciements, bavardages et échecs d’évaluation restent sans message, réaction ou avis de progression. Le bot ignore les notes commençant par `//`. Après expiration, il ignore les réponses ordinaires jusqu’à la prochaine mention autorisée.
+Dans un canal lié à un dépôt, une mention autorisée dans le message initial ou dans une réponse lance ou renouvelle le suivi de **24 heures** par défaut. Pendant cette période, le bot évalue les réponses ordinaires des membres autorisés du canal avec jusqu’à dix messages précédents admissibles, dans l’ordre d’envoi. Il intervient une fois dans le fil s’il peut apporter une réponse, une correction ou une suggestion utile. Remerciements, bavardages et échecs d’évaluation restent sans message, réaction ou avis de progression. Le bot ignore les notes commençant par `//`. Après expiration, il ignore les réponses ordinaires jusqu’à la prochaine mention autorisée.
 
 Les commandes et les messages destinés à un job actif suivent leur traitement habituel. Les évaluations passives utilisent le budget partagé du fil, même lorsque l’appel au modèle débouche sur le silence. Elles n’utilisent ni outils ni sandbox.
+
+Si une GitHub App est configurée, une mention autorisée peut lancer le suivi même si l’application n’a pas accès au dépôt. Le bot explique le défaut d’accès dans le fil et ne lance aucun job. Si GitHub est injoignable, il l’indique et demande au membre de renvoyer la demande ; rien n’est mis en file ni repris. Les réponses passives utilisent les messages admissibles du fil et excluent la demande refusée.
 
 Dans cette simulation, les remerciements de Bea restent sans réponse et FooTag corrige une seule fois le port HTTPS. La mention de 10 h 05 maintient le suivi jusqu’à 10 h 05 le lendemain.
 
 ![Simulation d’un fil Slack montrant des remerciements sans réponse, une correction vers le port 443, une expiration à 10 h 05 le lendemain et une réactivation par une nouvelle mention.](/images/slack-follow-replay.png)
+
+### Essayer un fil de discussion
+
+[Configurez un canal sans `repo`](/docs/operations/onboarding). Un canal [lié depuis la console](/docs/operations/onboarding#lier-un-canal-depuis-la-console) démarre sans dépôt. Depuis un compte autorisé, demandez à FooTag comment démarrer un atelier d’équipe. Il répond dans le fil sans sandbox. Demandez ensuite ce que contient le backlog. Le bot demande quel dépôt utiliser. Demandez à un administrateur de configurer un dépôt autorisé et d’appliquer la configuration mise à jour du service. Répétez ensuite la question. Les règles du gestionnaire de tickets du dépôt s’appliquent alors. Pour une demande mixte, le bot répond aussi à la partie générale.
+
+Dans un canal de discussion sans dépôt, le bot traite les réponses ordinaires des personnes autorisées qui se sont déjà adressées à lui dans ce fil.
+
+![Relecture synthétique d’un fil Slack montrant une réponse sur un atelier et une question sur le dépôt du backlog](/images/chat-only/slack-thread.png)
+
+### Choisir le dépôt
+
+Un canal peut [autoriser plusieurs dépôts](/docs/operations/onboarding#choisir-les-dépôts). Chaque fil travaille sur l’un d’eux :
+
+- **Nommez-le** dans un message au bot, sous la forme `owner/name`, ou par son nom court si aucun autre dépôt autorisé ne le porte. Le bot confirme. Le dernier nommé avant le démarrage du sandbox l’emporte.
+- **N’en nommez aucun** et le fil utilise le dépôt par défaut du canal. Le bot le dit quand le travail sur le code commence.
+- **Nom ambigu** : tout autre `x/y`, comme `auth/login`, peut être une branche ou un dépôt non autorisé. Tant que le sandbox n’existe pas, le bot ne démarre rien et demande s’il faut utiliser le dépôt autorisé. Les chemins de code comme `src/index.ts` ne sont pas des noms.
+- **Sans dépôt par défaut** : si la conversation désigne un dépôt autorisé, le bot le propose et attend. La personne qui a fait la demande ou un admin du canal appuie sur **Use it**. Sinon, il demande lequel utiliser, avec la liste des dépôts autorisés.
+
+**Use it** lance aussi la demande en attente : inutile de la renvoyer.
+
+```text
+Ada     fix the login redirect
+FooTag  Use `example-org/web` for this thread?
+        [Use it] [No]               Ada: Use it
+FooTag  This thread uses `example-org/web`.
+
+Ada     use example-org/secret
+FooTag  `example-org/secret` is not an allowed repository of this channel, so nothing was started. Allowed: `example-org/web`, `example-org/api`. A channel admin can add it on the Channels page of the console.
+```
+
+Après **No**, ou si la question expire, rien n’est défini. Un dépôt sans la GitHub App est refusé avec le lien d’installation. [Tune](#régler-un-fil-avec-tune) change aussi le dépôt : **nessuno** laisse le fil sans dépôt, même par défaut, jusqu’à ce que quelqu’un en nomme un.
+
+Une fois le sandbox créé, le fil garde son dépôt et son environnement. Pour en utiliser d’autres, ouvrez un nouveau fil.
+
+![Tune d’un fil avec un sandbox pi : le panneau « Sandbox creata », avec l’étiquette « Bloccato » (verrouillé), montre Repo example-org/api et Ambiente Web app désactivés, avec une note invitant à ouvrir un nouveau fil pour en utiliser d’autres](/images/console/tune-pi.png)
 
 ## Commandes
 
@@ -25,20 +62,184 @@ Tapez-les dans le fil (ou après une mention) :
 
 | Commande                 | Effet                                    |
 | ------------------------ | ---------------------------------------- |
-| `run <skill>: <demande>` | Exécute explicitement une skill du dépôt |
-| `skills`                 | Liste les skills du dépôt                |
-| `status`                 | Affiche l’état et l’avancement du job    |
-| `stop`                   | Arrête le job en cours                   |
+| `run <skill>: <demande>` | Exécute explicitement une skill du dépôt ou d’un plugin |
+| `skills`                 | Liste les skills disponibles dans le canal |
+| `status`                 | Affiche l’état du job, le sandbox et l’avancement |
+| `stop`                   | Arrête le job en cours, ou le sandbox inactif |
 | `resume`                 | Reprend un job arrêté                    |
+| `restore <name>`         | Démarre un nouveau sandbox à partir d’un patch enregistré |
 | `redo`                   | Relance la dernière étape                |
 | `close` / `reopen`       | Ferme le job du fil, ou le rouvre        |
+| `model` / `effort`       | Affiche ou change ce qui répond dans le fil|
+| `tune`                   | Change modèle, effort, Connectors, dépôt et environnement sur une page |
+| `link` / `unlink`        | Lie votre compte Google, ou le délie     |
 
-`run`, `stop` et `resume` exigent une autorisation explicite donnée par un opérateur.
+`run`, `stop`, `resume`, `redo`, `close` et `reopen` exigent une autorisation donnée par un opérateur. Dans un canal de discussion sans dépôt, ces commandes et `skills` expliquent comment configurer un dépôt.
+
+### Skills des plugins
+
+`skills` et `run` couvrent aussi les [plugins](/docs/concepts/how-it-works#skills-des-plugins) qu’un admin de l’organisation a activés pour le canal : la même commande peut donc répondre différemment dans deux canaux. Une skill du dépôt l’emporte sur celle d’un plugin du même nom, et un nom partagé par deux plugins n’est fourni par aucun.
+
+![Fenêtre du plugin release-notes : Attivazione est sur les canaux choisis, #product est coché et #eng ne l’est pas](/images/console/plugin-scope.png)
+
+Avec `planning` actif dans tous les canaux et `release-notes` seulement dans `#product` :
+
+```text
+#product
+Ada     skills
+FooTag  Runnable skills:
+        • `refine`
+        • `plan`
+        • `next`
+        • `notes`
+        Plugin skills left out:
+        • `refine` of `planning` (officina-demo/skills): this repository has a skill with the same name.
+
+#eng
+Ada     run notes: version 2.4
+FooTag  Skill `notes` isn't available in this repository, so I didn't run anything. Send `skills` to see what I can run.
+```
+
+Si un sandbox démarre sans certaines skills de plugins, le bot les nomme dans le fil. Un `run` qui en demande une ne démarre pas.
+
+### Modèle et effort
+
+Toute personne de l’allowlist du canal peut choisir le modèle et l’effort des prochaines réponses du chat dans un fil. Les autres fils gardent les leurs. Un fil sans choix propre utilise la [valeur par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal), puis celle de l’organisation. Les modèles autorisés viennent de la [configuration](/docs/operations/configuration#modèle-et-budget) ; l’effort vaut `low`, `medium` ou `high`.
+
+| Commande | Effet |
+| --- | --- |
+| `model` / `effort` | Affiche la valeur actuelle, son origine (`thread`, `channel` ou `default`) et celles autorisées |
+| `model <id>` / `effort <niveau>` | La définit pour ce fil |
+| `model default` / `effort default` | Efface le choix du fil et revient à la valeur par défaut du canal ou, si le canal n’en a pas, à celle de l’organisation |
+
+![Simulation d’un fil Slack : model liste les valeurs autorisées, model gpt-example est enregistré, un modèle inconnu ne l’est pas et model default efface le choix.](/images/providers/model-commands.png)
+
+- Une valeur hors liste n’est pas enregistrée et la réponse liste celles autorisées.
+- Certains modèles n’acceptent pas d’effort. Le choix est conservé, la réponse indique qu’il n’est pas envoyé, et il s’applique de nouveau quand le fil passe à un modèle qui l’accepte.
+- Si le modèle du fil est retiré de la configuration, le bot refuse la question suivante et liste les modèles autorisés. Aucun autre modèle ne répond à sa place. Choisissez-en un ou envoyez `model default`.
+- Si le modèle par défaut du canal n’est plus autorisé, les fils sans choix propre sont refusés de la même façon. Dans ce cas, `model default` ne sert à rien : choisissez un modèle pour le fil ou demandez à un admin du canal de changer la valeur par défaut.
+
+Ces commandes définissent aussi le modèle et l’effort du sandbox du fil. Sans elles, le sandbox utilise ceux de son [environnement](/docs/operations/configuration#environnements). Avec [Managed Agents](/docs/operations/sandbox-managed-agents), ils sont fixes une fois le sandbox créé ; avec pi, un changement s’applique dès le run suivant. Les [abonnements](https://github.com/foomakers/foo-tag/issues/170) ne font pas partie de ce choix.
+
+### Le sandbox entre deux demandes
+
+Le sandbox d’un fil attend la prochaine demande qui a besoin de code. `status` l’affiche comme `none`, `active`, `idle` ou `stopped`. La durée d’attente dépend de l’agent : [Docker](/docs/operations/sandbox-docker), [Managed Agents](/docs/operations/sandbox-managed-agents).
+
+La première ligne du message de progression dit où travaille une exécution :
+
+| Première ligne | Signification |
+| --- | --- |
+| `Session resumed, with its files and history.` | La même session Managed Agents continue |
+| `New sandbox at commit c0ffee1. Earlier changes that were not saved are not in it.` | L’ancien sandbox n’existe plus. Le nouveau connaît les demandes et les résultats du fil, pas les fichiers modifiés |
+| Rien | Le premier sandbox du fil, ou un sandbox pi toujours là avec ses fichiers |
+
+```text
+Ada     fix the login redirect
+FooTag  Fixed in login.ts. Run complete.
+        (le lendemain, avec Managed Agents)
+Ada     now add a test
+FooTag  Session resumed, with its files and history.
+
+        Added login.test.ts. Run complete.
+```
+
+### Récupérer les modifications du sandbox
+
+1. Demandez à FooTag de modifier un fichier de test. Entre deux exécutions, un opérateur peut envoyer `stop` pour arrêter le sandbox inactif sans bloquer la prochaine demande. La confirmation de `close`, la fin du délai d’inactivité ou la limite d’exécution peuvent aussi l’arrêter. Attendez le nom du patch et son échéance en UTC. Sans modification, aucun avis de patch n’est envoyé.
+2. Copiez `restore <name>` depuis l’avis. Mentionnez FooTag avec cette commande dans un nouveau fil du **même canal**. Chaque membre dont l’identifiant figure dans la liste des utilisateurs autorisés du canal peut restaurer le patch tant que le dépôt est autorisé.
+3. Vérifiez le nom du patch et le commit de base dans la réponse. Le nouveau sandbox regroupe les modifications, les ajouts, les suppressions et les commits locaux dans un seul diff. Les fichiers ignorés par Git et tous les chemins `.env*` sont exclus. Aucun push. `resume` lève un arrêt manuel et n’applique jamais de patch.
+
+Dans cette simulation, Ada arrête le sandbox et Bea restaure le patch. Ada réessaie après expiration.
+
+![Fils Slack montrant un patch conservé jusqu’au 1er décembre, restauré sur le commit d86e3a5 et refusé le 2 décembre](/images/patches/slack.png)
+
+- **Patch not found in this channel.** Vérifiez le nom et revenez au canal qui a reçu l’avis.
+- **This patch has expired.** Vérifiez l’échéance UTC de l’avis initial. La durée par défaut est de 30 jours.
+- Si un sandbox est actif ou en attente, ou si le fil utilise un autre dépôt, ouvrez un nouveau fil. En cas de commit de base indisponible ou de conflit, le démarrage échoue et le patch reste disponible jusqu’à expiration.
+- Si FooTag indique « not saved », demandez à l’opérateur de vérifier le stockage et la taille maximale (5 Mo par défaut). pi conserve le répertoire de travail pour la récupération. Managed Agents ne dispose d’aucune copie locale.
+
+## Lier votre compte Google
+
+`link` lie votre utilisateur Slack ou Telegram au compte Google que vous utilisez pour la [console web](/docs/operations/configuration). Toute personne de l’allowlist du canal peut l’utiliser, pour son propre utilisateur seulement. Le lien ne donne aucun droit supplémentaire.
+
+1. Écrivez `link` dans le fil (mentionnez le bot si besoin). Il répond avec une adresse personnelle, valable une seule fois et pendant 10 minutes par défaut.
+2. Ouvrez-la, connectez-vous avec Google et vérifiez l’utilisateur de chat et le compte affichés. Choisissez **Conferma utente chat** (confirmer) ou **Annulla** (annuler).
+3. Revenez dans le fil et choisissez **Confirm**. Vous seul pouvez répondre, pas même les admins du canal. **Cancel** ne lie rien.
+
+![Page de la console qui demande de lier l’utilisateur Slack U0123 à ada@example.com, avec un bouton de confirmation et un lien d’annulation](/images/console/link.png)
+
+Si l’adresse ou la question a expiré, ou si quelqu’un d’autre a utilisé l’adresse, rien n’est lié : écrivez `link` à nouveau. Dans chaque workspace, un utilisateur de chat correspond à un seul compte Google. Si vous en avez déjà un, `link` l’affiche.
+
+Pour changer de compte, écrivez `unlink`, choisissez **Unlink** dans le fil, puis recommencez avec `link`. Les adresses et les questions antérieures à `unlink` ne fonctionnent plus.
+
+Le même échange dans le fil, avec des données synthétiques :
+
+```text
+Ada     link
+FooTag  Open this link to link your Google account. It works once, for 10 minutes. Then confirm here in the thread.
+        (Ada confirms on the console page)
+FooTag  Link this chat user to the Google account ada@example.com? Confirm only if it is yours.
+        [Confirm] [Cancel]          Ada: Confirm
+FooTag  Linked to ada@example.com.
+
+Ada     unlink
+FooTag  Unlink this chat user from the Google account ada@example.com?
+        [Unlink] [Cancel]           Ada: Unlink
+FooTag  Unlinked. Send `link` to link a Google account again.
+```
+
+## Régler un fil avec Tune
+
+`tune` ouvre une page de la [console](/docs/operations/configuration#console-web) avec le modèle, l’effort, les Connectors, le [dépôt](#choisir-le-dépôt) et l’[environnement](/docs/operations/configuration#environnements) d’un fil. Toute personne de l’allowlist du canal peut l’utiliser.
+
+1. Écrivez `tune` dans le fil (mentionnez le bot si besoin). La réponse contient un lien personnel pour ce fil. Il est valable 10 minutes par défaut, autant de fois que nécessaire.
+2. Ouvrez-le et connectez-vous avec Google. Si votre utilisateur de chat n’est pas encore lié, la page vous conduit d’abord à la [liaison du compte](#lier-votre-compte-google) ; rouvrez ensuite le lien Tune.
+3. Choisissez les valeurs et appuyez sur **Salva**. La modification s’applique dès la réponse suivante.
+
+![Page Tune : modèle sur la valeur par défaut de l’organisation, effort high, dépôt example-org/api, Connector linear et environnement Managed Agents définis pour ce fil, et le bouton Salva](/images/console/tune.png)
+
+L’étiquette à côté de chaque champ indique d’où vient sa valeur : **Thread** est le choix de ce fil, **Canale** la valeur par défaut du canal, **Org** celle de l’organisation, dans cet ordre de priorité. Les Connectors n’ont pas de valeur par défaut d’organisation : sans choix dans le fil ni [valeur par défaut du canal](/docs/operations/configuration#valeurs-par-défaut-du-canal), le fil utilise tous ceux activés pour le canal. Seuls les modèles autorisés et les Connectors activés peuvent être choisis.
+
+Certains modèles n’acceptent pas d’effort. Votre choix est conservé mais pas envoyé, et la page comme la note du bot le signalent. Il s’applique de nouveau dès que le fil utilise un modèle qui l’accepte.
+
+**Annuler un choix.** Choisissez **Default (…)** dans le menu du modèle ou de l’effort, ou cochez **Usa il default** pour les Connectors, puis enregistrez. Le fil suit de nouveau la valeur par défaut.
+
+Les enregistrements attendent leur tour dans le fil, et le dernier l’emporte. Le bot écrit une seule note dans le fil, visible par tous ses participants, avec qui a changé quoi. Enregistrer sans changement ne publie rien.
+
+```text
+Ada     tune
+FooTag  Open Tune to change the model, effort, Connectors and repository of this thread. The link is yours only and works for 10 minutes.
+        (Ada choisit l’effort high, ne garde que linear, puis enregistre)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `medium` (default) → `high`
+        Connectors: `linear`, `posthog` (default) → `linear`
+        (Ada remet les deux à la valeur par défaut, puis enregistre)
+FooTag  @Ada changed the settings of this thread:
+        Effort: `high` → `medium` (default)
+        Connectors: `linear` → `linear`, `posthog` (default)
+```
+
+**Le lien a expiré.** La page ne montre rien du fil et rien ne change. Il en va de même avec le lien d’une autre personne, un autre compte Google, ou si vous n’êtes plus dans l’allowlist, revérifiée à chaque ouverture et enregistrement. Écrivez `tune` pour obtenir un nouveau lien.
+
+![Page Tune pour un lien expiré : elle invite à écrire tune dans le chat pour en obtenir un nouveau et ne montre aucun réglage](/images/console/tune-refused.png)
+
+Si vous avez enregistré et qu’aucune note n’apparaît, une vérification a échoué ou rien n’était différent. Écrivez de nouveau `tune` pour voir les valeurs actuelles.
 
 ## Où vont les résultats
 
-Le gestionnaire de tickets est celui que déclare le dépôt (Linear ou GitHub Issues). Un affinage met à jour le ticket et ajoute le lien du fil Slack. Si le dépôt n’en déclare aucun, l’agent pose la question dans le fil et retient la réponse pour ce canal.
+Le gestionnaire de tickets est celui que déclare le dépôt du fil (Linear ou GitHub Issues). Un affinage met à jour le ticket et ajoute le lien du fil Slack. Si le dépôt n’en déclare aucun, l’agent pose la question dans le fil avant de lire ou d’écrire le backlog, et retient la réponse pour ce dépôt. Pour un autre dépôt du même canal, il pose la question à part.
+
+```text
+Ada     list open issues in example-org/api
+FooTag  This thread uses `example-org/api`.
+FooTag  Which issue tracker does `example-org/api` use?
+        [github] [linear]           Ada: github
+FooTag  Found 1 open issue:
+        • #12 — Rate limit on login (open)
+```
+
+Sur la pile serverless, la question peut durer plus longtemps que la demande. Le bot indique alors que le gestionnaire est enregistré et demande de renvoyer la demande.
 
 ## Accès
 
-Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job.
+Chaque canal a des **admins** et une **allowlist**. Un canal sans autorisations refuse toute mention. Les mentions de personnes hors allowlist sont refusées sans créer de job. Sur la pile serverless, gérez les deux sur la page [**Canali**](/docs/operations/onboarding#lier-un-canal-depuis-la-console) de la console.

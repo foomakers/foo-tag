@@ -8,10 +8,11 @@ import {
   type IssueState,
   type RepoRef,
 } from './github.js'
+import { resolveGitHubToken, type GitHubTokenSource } from './github/clone-source.js'
 
 export interface RestGitHubBacklogApiOptions {
-  /** Optional token; kept in the service environment, never in content. */
-  token?: string
+  /** Static legacy token or a grant resolved for each repository request. */
+  token?: GitHubTokenSource
   /** API base; defaults to the public GitHub REST API. */
   baseUrl?: string
   /** Injectable fetch for tests; defaults to the global fetch (Node ≥ 22). */
@@ -47,6 +48,20 @@ function parseNextLink(linkHeader: string | null): string | undefined {
   return undefined
 }
 
+async function readResponse<T>(response: Response): Promise<RawResult<T>> {
+  if (!response.ok)
+    return {
+      kind: 'status',
+      status: response.status,
+      retryAfter: response.headers?.get('retry-after') ?? null,
+    }
+  return {
+    kind: 'ok',
+    value: (await response.json()) as T,
+    next: parseNextLink(response.headers?.get('link') ?? null),
+  }
+}
+
 function normalizeState(state: string): IssueState {
   return state === 'closed' ? 'closed' : 'open'
 }
@@ -77,7 +92,7 @@ function toBacklogIssue(raw: RawIssue): BacklogIssue {
 export class RestGitHubBacklogApi implements GitHubBacklogApi {
   private readonly fetchFn: typeof globalThis.fetch
   private readonly baseUrl: string
-  private readonly token: string | undefined
+  private readonly token: GitHubTokenSource | undefined
   private readonly perPage: number
 
   constructor(opts: RestGitHubBacklogApiOptions = {}) {
@@ -89,29 +104,35 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
     this.perPage = opts.perPage ?? 100
   }
 
-  private async request<T>(operation: GitHubReadOperation, url: string): Promise<RawResult<T>> {
+  private async request<T>(
+    operation: GitHubReadOperation,
+    repo: RepoRef,
+    url: string,
+  ): Promise<RawResult<T>> {
     // Defence in depth: only read operations ever reach the network.
     assertReadOperation(operation)
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
     }
-    if (this.token) headers['Authorization'] = `Bearer ${this.token}`
     try {
-      const res = await this.fetchFn(url, { method: 'GET', headers })
-      if (!res.ok)
-        return {
-          kind: 'status',
-          status: res.status,
-          retryAfter: res.headers?.get('retry-after') ?? null,
-        }
-      return {
-        kind: 'ok',
-        value: (await res.json()) as T,
-        next: parseNextLink(res.headers?.get('link') ?? null),
+      if (this.token && new URL(url).origin !== new URL(this.baseUrl).origin) {
+        return { kind: 'thrown', detail: 'Unexpected GitHub pagination origin' }
       }
+      const grant = await resolveGitHubToken(this.token, repo)
+      if (!grant.ok) return { kind: 'thrown', detail: grant.detail ?? 'GitHub token unavailable' }
+      if (grant.value) headers['Authorization'] = `Bearer ${grant.value}`
+      const res = await this.fetchFn(url, {
+        method: 'GET',
+        headers,
+        ...(typeof this.token === 'function' && grant.value && { redirect: 'error' }),
+      })
+      return await readResponse<T>(res)
     } catch (err) {
-      return { kind: 'thrown', detail: String(err) }
+      return {
+        kind: 'thrown',
+        detail: typeof this.token === 'function' ? 'GitHub request failed' : String(err),
+      }
     }
   }
 
@@ -134,7 +155,7 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
       `${this.baseUrl}${this.repoPath(repo)}/issues?${params.toString()}`
     const raw: RawIssue[] = []
     while (url) {
-      const result: RawResult<RawIssue[]> = await this.request<RawIssue[]>('listIssues', url)
+      const result: RawResult<RawIssue[]> = await this.request<RawIssue[]>('listIssues', repo, url)
       if (result.kind === 'thrown')
         return { ok: false, reason: 'unavailable', detail: result.detail }
       if (result.kind === 'status')
@@ -160,6 +181,7 @@ export class RestGitHubBacklogApi implements GitHubBacklogApi {
   ): Promise<ConnectorRead<BacklogIssue | null>> {
     const result = await this.request<RawIssue>(
       'getIssue',
+      repo,
       `${this.baseUrl}${this.repoPath(repo)}/issues/${encodeURIComponent(String(issue).replace(/^#/, ''))}`,
     )
     if (result.kind === 'thrown') return { ok: false, reason: 'unavailable', detail: result.detail }

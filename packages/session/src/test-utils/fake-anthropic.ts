@@ -1,4 +1,4 @@
-import type { AnthropicClient } from '../coordinator.js'
+import type { ModelClient } from '../coordinator.js'
 
 export type FakeBehavior =
   | { reply: string }
@@ -10,7 +10,7 @@ export type FakeBehavior =
  * or a per-prompt function — the triage classifier and the answer both call
  * `complete`, so a function behavior lets a test answer each distinctly.
  */
-export class FakeAnthropicClient implements AnthropicClient {
+export class FakeAnthropicClient implements ModelClient {
   readonly prompts: string[] = []
 
   constructor(private readonly behavior: FakeBehavior = { reply: 'Hello from the bot.' }) {}

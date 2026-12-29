@@ -18,6 +18,7 @@
     "@learnn/integrity": "workspace:*",
     "@learnn/session": "workspace:*",
     "@learnn/shared": "workspace:*",
+    "@learnn/storage-dynamodb": "workspace:*",
     "@learnn/storage-sqlite": "workspace:*",
     "zod": "catalog:"
   },
