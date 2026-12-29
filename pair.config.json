@@ -1,8 +1,5 @@
 {
-  "skipRegistries": [
-    "github",
-    "agents"
-  ],
+  "skipRegistries": ["github", "agents"],
   "asset_registries": {
     "skills": {
       "targets": [
