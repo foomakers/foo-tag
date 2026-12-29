@@ -18,7 +18,7 @@ Use `/pair-workflow-run <workflow> --root <id>` for any workflow (`delivery`, `r
 | `<workflow>` | Workflow name or YAML file path |
 | `--card <card>` | Card identifier. Refused with `--root` |
 | `--root <id>` | Backlog root; runs every card it selects |
-| `--in-session` | With `--root`: one subagent run per card in this session, no `pair-cli` |
+| `--in-session` | With `--root`: one subagent run per card in this session; `each: cards` fanout requires `pair-cli` |
 | `--parallel <n>` | With `--root`: at most n cards at once (default 1) |
 | `--engine <name>` | With `--root` in default mode: forwarded to `pair-cli run` |
 | `--no-resume` | With `--root`: select new cards only, skip unfinished runs |
@@ -33,7 +33,7 @@ The workflow and card entry also resumes a matching saved run. Resumes use the f
 
 **Default mode.** Run `pair-cli run <workflow> --root <id>` from the project checkout, forwarding any explicitly given `--parallel`, `--config`, `--engine` and `--no-resume`. The CLI owns selection, dependency scheduling, approvals, resume and the summary; report its result. Do not enumerate or dispatch cards in the session.
 
-**`--in-session`.** No `pair-cli` call. Probe for a subagent primitive as in section 1; if none, stop and show the `pair-cli run <workflow> --root <id>` command.
+**`--in-session`.** A nonempty `each: cards` fanout runs child workflows through `pair-cli`; it must be available on PATH. Probe for a subagent primitive as in section 1; if none, stop and show the `pair-cli run <workflow> --root <id>` command.
 
 1. Select: `node "$WORKFLOW_SCRIPT" select <workflow> --root <id> --engine <session-engine> [--config <c>] [--status <s>] [--parallel <n>] [--no-resume]`. It applies the same status filter, `order` and blocked-by graph as `pair-cli run` (shared `@pair/workflows` code), puts unfinished runs first (ADR-043) and returns `cards` (`id`, `runId`, `resume`, `blockedBy`, `outside`), `excluded` and `parallel`.
 2. Start summary: list the selected cards in order, mode (`in-session`), `--parallel` and each run ID. With no cards, report "none selected" and stop (ok).
