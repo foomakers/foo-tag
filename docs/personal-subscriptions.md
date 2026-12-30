@@ -31,7 +31,7 @@ The tests make no provider calls and consume no provider allowance. Both persona
 
 | Check | Result |
 | --- | --- |
-| Synthetic session contract | Seven cases passed covering member and provider binding, concurrent consumption, fresh sign-in, expiry, link changes, disconnect and generic outage refusal. |
+| Synthetic session contract | Nine cases passed covering member and provider binding, single-use sign-in, expiry, link changes, disconnect races and generic outage refusal. The Session start contract opens two concurrent Docker jobs with distinct workspaces through an in-memory Docker runtime. Mismatched and revoked scopes open neither a job nor a model lease. |
 | Linux Docker integration | Passed on Ubuntu 24.04 ARM64, Docker 29.5.2, Node 24.15.0 and pi 1.4.0. Both host-only synthetic login files were inaccessible, the workspace supported reads and writes, forbidden egress was denied and teardown removed the container and fixtures. |
 | Existing execution guards | Twenty-seven tests passed across subscription policy, sandbox start planning and Claude Code model proxy refusal. |
 

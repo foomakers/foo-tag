@@ -1,5 +1,11 @@
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DockerLifecycle, DockerPiSandboxProvider, type SandboxSnapshot } from '@learnn/execution'
+import { FakeDockerRuntime, fakeProviderProxies } from '@learnn/execution/test-utils'
 import type { AllowlistStore, IdentityLinkStore } from '@learnn/shared'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { startSandboxRun } from '../sandbox-run.js'
 import { syntheticPersonalSubscriptions } from './personal-subscription.js'
 
 const alice = { teamId: 'workspace', userId: 'alice' }
@@ -67,6 +73,103 @@ const codexSignIn = {
   providerAccountId: 'synthetic-codex-bob',
   expiresAt: 120,
 }
+
+function sandboxContract(sessions: ReturnType<typeof syntheticPersonalSubscriptions>) {
+  const runtime = new FakeDockerRuntime()
+  const proxies = fakeProviderProxies()
+  const openModel = vi.spyOn(proxies.modelProxy, 'open')
+  const provider = new DockerPiSandboxProvider({
+    ...proxies,
+    lifecycle: new DockerLifecycle(runtime),
+    image: 'learnn/pi:1.4.0',
+    resolveMount: async () => ({ commit: 'fixture', skills: [] }),
+    prepareWorkspace: repo => mkdtemp(join(tmpdir(), `${repo.split('/')[1]}-`)),
+    stopTimeoutMs: 1,
+  })
+  const startJob = vi.spyOn(provider, 'startJob')
+  onTestFinished(async () => {
+    await Promise.all(runtime.running.map(id => provider.stop(id)))
+  })
+
+  // The test substitutes offline pi routes for the personal providers at the Session seam.
+  const snapshots = new Map<string, SandboxSnapshot>([
+    [claudeSignIn.providerAccountId, fixtureSnapshot('anthropic', 'synthetic-claude')],
+    [codexSignIn.providerAccountId, fixtureSnapshot('openai', 'synthetic-codex')],
+  ])
+  type Scope = Parameters<typeof sessions.take>[0]
+  async function start(scope: Scope) {
+    const { channelId, runId, user } = scope
+    const thread = { channelId, threadTs: runId, teamId: user.teamId }
+    const request = {
+      channelId,
+      repo: `fixture/${user.userId}`,
+      prompt: `hold ${runId}`,
+      requester: { ...thread, userId: user.userId },
+    }
+    return startSandboxRun(provider, request, {
+      ...thread,
+      async open(request, startJob) {
+        const signIn = await sessions.take(scope)
+        if (signIn === 'sign-in-required') throw new Error(signIn)
+        const snapshot = snapshots.get(signIn.providerAccountId)
+        if (!snapshot) throw new Error('sign-in-required')
+        return startJob({ ...request, snapshot })
+      },
+    })
+  }
+  return { runtime, start, startJob, openModel }
+}
+
+function fixtureSnapshot(provider: SandboxSnapshot['provider'], model: string): SandboxSnapshot {
+  return { environmentId: 'offline', agent: 'pi', setupScript: '', variables: [], provider, model }
+}
+
+it('admits two scoped Session starts into Docker and refuses without a fallback', async () => {
+  const { sessions } = setup()
+  const { runtime, start, startJob, openModel } = sandboxContract(sessions)
+  expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
+  expect(await sessions.connect(codex, codexSignIn)).toBe(true)
+
+  const refused = { error: new Error('sign-in-required') }
+  expect(await start({ ...claude, provider: codex.provider })).toEqual(refused)
+  expect(startJob).not.toHaveBeenCalled()
+
+  const [first, second] = await Promise.all([start(claude), start(codex)])
+  if ('error' in first) throw first.error
+  if ('error' in second) throw second.error
+  expect(first.status).toBe('started')
+  expect(second.status).toBe('started')
+  expect(new Set(runtime.running)).toEqual(new Set([first.jobId, second.jobId]))
+  expect(runtime.running).toHaveLength(2)
+  expect(startJob).toHaveBeenCalledWith(
+    expect.objectContaining({
+      thread: 'workspace/channel/run-a',
+      requester: expect.objectContaining({ userId: 'alice' }),
+      snapshot: expect.objectContaining({ provider: 'anthropic', model: 'synthetic-claude' }),
+    }),
+  )
+  expect(startJob).toHaveBeenCalledWith(
+    expect.objectContaining({
+      thread: 'workspace/channel/run-b',
+      requester: expect.objectContaining({ userId: 'bob' }),
+      snapshot: expect.objectContaining({ provider: 'openai', model: 'synthetic-codex' }),
+    }),
+  )
+  const workspaceMount = (jobId: string) =>
+    runtime.created
+      .find(box => box.id === jobId)
+      ?.args.filter(arg => arg.includes(',dst=/workspace,'))
+  expect(workspaceMount(first.jobId)).toEqual([expect.stringContaining('/alice-')])
+  expect(workspaceMount(second.jobId)).toEqual([expect.stringContaining('/bob-')])
+
+  const revoked = { ...claude, runId: 'revoked' }
+  expect(await sessions.connect(revoked, { ...claudeSignIn, runId: revoked.runId })).toBe(true)
+  sessions.disconnect(revoked)
+  expect(await start(revoked)).toEqual(refused)
+  expect(startJob).toHaveBeenCalledTimes(2)
+  expect(openModel).toHaveBeenCalledTimes(2)
+  expect(runtime.created).toHaveLength(2)
+})
 
 describe('offline personal subscription sign-in', () => {
   it('requires a current, unambiguous member link and channel access', async () => {
