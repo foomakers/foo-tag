@@ -159,6 +159,22 @@ describe('offline personal subscription sign-in', () => {
     })
   })
 
+  it('disconnects an in-flight connection and permits a fresh sign-in', async () => {
+    const { sessions } = setup()
+    const connecting = sessions.connect(claude, claudeSignIn)
+    sessions.disconnect(claude)
+    sessions.disconnect(claude)
+    expect(await connecting).toBe(false)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
+
+    const fresh = { ...claudeSignIn, providerAccountId: 'synthetic-reconnected' }
+    expect(await sessions.connect(claude, fresh)).toBe(true)
+    expect(await sessions.take(claude)).toEqual({
+      status: 'synthetic',
+      providerAccountId: fresh.providerAccountId,
+    })
+  })
+
   it('returns a generic refusal and invalidates pending use after an eligibility outage', async () => {
     const { sessions, setUnavailable } = setup()
     expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
