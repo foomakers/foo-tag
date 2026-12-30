@@ -28,8 +28,12 @@ function setup() {
     [bob.userId, { account: { id: codex.accountId, email: 'bob@example.test' }, generation: 1 }],
   ])
   const membership = new Set([alice.userId, bob.userId])
+  let unavailable = false
   const allowlist: Pick<AllowlistStore, 'isAllowed'> = {
-    isAllowed: async (channel, user) => channel === 'channel' && membership.has(user),
+    isAllowed: async (channel, user) => {
+      if (unavailable) throw new Error('synthetic store diagnostic')
+      return channel === 'channel' && membership.has(user)
+    },
   }
   const identityLinks: Pick<IdentityLinkStore, 'findByChatUser' | 'findByAccount'> = {
     findByChatUser: async user => links.get(user.userId) ?? { generation: 0 },
@@ -45,11 +49,24 @@ function setup() {
     links,
     membership,
     setTime: (value: number) => (now = value),
+    setUnavailable: (value: boolean) => (unavailable = value),
   }
 }
 
-const claudeSignIn = { accountId: claude.accountId, provider: claude.provider, expiresAt: 120 }
-const codexSignIn = { accountId: codex.accountId, provider: codex.provider, expiresAt: 120 }
+const claudeSignIn = {
+  accountId: claude.accountId,
+  provider: claude.provider,
+  runId: claude.runId,
+  providerAccountId: 'synthetic-claude-alice',
+  expiresAt: 120,
+}
+const codexSignIn = {
+  accountId: codex.accountId,
+  provider: codex.provider,
+  runId: codex.runId,
+  providerAccountId: 'synthetic-codex-bob',
+  expiresAt: 120,
+}
 
 describe('offline personal subscription sign-in', () => {
   it('requires a current, unambiguous member link and channel access', async () => {
@@ -92,8 +109,61 @@ describe('offline personal subscription sign-in', () => {
       'sign-in-required',
     )
     expect(await Promise.all([sessions.take(claude), sessions.take(codex)])).toEqual([
-      'synthetic',
-      'synthetic',
+      { status: 'synthetic', providerAccountId: claudeSignIn.providerAccountId },
+      { status: 'synthetic', providerAccountId: codexSignIn.providerAccountId },
     ])
+  })
+
+  it('consumes each provider sign-in once and requires fresh evidence for the next run', async () => {
+    const { sessions } = setup()
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
+    expect(await Promise.all([sessions.take(claude), sessions.take(claude)])).toEqual([
+      { status: 'synthetic', providerAccountId: claudeSignIn.providerAccountId },
+      'sign-in-required',
+    ])
+    const next = { ...claude, runId: 'next-run' }
+    expect(await sessions.connect(next, claudeSignIn)).toBe(false)
+    const fresh = { ...claudeSignIn, runId: next.runId, providerAccountId: 'synthetic-new-account' }
+    expect(await sessions.connect(next, fresh)).toBe(true)
+    expect(await sessions.take(next)).toEqual({
+      status: 'synthetic',
+      providerAccountId: fresh.providerAccountId,
+    })
+  })
+
+  it('refuses at expiry and after unlink/relink changes the generation', async () => {
+    const { sessions, setTime, links } = setup()
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
+    setTime(claudeSignIn.expiresAt)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(false)
+
+    expect(await sessions.connect(codex, { ...codexSignIn, expiresAt: 140 })).toBe(true)
+    links.set(bob.userId, { ...links.get(bob.userId)!, generation: 2 })
+    expect(await sessions.take(codex)).toBe('sign-in-required')
+  })
+
+  it('disconnects a pending use without affecting another member or provider', async () => {
+    const { sessions } = setup()
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
+    expect(await sessions.connect(codex, codexSignIn)).toBe(true)
+    const taking = sessions.take(claude)
+    sessions.disconnect(claude)
+    expect(await taking).toBe('sign-in-required')
+    expect(await sessions.take(claude)).toBe('sign-in-required')
+    expect(await sessions.take(codex)).toEqual({
+      status: 'synthetic',
+      providerAccountId: codexSignIn.providerAccountId,
+    })
+  })
+
+  it('returns a generic refusal and invalidates pending use after an eligibility outage', async () => {
+    const { sessions, setUnavailable } = setup()
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
+    setUnavailable(true)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
+    expect(await sessions.connect(codex, codexSignIn)).toBe(false)
+    setUnavailable(false)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
   })
 })
