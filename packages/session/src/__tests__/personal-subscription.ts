@@ -53,6 +53,7 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
     string,
     { generation: number; providerAccountId: string; expiresAt: number }
   >()
+  const spentScopes = new Set<string>()
   return {
     async connect(
       scope: SubscriptionScope,
@@ -63,7 +64,12 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
       }
       const key = scopeKey(scope)
       const generation = await memberGeneration(stores, scope)
-      if (generation === undefined || !Number.isFinite(expiresAt) || expiresAt <= now()) {
+      if (
+        spentScopes.has(key) ||
+        generation === undefined ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= now()
+      ) {
         return false
       }
       signIns.set(key, { generation, providerAccountId, expiresAt })
@@ -79,6 +85,7 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
       const generation = await memberGeneration(stores, scope)
       if (signIns.get(key) !== signIn) return 'sign-in-required'
       signIns.delete(key)
+      spentScopes.add(key)
       return generation === signIn.generation && signIn.expiresAt > now()
         ? { status: 'synthetic', providerAccountId: signIn.providerAccountId }
         : 'sign-in-required'
