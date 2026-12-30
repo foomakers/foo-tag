@@ -54,6 +54,7 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
     { generation: number; providerAccountId: string; expiresAt: number }
   >()
   const spentScopes = new Set<string>()
+  const connecting = new Map<string, symbol>()
   return {
     async connect(
       scope: SubscriptionScope,
@@ -63,15 +64,13 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
         return false
       }
       const key = scopeKey(scope)
+      const attempt = Symbol()
+      connecting.set(key, attempt)
       const generation = await memberGeneration(stores, scope)
-      if (
-        spentScopes.has(key) ||
-        generation === undefined ||
-        !Number.isFinite(expiresAt) ||
-        expiresAt <= now()
-      ) {
-        return false
-      }
+      if (connecting.get(key) !== attempt) return false
+      connecting.delete(key)
+      if (spentScopes.has(key) || generation === undefined) return false
+      if (!Number.isFinite(expiresAt) || expiresAt <= now()) return false
       signIns.set(key, { generation, providerAccountId, expiresAt })
       return true
     },
@@ -92,7 +91,9 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
     },
 
     disconnect(scope: SubscriptionScope) {
-      signIns.delete(scopeKey(scope))
+      const key = scopeKey(scope)
+      connecting.delete(key)
+      signIns.delete(key)
     },
   }
 }
