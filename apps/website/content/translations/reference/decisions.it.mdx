@@ -1,7 +1,7 @@
 ---
 title: 'Decisioni architetturali'
 description: 'Sintesi delle ADR accettate dietro FooTag.'
-sourceRevision: dc258b1d18e5
+sourceRevision: 1872d189384e
 ---
 
 | ADR     | Decisione                                                                                                                                                                                                                                                                                                       |
@@ -34,5 +34,6 @@ sourceRevision: dc258b1d18e5
 | ADR-026 | **Regole di rete delle sandbox**: ogni ambiente non consente alcuna destinazione, consente i domini elencati o qualsiasi destinazione pubblica; pi esce solo da un egress proxy su un terzo socket per container che registra i rifiuti, Managed Agents da un ambiente cloud creato dal servizio (modifica ADR-003). |
 | ADR-027 | Le **patch con nome** conservano le modifiche quando il servizio arresta una sandbox. Docker usa Git in isolamento e Managed Agents usa i file di sessione. Un membro autorizzato può ripristinare sul commit originale nello stesso canale, di default per 30 giorni. |
 | ADR-028 | **Abbonamenti per ambiente (proposta)** — OpenCode Go solo per pi, disabilitato. L’host custodisce la chiave e registra i consumi a spesa zero. Verificato solo offline. Modifica ADR-005. |
+| ADR-029 | **Abbonamenti personali offline** — Claude Code e Codex restano disabilitati. I test simulano l’accesso. L’attivazione richiede l’approvazione del fornitore, l’isolamento verificato e un’autorizzazione separata per i test dal vivo. |
 
 Il sito stesso è un export statico su Cloudflare Pages, registrato nel decision log.
