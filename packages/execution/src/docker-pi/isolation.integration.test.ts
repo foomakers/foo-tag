@@ -1,5 +1,15 @@
 import { execFile } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,6 +44,9 @@ it.skipIf(!enabled)(
     const database = join(root, 'service.sqlite')
     const workspace = join(root, 'job')
     const other = join(root, 'other-job')
+    const loginFixtures = ['claude-code', 'codex'].map(provider =>
+      join(root, `${provider}-synthetic-login`),
+    )
     const sockets = ['credential', 'model'].map(name => ({
       hostPath: join(root, name + '.sock'),
       containerPath: '/run/' + name + '-proxy.sock',
@@ -70,9 +83,14 @@ it.skipIf(!enabled)(
     try {
       await chmod(root, 0o755)
       await mkdir(workspace)
+      await chmod(workspace, 0o777)
       await mkdir(other)
       await writeFile(join(workspace, 'visible'), 'this job')
       await writeFile(join(other, 'private'), 'another job')
+      for (const path of loginFixtures) {
+        await writeFile(path, 'synthetic login fixture', { mode: 0o600 })
+        expect(await readFile(path, 'utf8')).toBe('synthetic login fixture')
+      }
       const db = new DatabaseSync(database)
       try {
         db.exec('CREATE TABLE jobs (id INTEGER PRIMARY KEY)')
@@ -113,7 +131,9 @@ it.skipIf(!enabled)(
         expect(await probe(write, path)).toMatch(/^(EROFS|EACCES)$/)
       // What the clone would carry into a patch: the plugin files are not there.
       expect(await readdir(workspace)).toEqual(['visible'])
-      for (const path of [database, join(other, 'private')]) {
+      expect(await probe(write, '/workspace/output')).toBe('written')
+      expect(await readFile(join(workspace, 'output'), 'utf8')).toBe('x')
+      for (const path of [database, join(other, 'private'), ...loginFixtures]) {
         expect(await probe(read, path)).toMatch(/^(ENOENT|EACCES)$/)
       }
       expect(
@@ -137,7 +157,11 @@ it.skipIf(!enabled)(
       expect(denials).toEqual([{ run: `run-${jobId}`, host: 'evil.com', port: 443 }])
     } finally {
       try {
-        if (jobId) await provider.stop(jobId)
+        if (jobId) {
+          await provider.stop(jobId)
+          const remaining = await execFileAsync('docker', ['ps', '-aq', '--filter', `id=${jobId}`])
+          expect(remaining.stdout.trim()).toBe('')
+        }
       } finally {
         for (const server of servers) {
           if (server.listening) await new Promise<void>(done => server.close(() => done()))
@@ -145,6 +169,7 @@ it.skipIf(!enabled)(
         await rm(root, { recursive: true, force: true })
       }
     }
+    await expect(stat(root)).rejects.toMatchObject({ code: 'ENOENT' })
   },
   60_000,
 )
