@@ -121,6 +121,8 @@ describe('offline personal subscription sign-in', () => {
       { status: 'synthetic', providerAccountId: claudeSignIn.providerAccountId },
       'sign-in-required',
     ])
+    expect(await sessions.connect(claude, { ...claudeSignIn })).toBe(false)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
     const next = { ...claude, runId: 'next-run' }
     expect(await sessions.connect(next, claudeSignIn)).toBe(false)
     const fresh = { ...claudeSignIn, runId: next.runId, providerAccountId: 'synthetic-new-account' }
