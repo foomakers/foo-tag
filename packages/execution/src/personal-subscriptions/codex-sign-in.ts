@@ -37,7 +37,7 @@ export type LaunchCodexPlan = (
   args: readonly string[],
   env: Readonly<{ ACCESS_TOKEN: string }>,
   signal: AbortSignal,
-) => Promise<void>
+) => Promise<'completed' | 'failed' | 'interrupted'>
 
 function once(params: URLSearchParams, name: string) {
   const values = params.getAll(name)
@@ -209,8 +209,8 @@ function codexGrant(
       const expires = AbortSignal.timeout(Math.max(1, expiresAt - now()))
       const lifetime = AbortSignal.any([signal, abort.signal, expires])
       try {
-        await launch(codexPlanArgs, { ACCESS_TOKEN: credential }, lifetime)
-        return !lifetime.aborted
+        const status = await launch(codexPlanArgs, { ACCESS_TOKEN: credential }, lifetime)
+        return status === 'completed' && !lifetime.aborted
       } catch {
         return false
       }

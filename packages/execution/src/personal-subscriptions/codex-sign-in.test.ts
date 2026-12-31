@@ -171,6 +171,7 @@ it('hands only the plan credential to a trusted app-server launch and aborts on 
     expect(env).toEqual({ ACCESS_TOKEN: 'fake-access-token' })
     started.resolve(signal)
     await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+    return 'interrupted'
   }, new AbortController().signal)
   const signal = await started.promise
   await expect(
@@ -206,3 +207,15 @@ it('refuses registration replacement before exchange and account replacement aft
   await expect(wrongAccount.login.complete(wrongAccount.cb)).resolves.toBeUndefined()
   expect(wrongAccount.requests.at(-1)?.url).toBe(endpoint + '/api/accounts/oauth/revoke')
 })
+
+it.each(['failed', 'interrupted', 'completed'] as const)(
+  'uses the actual app-server terminal status (%s)',
+  async status => {
+    const { login, cb } = fixture()
+    const grant = await login.complete(cb)
+    await expect(grant!.start(async () => status, new AbortController().signal)).resolves.toBe(
+      status === 'completed',
+    )
+    await grant!.disconnect()
+  },
+)
