@@ -1,10 +1,15 @@
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DockerLifecycle, DockerPiSandboxProvider, type SandboxSnapshot } from '@learnn/execution'
+import {
+  DockerLifecycle,
+  DockerPiSandboxProvider,
+  type SandboxSnapshot,
+  type StartJobRequest,
+} from '@learnn/execution'
 import { FakeDockerRuntime, fakeProviderProxies } from '@learnn/execution/test-utils'
 import type { AllowlistStore, IdentityLinkStore } from '@learnn/shared'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { startSandboxRun } from '../sandbox-run.js'
 import { syntheticPersonalSubscriptions } from './personal-subscription.js'
 
@@ -77,16 +82,29 @@ const codexSignIn = {
 function sandboxContract(sessions: ReturnType<typeof syntheticPersonalSubscriptions>) {
   const runtime = new FakeDockerRuntime()
   const proxies = fakeProviderProxies()
-  const openModel = vi.spyOn(proxies.modelProxy, 'open')
-  const provider = new DockerPiSandboxProvider({
+  const { modelProxy } = proxies
+  const modelLeases: Parameters<typeof modelProxy.open>[] = []
+  const startedJobs: StartJobRequest[] = []
+  class RecordingProvider extends DockerPiSandboxProvider {
+    override startJob(request: StartJobRequest) {
+      startedJobs.push(request)
+      return super.startJob(request)
+    }
+  }
+  const provider = new RecordingProvider({
     ...proxies,
+    modelProxy: {
+      open(...args) {
+        modelLeases.push(args)
+        return modelProxy.open(...args)
+      },
+    },
     lifecycle: new DockerLifecycle(runtime),
     image: 'learnn/pi:1.4.0',
     resolveMount: async () => ({ commit: 'fixture', skills: [] }),
     prepareWorkspace: repo => mkdtemp(join(tmpdir(), `${repo.split('/')[1]}-`)),
     stopTimeoutMs: 1,
   })
-  const startJob = vi.spyOn(provider, 'startJob')
   onTestFinished(async () => {
     await Promise.all(runtime.running.map(id => provider.stop(id)))
   })
@@ -117,7 +135,7 @@ function sandboxContract(sessions: ReturnType<typeof syntheticPersonalSubscripti
       },
     })
   }
-  return { runtime, start, startJob, openModel }
+  return { runtime, start, startedJobs, modelLeases }
 }
 
 function fixtureSnapshot(provider: SandboxSnapshot['provider'], model: string): SandboxSnapshot {
@@ -126,13 +144,13 @@ function fixtureSnapshot(provider: SandboxSnapshot['provider'], model: string): 
 
 it('admits two scoped Session starts into Docker and refuses without a fallback', async () => {
   const { sessions } = setup()
-  const { runtime, start, startJob, openModel } = sandboxContract(sessions)
+  const { runtime, start, startedJobs, modelLeases } = sandboxContract(sessions)
   expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
   expect(await sessions.connect(codex, codexSignIn)).toBe(true)
 
   const refused = { error: new Error('sign-in-required') }
   expect(await start({ ...claude, provider: codex.provider })).toEqual(refused)
-  expect(startJob).not.toHaveBeenCalled()
+  expect(startedJobs).toEqual([])
 
   const [first, second] = await Promise.all([start(claude), start(codex)])
   if ('error' in first) throw first.error
@@ -141,14 +159,14 @@ it('admits two scoped Session starts into Docker and refuses without a fallback'
   expect(second.status).toBe('started')
   expect(new Set(runtime.running)).toEqual(new Set([first.jobId, second.jobId]))
   expect(runtime.running).toHaveLength(2)
-  expect(startJob).toHaveBeenCalledWith(
+  expect(startedJobs).toContainEqual(
     expect.objectContaining({
       thread: 'workspace/channel/run-a',
       requester: expect.objectContaining({ userId: 'alice' }),
       snapshot: expect.objectContaining({ provider: 'anthropic', model: 'synthetic-claude' }),
     }),
   )
-  expect(startJob).toHaveBeenCalledWith(
+  expect(startedJobs).toContainEqual(
     expect.objectContaining({
       thread: 'workspace/channel/run-b',
       requester: expect.objectContaining({ userId: 'bob' }),
@@ -166,8 +184,8 @@ it('admits two scoped Session starts into Docker and refuses without a fallback'
   expect(await sessions.connect(revoked, { ...claudeSignIn, runId: revoked.runId })).toBe(true)
   sessions.disconnect(revoked)
   expect(await start(revoked)).toEqual(refused)
-  expect(startJob).toHaveBeenCalledTimes(2)
-  expect(openModel).toHaveBeenCalledTimes(2)
+  expect(startedJobs).toHaveLength(2)
+  expect(modelLeases).toHaveLength(2)
   expect(runtime.created).toHaveLength(2)
 })
 
