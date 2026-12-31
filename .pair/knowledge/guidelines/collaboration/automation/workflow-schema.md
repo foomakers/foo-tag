@@ -121,6 +121,10 @@ These schemas come from the workflow validator.
         "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:\\[bot\\])?$",
         "description": "Use `me` for the runner, a login, `none` to keep the assignee, or `unassign` to clear it."
       },
+      "params": {
+        "type": "object",
+        "description": "Typed parameters (string, number, boolean) with an optional default; one without a default is required. Written `${params.<name>}` in text, options, conditions, `uses`, skill and file paths; `$${` is a literal `${`."
+      },
       "supervisor": {
         "type": "object",
         "required": [
@@ -161,15 +165,12 @@ These schemas come from the workflow validator.
         },
         "additionalProperties": {
           "type": "object",
-          "required": [
-            "kind"
-          ],
           "additionalProperties": false,
           "properties": {
             "kind": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]*$",
-              "description": "What the step does and what it returns: a shipped kind, `loop`, or a project kind."
+              "description": "What the step does and what it returns: a shipped kind, `loop`, or a project kind. Exactly one of `kind` and `uses`."
             },
             "skill": {
               "type": "string",
@@ -205,59 +206,83 @@ These schemas come from the workflow validator.
               "description": "How the step receives context from its predecessor. Defaults to the kind contract."
             },
             "prompt": {
-              "type": "string",
-              "description": "Literal instructions for the step, up to 300 words."
-            },
-            "prompt-at": {
-              "enum": [
-                "before",
-                "with",
-                "after"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "at": {
+                      "enum": [
+                        "before",
+                        "with",
+                        "after"
+                      ],
+                      "description": "Placement relative to the skill invocation. Defaults to `after`."
+                    }
+                  }
+                }
               ],
-              "description": "Placement of the prompt relative to the skill invocation. Defaults to `after`."
+              "description": "Instructions for the step, up to 300 words: literal text, {text, at} or {file, at}; at is before, with or after (default) the skill invocation."
             },
             "when": {
               "type": "object",
-              "additionalProperties": false,
               "minProperties": 1,
-              "properties": {
-                "has": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
+              "description": "Runs the step only when the condition is true; false or unknown skips it. A condition is `all`/`any` (lists), `not`, card keys (`has`, `lacks`, `status`, `assignee`; AND between keys, any-of inside a list), or `output` of an earlier step with one operator (`is`, `gt`, `gte`, `lt`, `lte`, `exists`). A missing output is unknown."
+            },
+            "script": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "file"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    },
+                    "args": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "timeout": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Seconds the script may run. Default 600."
+                    }
                   }
-                },
-                "lacks": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "status": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "assignee": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "output": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?\\.[A-Za-z][A-Za-z0-9]*$"
-                },
-                "is": {
-                  "type": "array"
                 }
-              },
-              "description": "Runs the step only when the card matches (`has`, `lacks`, `status`, `assignee`; AND between keys, any-of inside a list), or when `output` of an earlier step is one of `is`. Else the step is `skipped`."
+              ],
+              "description": "A script the host runs instead of an agent: a path or {file, args, timeout}. It receives JSON {context, inputs} on stdin and prints one JSON object of outputs on stdout."
+            },
+            "inputs": {
+              "type": "object",
+              "description": "Data the step reads: `<step>.<field>[.<nested>]` or a launch argument, each with a type (`string`, `integer`, `boolean`) or a list of allowed values; or a JSON Schema object. Fields listed in the shorthand are required."
+            },
+            "outputs": {
+              "type": "object",
+              "description": "Fields the step returns besides its kind's, in the same forms as `inputs`. A name equal to a kind field or to `status`, `summary`, `reason`, `handoff` is refused."
             },
             "uses": {
               "type": "string",
-              "description": "An included workflow whose steps replace this entry."
+              "description": "An included workflow whose steps replace this entry; write it instead of `kind`, never with it. `when` on an include is decided once for the whole group: only `true` runs it, false or unknown skips every included step."
             },
             "with": {
               "type": "object",
@@ -466,7 +491,7 @@ These schemas come from the workflow validator.
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]*$"
               },
-              "description": "The earlier steps this one waits for. Absent: the previous step in file order. `[]`: no dependency."
+              "description": "The earlier steps this one waits for. Absent: the previous step in file order. `[]`: drops only that implicit wait; steps read through `inputs` or `when` are always waited for."
             },
             "alias": {
               "type": "string",
