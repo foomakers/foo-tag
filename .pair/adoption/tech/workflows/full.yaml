@@ -14,12 +14,7 @@ steps:
     alias: judge
     # A standalone refinement moves to Ready. The shipped workflow waits for tasks.
     state: none
-    with: { mode: autonomous, classify: false }
-  classify:
-    kind: classify
-    when: { status: [Draft] }
-    alias: judge
-    escalate: { blocked: stop }
+    with: { mode: autonomous }
   tasks:
     kind: plan-tasks
     when: { status: [Draft] }

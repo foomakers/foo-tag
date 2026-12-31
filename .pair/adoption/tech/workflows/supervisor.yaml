@@ -1,6 +1,9 @@
 version: 1
 name: supervisor
 description: Diagnose an interrupted workflow and direct the host.
+aliases:
+  build: {}
+  judge: {}
 steps:
   diagnose:
     kind: generic

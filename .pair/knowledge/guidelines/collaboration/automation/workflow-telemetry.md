@@ -12,6 +12,8 @@ The key `telemetry` of the run's [configuration](workflow-configuration.md) swit
 
 Each enabled run instance writes JSON lines to `<working_path>/telemetry/<run-id>--<instance-id>.jsonl`. The default working area is `.pair/working`. State, frozen configuration, locks, results and logs stay in the run directory.
 
+Each line is a complete JSON object. The ledger contains a sequence of objects with no shared root. Schema `2` uses camelCase for multiword fields, such as `startedAt`, `durationMs` and `telemetryDirectory`.
+
 Resume keeps the persisted instance ID and writes to the same ledger. Restart creates a new instance and keeps the previous ledger available. The session host restarts through `workflow.mjs start <workflow> --card <id> --engine <engine> --restart` after releasing the prior lease with `stop`.
 
 Workflows may set `telemetryDirectory` to one safe directory name. The host freezes that value on start and writes under `telemetry/<telemetryDirectory>/` on the first enabled record. Rows include the configured value. Standard card runs and the shipped `discovery` workflow use the flat layout by default.
@@ -58,10 +60,12 @@ A telemetry-disabled resume appends a `reopen` row when an existing retained led
 ## Tokens
 
 ```json
-"tokens": {
-  "read": { "value": 163531, "source": "measured" },
-  "cached": { "value": 5378655, "source": "measured" },
-  "written": { "value": 25924, "source": "measured" }
+{
+  "tokens": {
+    "read": { "value": 163531, "source": "measured" },
+    "cached": { "value": 5378655, "source": "measured" },
+    "written": { "value": 25924, "source": "measured" }
+  }
 }
 ```
 
@@ -80,6 +84,14 @@ A sum is `estimated` when any summed entry is. Unknown entries are never counted
 No cost in currency is stored in a record.
 
 ## Reading the runs
+
+For consumers that expect a single JSON document, run the installed workflow capability's history reader from the project checkout and replace the example run ID:
+
+```bash
+node .claude/skills/pair-capability-workflow/scripts/workflow.mjs telemetry read --run quick-627
+```
+
+The root object has `instances` (each with an `instance` ID and its `rows`) and `issues` (reported read or lineage problems). Omit `--run` for all available runs. The reader leaves the ledger files intact.
 
 The skill `/pair-capability-analyze-workflow-runs` reports cost, time, passes, comparisons and trends. It reads flat and configured retained ledgers alongside available legacy history. Use `--card <id>` for card-associated history or `--workflow brainstorm` for free-theme brainstorming. Use `--runs <dir>` to restrict analysis to a legacy tree or `--working <dir>` to analyze a different working area. Legacy statuses and missing token measurements are normalized in memory. Reports identify restarts and reconstructed history separately.
 
@@ -105,6 +117,10 @@ Prices are never invented or downloaded. Without a row for the model, tokens are
 
 3. Keep the four reports. Inventory is the dry run. The second import should show `imported: 0`. Verify that `skipped` is zero for the sources to be parked. Review every live, unreadable, conflicting or mismatched entry and keep its execution tree accessible until it verifies. Verification reconciles the source checksum, byte length, record count and lineage against the retained file.
 4. Compare existing `records.jsonl`, `session.jsonl` and other standalone telemetry with the restored backup. Run the analyzer and save a report for the planned closed-card selection. Keep the verified backup and source ledgers available through validation.
+
+## Routing decisions
+
+A step with a `when` records why it ran or was skipped, in `state.json` under `decisions` (by step id, append-only) and, with telemetry on, as an optional `decision` field of its `step` row (a step passed over by `when` gets a `skipped` row with no tokens, not counted in the run totals). It holds the loop `round`, the `attempt`, the outcome (`true`, `false` or `unknown`) and the predicate tree with each leaf's result. An output leaf names the producer, the field and the value seen, or `missing` with the reason (`producer skipped`, `field absent`). Only declared card keys and declared scalar outputs are recorded; strings are cut at 80 characters with an `…` marker. Decisions are read back on resume, never recomputed. An include skipped by its `when` records one decision (on its entry step); each skipped member names the include and that decision. A retried step keeps one decision per attempt. The monitor (skip detail) and `analyze.mjs decisions` show the same one-line text. The field is additive: no schema bump.
 
 ## Park closed-card execution files
 

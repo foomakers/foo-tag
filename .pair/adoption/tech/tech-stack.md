@@ -59,7 +59,7 @@ This document defines the **validated technology stack decisions** for the proje
 
 - ESLint v9.39 with typescript-eslint v8.72 and Prettier v3.6, through the shared packages `@learnn/eslint-config`, `@learnn/prettier-config` and `@learnn/ts-config` (`tools/`).
 - husky v9.1 is adopted for Git hooks.
-- `@foomakers/pair-cli` v0.5 is a dev dependency for the pair knowledge base and skills.
+- `@foomakers/pair-cli` v0.6.0 is a dev dependency for the pair knowledge base and skills.
 
 ## Release
 

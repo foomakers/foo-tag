@@ -21,6 +21,12 @@
         "codex": "codex-insane",
         "claude": "economico-claude"
       }
+    },
+    "discovery": {
+      "configuration": {
+        "codex": "codex-insane",
+        "claude": "discovery-claude"
+      }
     }
   }
 }

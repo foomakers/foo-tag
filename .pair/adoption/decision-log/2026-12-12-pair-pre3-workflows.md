@@ -47,3 +47,22 @@ The old watch script has no equivalent CLI flag in this release. Re-run a named 
 ## Adoption Impact
 
 Use `pnpm pair-run:full:astra --filter "user story,bug"` for the Astra batch. Use `--root <epic>` to select the direct children of one epic. The workflow definitions and model configurations live under `adoption/tech/`.
+
+## Stable v0.6.0 follow-up (2026-12-31)
+
+The CLI and KB must both use stable v0.6.0. The obsolete pre.3 release tarball no longer installs. Discovery uses one `each: cards` include around refinement and task planning, so each produced Draft story has a single ordered child run. Pair v0.6.0 scopes the aliases of included workflows; a root `judge` or `build` alias does not configure that include. Do not declare unused aliases on discovery, since that would allow a valid-looking configuration to silently run the wrong model. For discovery use `discovery-claude`, `discovery-codex` (economical optional profiles), or the existing default `codex-insane`.
+
+Custom discovery configurations should set the included step IDs explicitly. This keeps their precedence and effort visible in the native Pair dry run. For example:
+
+```yaml
+version: 1
+name: discovery-custom
+defaults: { engine: codex, model: gpt-6.1-terra, effort: medium }
+steps:
+  refine/refine: { model: gpt-6.2-sol, effort: high }
+  refine/tasks: { model: gpt-6.1-terra, effort: medium }
+```
+
+The validator deliberately refuses the unscoped form `aliases.judge` or `aliases.build` for discovery instead of accepting it and ignoring it. Normal inline refinement, full and delivery workflows still support their `build` and `judge` aliases. Their economical profiles do not need discovery-only step overrides. `claude-full` and `codex-full` also use these two inline aliases; the old include-scoped configuration was invalid with the adopted inline `full` workflow. No default engine/model change or weakening of the project classification and review gates.
+
+Use `pnpm pair-config:check` for the offline configuration regression and `pnpm exec pair-cli run discovery --engine codex --config discovery-codex --card <root> --dry-run` to inspect the exact resolved engines and settings without launching workers.
