@@ -141,7 +141,11 @@ export class PersonalSubscriptionSessions {
     )
       return 'sign-in-required'
     const completed = await login.run(prompt, signal)
-    return completed && !signal.aborted && this.now() < login.expiresAt
+    const current = await verifiedPersonalMember(this.stores, scope)
+    return completed &&
+      !signal.aborted &&
+      this.now() < login.expiresAt &&
+      current === attempt.generation
       ? 'completed'
       : 'unavailable'
   }

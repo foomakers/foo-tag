@@ -1,5 +1,5 @@
 import type { AllowlistStore, IdentityLinkStore } from '@learnn/shared'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import {
   PersonalSubscriptionSessions,
   type PersonalSubscriptionDriver,
@@ -51,14 +51,29 @@ function fixture() {
 }
 
 function fakeDriver() {
-  const stop = vi.fn(async () => true)
-  const run = vi.fn(async (_prompt: string, _signal: AbortSignal) => true)
-  const signIn = vi.fn<PersonalSubscriptionDriver['signIn']>(async () => ({
-    expiresAt: 90_000,
-    run,
-    disconnect: stop,
-  }))
-  return { signIn, run, stop }
+  const calls = { signIn: 0, run: [] as string[], stop: 0 }
+  const behavior: {
+    stop: () => Promise<boolean>
+    run: (prompt: string, signal: AbortSignal) => Promise<boolean>
+    signIn: () => ReturnType<PersonalSubscriptionDriver['signIn']>
+  } = {
+    stop: async () => true,
+    run: async (_prompt: string, _signal: AbortSignal) => true,
+    signIn: async () => ({ expiresAt: 90_000, run, disconnect: stop }),
+  }
+  const stop = async () => {
+    calls.stop++
+    return behavior.stop()
+  }
+  const run = async (prompt: string, signal: AbortSignal) => {
+    calls.run.push(prompt)
+    return behavior.run(prompt, signal)
+  }
+  const signIn: PersonalSubscriptionDriver['signIn'] = async () => {
+    calls.signIn++
+    return behavior.signIn()
+  }
+  return { signIn, run, stop, calls, behavior }
 }
 
 it('defaults to unavailable and refuses missing, ambiguous or mismatched members', async () => {
@@ -73,7 +88,7 @@ it('defaults to unavailable and refuses missing, ambiguous or mismatched members
   )
   makeAmbiguous()
   await expect(sessions.connect(alice)).resolves.toBe('sign-in-required')
-  expect(codex.signIn).not.toHaveBeenCalled()
+  expect(codex.calls.signIn).toBe(0)
 })
 
 it('keeps providers, members and runs distinct and spends each grant once', async () => {
@@ -93,10 +108,10 @@ it('keeps providers, members and runs distinct and spends each grant once', asyn
     Promise.all([sessions.run(alice, 'first'), sessions.run(alice, 'second')]),
   ).resolves.toEqual(['completed', 'sign-in-required'])
   await expect(sessions.run(claude, 'claude')).resolves.toBe('completed')
-  expect(codex.run.mock.calls.map(([input]) => input)).toEqual(['first'])
-  expect(native.run.mock.calls.map(([input]) => input)).toEqual(['claude'])
-  expect(codex.stop).toHaveBeenCalledTimes(1)
-  expect(native.stop).toHaveBeenCalledTimes(1)
+  expect(codex.calls.run).toEqual(['first'])
+  expect(native.calls.run).toEqual(['claude'])
+  expect(codex.calls.stop).toBe(1)
+  expect(native.calls.stop).toBe(1)
 })
 
 it.each(['advance', 'relink', 'deny'] as const)(
@@ -108,8 +123,8 @@ it.each(['advance', 'relink', 'deny'] as const)(
     await expect(sessions.connect(alice)).resolves.toBe('connected')
     identity[invalidate]()
     await expect(sessions.run(alice, 'offline')).resolves.toBe('sign-in-required')
-    expect(codex.run).not.toHaveBeenCalled()
-    expect(codex.stop).toHaveBeenCalledOnce()
+    expect(codex.calls.run).toEqual([])
+    expect(codex.calls.stop).toBe(1)
   },
 )
 
@@ -119,10 +134,10 @@ it('discards a private login that finishes after disconnect', async () => {
   const registered = Promise.withResolvers<void>()
   const credential =
     Promise.withResolvers<Awaited<ReturnType<PersonalSubscriptionDriver['signIn']>>>()
-  codex.signIn.mockImplementation(async () => {
+  codex.behavior.signIn = async () => {
     registered.resolve()
     return credential.promise
-  })
+  }
   const sessions = new PersonalSubscriptionSessions(stores, { codex }, now)
   const binding = sessions.connect(alice)
   await registered.promise
@@ -131,7 +146,7 @@ it('discards a private login that finishes after disconnect', async () => {
   credential.resolve({ expiresAt: 90_000, run: codex.run, disconnect: codex.stop })
   await expect(binding).resolves.toBe('sign-in-required')
   await expect(disconnected).resolves.toBe('disconnected')
-  expect(codex.stop).toHaveBeenCalledOnce()
+  expect(codex.calls.stop).toBe(1)
 })
 
 it('aborts an in-flight run on disconnect and suppresses late success', async () => {
@@ -139,10 +154,10 @@ it('aborts an in-flight run on disconnect and suppresses late success', async ()
   const codex = fakeDriver()
   const launched = Promise.withResolvers<AbortSignal>()
   const result = Promise.withResolvers<boolean>()
-  codex.run.mockImplementation(async (_prompt, signal) => {
+  codex.behavior.run = async (_prompt, signal) => {
     launched.resolve(signal)
     return result.promise
-  })
+  }
   const sessions = new PersonalSubscriptionSessions(stores, { codex }, now)
   await sessions.connect(alice)
   const run = sessions.run(alice, 'offline')
@@ -151,16 +166,37 @@ it('aborts an in-flight run on disconnect and suppresses late success', async ()
   expect(signal.aborted).toBe(true)
   result.resolve(true)
   await expect(run).resolves.toBe('unavailable')
-  expect(codex.stop).toHaveBeenCalledOnce()
+  expect(codex.calls.stop).toBe(1)
 })
 
 it('reports unconfirmed cleanup and refuses to reopen that slot', async () => {
   const { stores, now } = fixture()
   const codex = fakeDriver()
-  codex.stop.mockRejectedValue(new Error('private provider diagnostics'))
+  codex.behavior.stop = async () => {
+    throw new Error('private provider diagnostics')
+  }
   const sessions = new PersonalSubscriptionSessions(stores, { codex }, now)
   await sessions.connect(alice)
   await expect(sessions.run(alice, 'offline')).resolves.toBe('cleanup-unconfirmed')
   await expect(sessions.connect(alice)).resolves.toBe('unavailable')
-  expect(codex.signIn).toHaveBeenCalledOnce()
+  expect(codex.calls.signIn).toBe(1)
+})
+
+it('refuses a completed result if the member loses their identity while the run is active', async () => {
+  const identity = fixture()
+  const codex = fakeDriver()
+  const launched = Promise.withResolvers<void>()
+  const result = Promise.withResolvers<boolean>()
+  codex.behavior.run = async () => {
+    launched.resolve()
+    return result.promise
+  }
+  const sessions = new PersonalSubscriptionSessions(identity.stores, { codex }, identity.now)
+  await sessions.connect(alice)
+  const run = sessions.run(alice, 'offline')
+  await launched.promise
+  identity.relink()
+  result.resolve(true)
+  await expect(run).resolves.toBe('unavailable')
+  expect(codex.calls.stop).toBe(1)
 })
