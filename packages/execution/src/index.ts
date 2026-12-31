@@ -270,3 +270,13 @@ export {
   settleWorkspace,
   type WorkspaceSettlement,
 } from './repository-workspace/settle-workspace.js'
+export {
+  claudeSubscriptionLogin,
+  type PrivateClaudeTerminal,
+} from './personal-subscriptions/claude-sign-in.js'
+export { codexLoopbackSignIn } from './personal-subscriptions/codex-loopback.js'
+export {
+  type CodexRegistration,
+  type LaunchCodexPlan,
+} from './personal-subscriptions/codex-sign-in.js'
+export { runPersonalWorkspace } from './personal-subscriptions/workspace.js'

@@ -218,3 +218,76 @@ it.skipIf(!enabled)(
   },
   60_000,
 )
+
+it.skipIf(!enabled)(
+  'isolates the workspace-only personal profile from both provider homes on Linux',
+  async () => {
+    const image = process.env['PI_IMAGE']
+    if (!image) throw new Error('Gate B requires PI_IMAGE')
+    const result = await execFileAsync('docker', ['image', 'inspect', '--format', '{{.Id}}', image])
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'personal-boundary-'))
+    const database = join(root, 'service.sqlite')
+    const jobs = ['claude-code', 'codex'].map(provider => ({
+      home: join(root, provider + '-home'),
+      workspace: join(root, provider + '-workspace'),
+    }))
+    const lifecycle = new DockerLifecycle(new IsolationRuntime(undefined, database))
+    const ids: string[] = []
+    try {
+      await writeFile(database, 'fake database')
+      for (const job of jobs) {
+        await mkdir(job.home, { mode: 0o700 })
+        await mkdir(job.workspace)
+        await chmod(job.workspace, 0o777)
+        await writeFile(join(job.home, 'canary-before'), 'fake login before startup', {
+          mode: 0o600,
+        })
+        const { id } = await lifecycle.start({
+          purpose: 'personal-workspace',
+          image: result.stdout.trim(),
+          workspaceDir: job.workspace,
+          trustedHome: job.home,
+          sockets: [],
+          command: ['node', '-e', 'process.stdin.resume()'],
+        })
+        ids.push(id)
+      }
+      for (const job of jobs) {
+        await writeFile(join(job.home, 'canary-after'), 'fake login after startup', { mode: 0o600 })
+      }
+      for (const [index, id] of ids.entries()) {
+        const appearance = await probe(
+          id,
+          `
+          const fs = require('node:fs')
+          fs.writeFileSync('/workspace/own', 'job ' + process.argv[1])
+          const forbidden = process.argv.slice(2)
+          if (forbidden.some(path => fs.existsSync(path))) throw new Error('unexpected mount')
+          if (fs.readFileSync('/proc/1/environ', 'utf8').includes('ACCESS_TOKEN=')) throw new Error('secret environment')
+          console.log(fs.readFileSync('/workspace/own', 'utf8'))
+        `,
+          String(index),
+          database,
+          '/run/model.sock',
+          '/run/cred.sock',
+          '/run/egress-proxy.sock',
+          ...jobs.flatMap(job => [
+            job.workspace,
+            join(job.home, 'canary-before'),
+            join(job.home, 'canary-after'),
+          ]),
+        )
+        expect(appearance).toBe('job ' + index)
+        expect(await readFile(join(jobs[index]!.workspace, 'own'), 'utf8')).toBe(appearance)
+      }
+    } finally {
+      await Promise.all(ids.map(id => lifecycle.stop(id)))
+      await rm(root, { recursive: true, force: true })
+    }
+    for (const id of ids) {
+      const remaining = await execFileAsync('docker', ['ps', '-aq', '--filter', `id=${id}`])
+      expect(remaining.stdout.trim()).toBe('')
+    }
+  },
+  90_000,
+)

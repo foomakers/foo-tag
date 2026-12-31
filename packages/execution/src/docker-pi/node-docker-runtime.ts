@@ -214,6 +214,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
     if (!(await hostCheck('database', stat(database))).isFile())
       throw new Error('database probe target must be a file')
     const workspace = await hostCheck('workspace', realpath(spec.workspaceDir))
+    const trustedHome = await this.verifyPersonalWorkspacePaths(spec, workspace)
     const databaseRelative = relative(workspace, database)
     if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
       throw new Error('database is inside the mounted workspace')
@@ -232,7 +233,27 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       throw new Error('proxies must use distinct sockets')
     }
     const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
-    await this.probeAndCleanUp(id, { database, workspace: sibling, egress: egressPath(spec) })
+    await this.probeAndCleanUp(id, {
+      database,
+      workspace: sibling,
+      egress: egressPath(spec),
+      trustedHome,
+    })
+  }
+
+  private async verifyPersonalWorkspacePaths(
+    spec: ContainerSpec,
+    workspace: string,
+  ): Promise<string | undefined> {
+    if (spec.purpose !== 'personal-workspace') return undefined
+    const trustedHome = await realpath(spec.trustedHome)
+    if (
+      workspace !== spec.workspaceDir ||
+      trustedHome !== spec.trustedHome ||
+      !(await stat(trustedHome)).isDirectory()
+    )
+      throw new Error('personal workspace and provider home must be separate canonical directories')
+    return trustedHome
   }
 
   private async probeAndCleanUp(id: string, targets: ProbeTargets): Promise<void> {

@@ -5,6 +5,7 @@ export interface ProbeTargets {
   readonly workspace: string
   /** Path of the egress socket in the container, when it has one. */
   readonly egress?: string | undefined
+  readonly trustedHome?: string | undefined
 }
 
 // Executed by Node in the job container before pi receives any input.
@@ -53,6 +54,7 @@ export async function runIsolationSelfTest(
     ['network', networkProbe],
     ['database', pathProbe, targets.database],
     ['workspace', pathProbe, targets.workspace],
+    ...(targets.trustedHome ? [['provider-home', pathProbe, targets.trustedHome] as const] : []),
     ...(targets.egress ? [['egress', egressProbe, targets.egress] as const] : []),
   ] as const
   for (const [check, script, ...paths] of probes) {
