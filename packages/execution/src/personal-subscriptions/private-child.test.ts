@@ -1,0 +1,54 @@
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { spawnPrivateNativeProcess } from './private-child.js'
+import { nativeCodexHost } from './native-provider-host.js'
+
+it('does not inherit an ambient process credential, argv override or cwd', async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'ft-private-')))
+  const previous = process.env['FOOTAG_AMBIENT_TOKEN']
+  process.env['FOOTAG_AMBIENT_TOKEN'] = 'synthetic ambient'
+  try {
+    const child = await spawnPrivateNativeProcess({
+      binary: await realpath(process.execPath),
+      home,
+      args: [
+        '-e',
+        'console.log(JSON.stringify({ cwd: process.cwd(), tokenPresent: !!process.env.ACCESS_TOKEN, ambientPresent: !!process.env.FOOTAG_AMBIENT_TOKEN }))',
+      ],
+      provider: 'codex',
+      codexToken: 'synthetic plan secret',
+      signal: new AbortController().signal,
+    })
+    child.close()
+    const output: string[] = []
+    for await (const line of child.lines) output.push(line)
+    expect(await child.wait()).toBe(0)
+    expect(output).toEqual([
+      JSON.stringify({ cwd: home, tokenPresent: true, ambientPresent: false }),
+    ])
+    expect(output.join('')).not.toContain('synthetic plan secret')
+    await child.terminate()
+  } finally {
+    if (previous === undefined) delete process.env['FOOTAG_AMBIENT_TOKEN']
+    else process.env['FOOTAG_AMBIENT_TOKEN'] = previous
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it('refuses the native launcher before any process or login when isolation is unverified', async () => {
+  let signIns = 0
+  const host = nativeCodexHost(
+    { binary: '/nonexistent', home: '/nonexistent', verifyIsolation: async () => false },
+    async () => {
+      signIns++
+      return undefined
+    },
+    async () => undefined,
+  )
+  await expect(host.version(new AbortController().signal)).rejects.toThrow(
+    'Private provider domain unavailable',
+  )
+  expect(signIns).toBe(0)
+})

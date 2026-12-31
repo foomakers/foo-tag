@@ -192,3 +192,4 @@ export {
   type PersonalSubscriptionLogin,
   type PersonalSubscriptionScope,
 } from './personal-subscription.js'
+export { bindPersonalProviderDriver } from './personal-provider-driver.js'

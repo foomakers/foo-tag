@@ -280,3 +280,18 @@ export {
   type LaunchCodexPlan,
 } from './personal-subscriptions/codex-sign-in.js'
 export { runPersonalWorkspace } from './personal-subscriptions/workspace.js'
+export {
+  openClaudeBrokeredRun,
+  pinnedClaudeCodeVersion,
+  type BrokeredClaudeTerminal,
+} from './personal-subscriptions/claude-broker-run.js'
+export {
+  openCodexBrokeredRun,
+  pinnedCodexVersion,
+  type BrokeredCodexHost,
+} from './personal-subscriptions/codex-broker-run.js'
+export {
+  nativeClaudeTerminal,
+  nativeCodexHost,
+} from './personal-subscriptions/native-provider-host.js'
+export { type PersonalRunOwner } from './personal-subscriptions/workspace-broker.js'
