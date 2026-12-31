@@ -1,6 +1,6 @@
 # Personal subscriptions in Docker
 
-[#217](https://github.com/foomakers/foo-tag/issues/217) covers personal subscriptions. PR #218 delivers offline work while activation is pending. The evidence below uses synthetic identities and material.
+[#217](https://github.com/foomakers/foo-tag/issues/217) covers personal subscriptions. PR #218 adds the disabled implementation and offline evidence. The shared service offers neither personal provider. All tests use synthetic identities and material.
 
 ## Provider feasibility
 
@@ -18,7 +18,19 @@ The owner confirmed FooTag is open source. The shared Slack service queues jobs 
 
 Submit the documented interest form to clarify whether OpenAI treats this shared deployment as covered by the self-hosted VM flow or as a remotely hosted app. If OpenAI confirms the OSS path applies, use its documented registration and per-user plan-usage consent. If OpenAI directs this deployment to the hosted partner track, obtain access for this application and explicit ChatGPT plan-usage approval before offering it. App-server's own account and device-code login is excluded for hosted services. The OSS guide's separate app-server integration uses a SIWC access token for Responses inference. Verify that token custody and the app-server process stay outside every repository tool before adopting it. [Quickstart](https://developers.openai.com/siwc/quickstart), [Usage policy](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt#usage-policy-and-terms), [Codex app-server integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
 
-The Docker runner gives the agent a workspace and scoped proxy sockets. A real personal login would need its own trusted domain and provider-approved egress. Same-user permission checks and a shell sandbox alone provide insufficient isolation for a CLI that also owns direct file tools. The synthetic Linux permissions result recorded on the card establishes file ownership behavior only. Hosted feasibility remains open for both providers.
+## Disabled implementation
+
+Collaboration checks the allowlist and both directions of the current member link. Session scopes the sign-in to the member, channel, provider and run. It rechecks the link at start, consumes the grant once and aborts on expiry or disconnect. Provider diagnostics stay behind the private interfaces.
+
+- **Codex.** The OSS adapter binds the callback to the original loopback request with state, nonce and PKCE. It verifies the signed ID token with OpenAI's published keys, requires plan-use scopes, and rejects changes to the selected account or registration. It supplies the access token to a trusted Codex app-server launcher configured for the Responses API. Disconnect invalidates local use and attempts documented refresh-token revocation. A fresh sign-in is required for another run. [Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [Accounts and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [Codex app-server integration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
+- **Claude Code.** The adapter orchestrates `claude auth login`, `claude auth status` and `claude auth logout` through a private terminal port. It accepts the Claude account auth status for that run and reports when local teardown or native logout could not be confirmed. [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference).
+- **Docker.** The workspace-only profile requires a local image digest and separate canonical paths for the workspace and trusted provider home. It mounts only the workspace, denies networking and removes the container before a failed admission can attach. The broker-facing channel opens after inspection and denial probes. Provider credentials and all organization proxy sockets stay outside this container.
+
+### Remaining before shared deployment
+
+1. **Codex.** Confirm the OpenAI eligibility track for this shared Slack and EC2 installation. Implement the supported handoff from each member's private sign-in to the runner. For the OSS VM path this includes protected per-member/client/workspace credential transfer and distinct stable host IDs. The published VM transfer has limited host-level attribution and revocation. Record how this deployment will meet attribution and disconnect requirements before using it.
+2. **Claude Code.** Record Anthropic Commercial Terms acceptance and any required agreement. Supply the per-member private terminal and destruction of its provider home. Prove that the unmodified pinned CLI can use a personal account under the hosted conditions and that the auth status identifies an eligible personal subscription.
+3. **Both providers.** Supply the trusted launcher and endpoint-scoped egress, and broker every workspace action into the verified Docker profile. Verify that the pinned provider binaries cannot bypass the broker through direct tools, CLI subprocesses, hooks, plugins, MCP, inherited environment or filesystem access. Obtain independent review before driver registration. Run the Slack acceptance plan after explicit authorization.
 
 ## Offline operation and rollback
 
@@ -29,19 +41,18 @@ PI_ISOLATION_INTEGRATION=1 PI_IMAGE=learnn-pi:1.4.0 \
   pnpm --filter @learnn/execution test isolation.integration.test.ts
 ```
 
-The contract checks the current channel allowlist and two-way verified identity link before binding a simulated sign-in to one member, provider and run. Start a fresh sign-in for each new run. An expired sign-in, changed link, lookup outage or disconnect requires fresh sign-in. Disconnect removes the pending in-memory record, invalidates an overlapping admission and refuses sign-in evidence issued earlier for that scope. Status results are generic on refusal. Synthetic provider account IDs exist only inside the fixture.
+Run the provider and workspace contracts with `pnpm --filter @learnn/execution test personal-subscriptions personal-workspace.test.ts`. Use fake provider identities and tokens. The loopback tests open only a local listener and substitute a fake provider transport. An expired sign-in, changed link, lookup outage or disconnect requires fresh sign-in. If cleanup is unconfirmed, leave the affected run unavailable and use the provider's account settings to revoke access.
 
-The tests make no provider calls and consume no provider allowance. Both personal routes remain unavailable, including when the provider or its limit is unavailable. There is no personal session database, billing state or setting to migrate. To roll back the offline delivery, revert its test and documentation changes. Use the existing environment settings for any separate, deliberate move to an approved org API model.
+The tests make no provider calls and consume no provider allowance. Both personal routes remain unavailable, including when the provider or its limit is unavailable. There is no personal session database, billing state or setting to migrate. To roll back the disabled increment, deploy the previous version. No personal provider data migration is required. Use the existing environment settings for any separate, deliberate move to an approved org API model.
 
 ## Offline evidence
 
-| Check                      | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Synthetic session contract | Eleven cases passed. Coverage includes disconnect of one provider while a second provider remains usable for the same member and run. The Session start contract opens two concurrent Docker jobs with distinct workspaces through an in-memory Docker runtime. Mismatched and revoked scopes open neither a job nor a model lease.                                                                                                                        |
-| Linux Docker integration   | Passed on Ubuntu 24.04 ARM64, Docker 29.5.2, Node 24.15.0 and pi 1.4.0. Two overlapping jobs read and wrote their own workspaces, with no access to the sibling workspace, service database or host login canaries created before and after startup. A fake dialer recorded only allowlisted requests. Both jobs denied OpenAI and Anthropic sign-in and API destinations through their egress sockets. Teardown removed both containers and the fixtures. |
-| Existing execution guards  | Twenty-seven tests passed across subscription policy, sandbox start planning and Claude Code model proxy refusal.                                                                                                                                                                                                                                                                                                                                          |
-
-The Docker test exercises the existing FooTag profile using a stand-in. Security review must still use the exact deployed isolation profile and pinned provider binaries, covering built-in file tools, shell, hooks, MCP, process and environment visibility, and late-created files with synthetic canaries. Provider login and real usage attribution remain pending.
+| Check | Offline result |
+| --- | --- |
+| Provider protocol contracts | Fake network and terminal tests cover callback replay, signed identity and scope validation, registration and account switching, expiry, native auth status checks, command selection, outages and disconnect. |
+| Session contracts | Fake drivers exercise member, link generation, channel, provider and run scoping, single use, cancellation during sign-in or an active run, failure without fallback and unconfirmed cleanup. |
+| Linux Docker integration | Both isolation tests passed on Ubuntu 24.04 ARM64, Docker 29.5.2 and pi image `learnn-pi:1.4.0` (`0034809be198`). Concurrent jobs wrote their own workspaces. The workspace-only containers had no proxy sockets, shared database, provider homes, pre/post-start login canaries or token in the container environment. Both containers were removed. |
+| Pinned provider execution and live acceptance | Pending. The Docker tests use stand-ins. No provider sign-in, model call, billing check or Slack live acceptance ran. |
 
 ## Slack live acceptance plan
 

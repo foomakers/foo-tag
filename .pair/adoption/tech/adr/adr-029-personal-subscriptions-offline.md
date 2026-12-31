@@ -24,6 +24,18 @@ Use the synthetic prototype. Collaboration resolves the current allowlisted memb
 
 Both providers stay disabled. Retain the agent catalogue and subscription refusals in [ADR-024](./adr-024-agents-plugin-model.md) and [ADR-028](./adr-028-environment-subscriptions.md). Launch requires a supported authentication path for the actual deployment, any applicable provider approvals, verified isolation of every repository tool in the deployed Linux profile, and separately authorized live Slack acceptance. The [provider feasibility assessment](../../../../docs/personal-subscriptions.md#provider-feasibility) records the eligibility and evidence still needed. Session reuse also requires a reviewed provider-supported persistence design.
 
+## Disabled implementation
+
+The owner approved offline development of the provider components on [#217](https://github.com/foomakers/foo-tag/issues/217). The production service has no personal provider driver. A request cannot enable one through a stored setting, command or environment variable.
+
+- Collaboration verifies the current two-way membership link. Session binds a fresh sign-in to the member, channel, provider and run, consumes it once, aborts on disconnect or expiry and waits for cleanup before releasing the scope.
+- Codex uses the OSS Sign in with ChatGPT loopback protocol on the member's own host. The adapter verifies the issuer, token signature, returned registration and consent. Access is single-run. Disconnect clears local credentials and calls the provider's revocation endpoint. Any registration metadata used to sign in again must stay bound to its verified member and account.
+- Claude Code uses its published native sign-in, status and logout commands in a dedicated private terminal. The adapter refuses other reported auth methods for this subscription flow. The published binary retains its authentication options in the terminal. FooTag needs a supported, per-member terminal implementation with private credential storage and destruction.
+- The separate repository workspace container starts from a pinned local image with network disabled. Only the workspace is mounted. It has no provider, model, connector or egress proxy socket. It must pass Docker inspection and in-container denial probes before a broker can attach. Provider authentication and inference belong to separate trusted processes.
+- Provider connectivity requires an approved endpoint policy in that trusted domain and an authenticated broker that scopes **every** workspace tool request to its job. The trusted launcher, broker and policy are prerequisites for driver registration. The existing organization-paid routes cannot satisfy a personal subscription request.
+
+The workspace profile and protocol adapters can be verified offline. Review of the complete provider and tool boundary is still required before registering a driver. Current production refusals remain in force.
+
 ## Consequences
 
 Offline evidence can establish scope checks, expiration, invalidation and the existing Docker profile's behavior. Provider account binding, billing, revocation, and the candidate trusted CLI domain still need live or pinned-provider evidence as applicable.
