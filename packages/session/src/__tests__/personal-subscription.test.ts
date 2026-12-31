@@ -282,6 +282,29 @@ describe('offline personal subscription sign-in', () => {
     })
   })
 
+  it('keeps the other provider connected for the same member and run on disconnect', async () => {
+    const { sessions } = setup()
+    const otherProvider = { ...claude, provider: 'codex' } as const
+    const otherSignIn = {
+      ...codexSignIn,
+      accountId: claude.accountId,
+      runId: claude.runId,
+      providerAccountId: 'synthetic-codex-alice',
+    }
+    expect(
+      await Promise.all([
+        sessions.connect(claude, claudeSignIn),
+        sessions.connect(otherProvider, otherSignIn),
+      ]),
+    ).toEqual([true, true])
+    sessions.disconnect(claude)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
+    expect(await sessions.take(otherProvider)).toEqual({
+      status: 'synthetic',
+      providerAccountId: otherSignIn.providerAccountId,
+    })
+  })
+
   it('disconnects an in-flight connection and permits a fresh sign-in', async () => {
     const { sessions } = setup()
     const connecting = sessions.connect(claude, claudeSignIn)

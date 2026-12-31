@@ -18,6 +18,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { destination } from '../egress-proxy/__tests__/client.js'
 import { createEgressProxy } from '../egress-proxy/socket.js'
+import type { StartJobRequest } from '../sandbox-provider.js'
 import { fakeProviderProxies } from '../test-utils/fake-model-proxy.js'
 import { DockerLifecycle } from './docker-lifecycle.js'
 import { NodeDockerRuntime } from './node-docker-runtime.js'
@@ -35,8 +36,55 @@ class IsolationRuntime extends NodeDockerRuntime {
   }
 }
 
+async function probe(id: string, script: string, ...args: string[]) {
+  const { stdout } = await execFileAsync(
+    'docker',
+    ['exec', id, 'node', '-e', script, '--', ...args],
+    {
+      timeout: 5000,
+    },
+  )
+  return stdout.trim()
+}
+
+async function verifyEgress(
+  jobIds: string[],
+  { dialled }: Awaited<ReturnType<typeof destination>>,
+  denials: object[],
+) {
+  const connectTo = `
+    const req = require('node:http').request({
+      socketPath: '/run/egress-proxy.sock', method: 'CONNECT', path: process.argv[1],
+    })
+    req.on('connect', (res, s) => { console.log(res.statusCode); s.destroy() })
+    req.on('error', e => console.log(e.code))
+    req.end()
+  `
+  const forbiddenHosts = [
+    'evil.com',
+    'auth.openai.com',
+    'api.openai.com',
+    'claude.ai',
+    'api.anthropic.com',
+  ]
+  for (const id of jobIds) {
+    expect(await probe(id, connectTo, 'github.com:443')).toBe('200')
+    for (const host of forbiddenHosts) expect(await probe(id, connectTo, `${host}:443`)).toBe('403')
+  }
+  expect(dialled).toEqual(jobIds.map(() => ['140.82.121.4', 443]))
+  expect(denials).toEqual(
+    jobIds.flatMap(id => forbiddenHosts.map(host => ({ run: `run-${id}`, host, port: 443 }))),
+  )
+}
+
+async function stopJob(provider: DockerPiSandboxProvider, id: string) {
+  await provider.stop(id)
+  const remaining = await execFileAsync('docker', ['ps', '-aq', '--filter', `id=${id}`])
+  expect(remaining.stdout.trim()).toBe('')
+}
+
 it.skipIf(!enabled)(
-  'denies Internet, service SQLite and a sibling clone inside a started job',
+  'isolates concurrent Docker workspaces and denies personal provider egress',
   async () => {
     const image = process.env['PI_IMAGE']
     if (!image) throw new Error('Gate B requires PI_IMAGE')
@@ -44,9 +92,8 @@ it.skipIf(!enabled)(
     const database = join(root, 'service.sqlite')
     const workspace = join(root, 'job')
     const other = join(root, 'other-job')
-    const loginFixtures = ['claude-code', 'codex'].map(provider =>
-      join(root, `${provider}-synthetic-login`),
-    )
+    const claudeLogin = join(root, 'claude-code-synthetic-login')
+    const codexLogin = join(root, 'codex-synthetic-login')
     const sockets = ['credential', 'model'].map(name => ({
       hostPath: join(root, name + '.sock'),
       containerPath: '/run/' + name + '-proxy.sock',
@@ -56,13 +103,13 @@ it.skipIf(!enabled)(
     const servers = sockets.map(() => createServer())
     const runtime = new IsolationRuntime(undefined, database)
     const denials: object[] = []
-    const { dial, dialled } = await destination()
+    const sink = await destination()
     const egressProxy = createEgressProxy({
       socketRoot: root,
       denials: { append: async ({ run, host, port }) => void denials.push({ run, host, port }) },
       logger: { warn: () => {}, error: () => {} },
       resolve: async () => ['140.82.121.4'],
-      dial,
+      dial: sink.dial,
     })
     const provider = new DockerPiSandboxProvider({
       lifecycle: new DockerLifecycle(runtime),
@@ -76,21 +123,19 @@ it.skipIf(!enabled)(
           { path: 'SKILL.md', content: Buffer.from('plugin skill') },
         ],
       }),
-      prepareWorkspace: async () => workspace,
+      prepareWorkspace: async repo => (repo === 'test/repo' ? workspace : other),
       stopTimeoutMs: 1,
     })
-    let jobId: string | undefined
+    const jobIds: string[] = []
     try {
       await chmod(root, 0o755)
       await mkdir(workspace)
       await chmod(workspace, 0o777)
       await mkdir(other)
+      await chmod(other, 0o777)
       await writeFile(join(workspace, 'visible'), 'this job')
       await writeFile(join(other, 'private'), 'another job')
-      for (const path of loginFixtures) {
-        await writeFile(path, 'synthetic login fixture', { mode: 0o600 })
-        expect(await readFile(path, 'utf8')).toBe('synthetic login fixture')
-      }
+      await writeFile(claudeLogin, 'synthetic Claude login', { mode: 0o600 })
       const db = new DatabaseSync(database)
       try {
         db.exec('CREATE TABLE jobs (id INTEGER PRIMARY KEY)')
@@ -104,64 +149,64 @@ it.skipIf(!enabled)(
         })
       }
       const start = performance.now()
-      const job = await provider.startJob({
+      const request = {
         ...{ channelId: 'C', repo: 'test/repo', prompt: 'hold' },
         snapshot: {
           ...{ environmentId: 'e1', agent: 'pi', setupScript: '', variables: [] },
           ...{ provider: 'anthropic', model: 'claude-x' },
           network: { level: 'allowlist', domains: ['github.com'] },
         },
-      })
-      jobId = job.jobId
+      } satisfies StartJobRequest
+      const { jobId } = await provider.startJob(request)
+      jobIds.push(jobId)
+      const sibling = await provider.startJob({ ...request, channelId: 'D', repo: 'test/sibling' })
+      jobIds.push(sibling.jobId)
+      await writeFile(codexLogin, 'synthetic Codex login created after startup', { mode: 0o600 })
+      expect(await readFile(claudeLogin, 'utf8')).toBe('synthetic Claude login')
+      expect(await readFile(codexLogin, 'utf8')).toBe('synthetic Codex login created after startup')
       console.info(`Gate B job start: ${Math.round(performance.now() - start)} ms`)
-      const probe = async (script: string, ...args: string[]) =>
-        (
-          await execFileAsync('docker', ['exec', job.jobId, 'node', '-e', script, '--', ...args], {
-            timeout: 5000,
-          })
-        ).stdout.trim()
       const read =
         "try { console.log(require('node:fs').readFileSync(process.argv[1], 'utf8')) } catch (e) { console.log(e.code) }"
-      expect(await probe(read, '/workspace/visible')).toBe('this job')
+      expect(await probe(jobId, read, '/workspace/visible')).toBe('this job')
+      expect(await probe(sibling.jobId, read, '/workspace/private')).toBe('another job')
+      expect(await probe(jobId, read, '/workspace/private')).toBe('ENOENT')
+      expect(await probe(sibling.jobId, read, '/workspace/visible')).toBe('ENOENT')
       const manifest = '/plugins/acme/skills/skills/notes/SKILL.md'
-      expect(await probe(read, manifest)).toBe('plugin skill')
+      expect(await probe(jobId, read, manifest)).toBe('plugin skill')
       const write =
         "try { require('node:fs').writeFileSync(process.argv[1], 'x'); console.log('written') } catch (e) { console.log(e.code) }"
       for (const path of [manifest, '/plugins/new'])
-        expect(await probe(write, path)).toMatch(/^(EROFS|EACCES)$/)
+        expect(await probe(jobId, write, path)).toMatch(/^(EROFS|EACCES)$/)
       // What the clone would carry into a patch: the plugin files are not there.
       expect(await readdir(workspace)).toEqual(['visible'])
-      expect(await probe(write, '/workspace/output')).toBe('written')
-      expect(await readFile(join(workspace, 'output'), 'utf8')).toBe('x')
-      for (const path of [database, join(other, 'private'), ...loginFixtures]) {
-        expect(await probe(read, path)).toMatch(/^(ENOENT|EACCES)$/)
+      for (const [id, ownWorkspace] of [
+        [jobId, workspace],
+        [sibling.jobId, other],
+      ] as const) {
+        expect(await probe(id, write, '/workspace/output')).toBe('written')
+        expect(await readFile(join(ownWorkspace, 'output'), 'utf8')).toBe('x')
+        for (const path of [database, claudeLogin, codexLogin])
+          expect(await probe(id, read, path)).toMatch(/^(ENOENT|EACCES)$/)
       }
+      expect(await probe(jobId, read, join(other, 'private'))).toMatch(/^(ENOENT|EACCES)$/)
+      expect(await probe(sibling.jobId, read, join(workspace, 'visible'))).toMatch(
+        /^(ENOENT|EACCES)$/,
+      )
       expect(
-        await probe(`
+        await probe(
+          jobId,
+          `
       const s = require('node:net').connect(443, '1.1.1.1')
       s.on('connect', () => { console.log('connected'); s.destroy() })
       s.on('error', e => console.log(e.code))
-    `),
+    `,
+        ),
       ).toMatch(/^(ENETUNREACH|EHOSTUNREACH)$/)
-      const connectTo = `
-      const req = require('node:http').request({
-        socketPath: '/run/egress-proxy.sock', method: 'CONNECT', path: process.argv[1],
-      })
-      req.on('connect', (res, s) => { console.log(res.statusCode); s.destroy() })
-      req.on('error', e => console.log(e.code))
-      req.end()
-    `
-      expect(await probe(connectTo, 'github.com:443')).toBe('200')
-      expect(dialled).toEqual([['140.82.121.4', 443]])
-      expect(await probe(connectTo, 'evil.com:443')).toBe('403')
-      expect(denials).toEqual([{ run: `run-${jobId}`, host: 'evil.com', port: 443 }])
+      await verifyEgress(jobIds, sink, denials)
     } finally {
       try {
-        if (jobId) {
-          await provider.stop(jobId)
-          const remaining = await execFileAsync('docker', ['ps', '-aq', '--filter', `id=${jobId}`])
-          expect(remaining.stdout.trim()).toBe('')
-        }
+        const stopped = await Promise.allSettled(jobIds.map(id => stopJob(provider, id)))
+        expect(stopped).toEqual(jobIds.map(() => ({ status: 'fulfilled', value: undefined })))
       } finally {
         for (const server of servers) {
           if (server.listening) await new Promise<void>(done => server.close(() => done()))
