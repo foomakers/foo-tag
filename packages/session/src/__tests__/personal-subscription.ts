@@ -12,6 +12,7 @@ interface SyntheticSignIn {
   accountId: string
   provider: SubscriptionScope['provider']
   runId: string
+  signInGeneration: number
   providerAccountId: string
   expiresAt: number
 }
@@ -23,6 +24,15 @@ interface SubscriptionStores {
 
 function scopeKey({ user, channelId, accountId, provider, runId }: SubscriptionScope) {
   return JSON.stringify([user.teamId, user.userId, channelId, accountId, provider, runId])
+}
+
+function isFor(evidence: SyntheticSignIn, scope: SubscriptionScope, signInGeneration: number) {
+  return (
+    evidence.accountId === scope.accountId &&
+    evidence.provider === scope.provider &&
+    evidence.runId === scope.runId &&
+    evidence.signInGeneration === signInGeneration
+  )
 }
 
 async function memberGeneration(
@@ -55,15 +65,12 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
   >()
   const spentScopes = new Set<string>()
   const connecting = new Map<string, symbol>()
+  const signInGenerations = new Map<string, number>()
   return {
-    async connect(
-      scope: SubscriptionScope,
-      { accountId, provider, runId, providerAccountId, expiresAt }: SyntheticSignIn,
-    ) {
-      if (accountId !== scope.accountId || provider !== scope.provider || runId !== scope.runId) {
-        return false
-      }
+    async connect(scope: SubscriptionScope, evidence: SyntheticSignIn) {
       const key = scopeKey(scope)
+      if (!isFor(evidence, scope, signInGenerations.get(key) ?? 0)) return false
+      const { providerAccountId, expiresAt } = evidence
       const attempt = Symbol()
       connecting.set(key, attempt)
       const generation = await memberGeneration(stores, scope)
@@ -92,6 +99,7 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
 
     disconnect(scope: SubscriptionScope) {
       const key = scopeKey(scope)
+      signInGenerations.set(key, (signInGenerations.get(key) ?? 0) + 1)
       connecting.delete(key)
       signIns.delete(key)
     },
