@@ -23,7 +23,7 @@ PI_ISOLATION_INTEGRATION=1 PI_IMAGE=learnn-pi:1.4.0 \
   pnpm --filter @learnn/execution test isolation.integration.test.ts
 ```
 
-The contract checks the current channel allowlist and two-way verified identity link before binding a simulated sign-in to one member, provider and run. Start a fresh sign-in for each new run. An expired sign-in, changed link, lookup outage or disconnect requires fresh sign-in. Disconnect removes the pending in-memory record and invalidates an overlapping admission. Status results are generic on refusal. Synthetic provider account IDs exist only inside the fixture.
+The contract checks the current channel allowlist and two-way verified identity link before binding a simulated sign-in to one member, provider and run. Start a fresh sign-in for each new run. An expired sign-in, changed link, lookup outage or disconnect requires fresh sign-in. Disconnect removes the pending in-memory record, invalidates an overlapping admission and refuses sign-in evidence issued earlier for that scope. Status results are generic on refusal. Synthetic provider account IDs exist only inside the fixture.
 
 The tests make no provider calls and consume no provider allowance. Both personal routes remain unavailable, including when the provider or its limit is unavailable. There is no personal session database, billing state or setting to migrate. To roll back the offline delivery, revert its test and documentation changes. Use the existing environment settings for any separate, deliberate move to an approved org API model.
 
@@ -31,7 +31,7 @@ The tests make no provider calls and consume no provider allowance. Both persona
 
 | Check | Result |
 | --- | --- |
-| Synthetic session contract | Nine cases passed covering member and provider binding, single-use sign-in, expiry, link changes, disconnect races and generic outage refusal. The Session start contract opens two concurrent Docker jobs with distinct workspaces through an in-memory Docker runtime. Mismatched and revoked scopes open neither a job nor a model lease. |
+| Synthetic session contract | Ten cases passed covering member and provider binding, single-use sign-in, expiry, link changes, disconnect races, replay after disconnect and generic outage refusal. The Session start contract opens two concurrent Docker jobs with distinct workspaces through an in-memory Docker runtime. Mismatched and revoked scopes open neither a job nor a model lease. |
 | Linux Docker integration | Passed on Ubuntu 24.04 ARM64, Docker 29.5.2, Node 24.15.0 and pi 1.4.0. Both host-only synthetic login files were inaccessible, the workspace supported reads and writes, forbidden egress was denied and teardown removed the container and fixtures. |
 | Existing execution guards | Twenty-seven tests passed across subscription policy, sandbox start planning and Claude Code model proxy refusal. |
 
