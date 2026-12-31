@@ -43,7 +43,7 @@ interface HomeIdentity {
 interface Domain {
   readonly owner: PersonalRunOwner
   readonly home: string
-  readonly identity: HomeIdentity
+  identity?: HomeIdentity
   readonly key: string
   readonly ids: Set<string>
   readonly pending: Set<Promise<unknown>>
@@ -52,6 +52,7 @@ interface Domain {
   closeEgress?: () => Promise<void>
   egressUnknown: boolean
   egressClosed?: Promise<boolean>
+  stopping?: Promise<boolean>
   sealed: boolean
 }
 interface Profile {
@@ -298,7 +299,6 @@ function verifiedProfile(p: Profile, raw: string, id: string) {
 /** Linux-only independent Docker domain. Not registered in service production composition. */
 export class DockerNativeBoundary implements PrivateDomainBoundary {
   private readonly domains = new Map<string, Domain>()
-  private readonly closedHomes = new Set<string>()
   private readonly docker: string
   private readonly uid = process.getuid?.() ?? 0
   private readonly gid = process.getgid?.() ?? 0
@@ -334,6 +334,7 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
     ).stdout.trim()
   }
   private profile(domain: Domain, binary: string): Profile {
+    if (!domain.identity) throw Error('Private native domain identity refused')
     return {
       home: domain.home,
       identity: domain.identity,
@@ -357,6 +358,14 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
     return ownedHome(home, this.uid)
   }
   private async initialize(domain: Domain, signal: AbortSignal) {
+    if (domain.sealed || signal.aborted || !this.config.binaries[domain.owner.provider])
+      return false
+    const identity = await this.localCheck(domain.home)
+    if (!identity || domain.sealed || signal.aborted) return false
+    domain.identity = identity
+    return this.initializeEgress(domain, signal)
+  }
+  private async initializeEgress(domain: Domain, signal: AbortSignal) {
     if (this.config.egress === 'none') return true
     if (!this.config.openEgress || domain.sealed || signal.aborted) return false
     domain.egressUnknown = true
@@ -364,18 +373,10 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
     domain.egressUnknown = false
     return !domain.sealed && !signal.aborted && (await ownedEgress(domain.home, this.uid))
   }
-  private domainFor(
-    owner: PersonalRunOwner,
-    home: string,
-    identity: HomeIdentity,
-    signal: AbortSignal,
-  ) {
-    const old = this.domains.get(home)
-    if (old) return old
-    const domain: Domain = {
+  private record(owner: PersonalRunOwner, home: string): Domain {
+    return {
       owner: Object.freeze({ ...owner }),
       home,
-      identity,
       key: domainKey(owner, home),
       ids: new Set(),
       pending: new Set(),
@@ -384,8 +385,18 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       egressUnknown: false,
       ready: Promise.resolve(false),
     }
+  }
+  private domainFor(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
+    const old = this.domains.get(home)
+    if (old) return old
+    // Reserve ownership synchronously *before* local image/home checks or egress setup can await.
+    const domain = this.record(owner, home)
+    let finish!: (value: boolean) => void
+    domain.ready = new Promise<boolean>(resolve => {
+      finish = resolve
+    })
     this.domains.set(home, domain)
-    domain.ready = this.initialize(domain, signal).catch(() => false)
+    void this.initialize(domain, signal).then(finish, () => finish(false))
     return domain
   }
   private activeDomain(domain: Domain, owner: PersonalRunOwner, signal: AbortSignal) {
@@ -396,32 +407,27 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
   }
   async verify(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
     try {
-      if (signal.aborted || this.closedHomes.has(home) || !this.config.binaries[owner.provider])
-        return false
-      const identity = await this.localCheck(home)
-      if (!identity || signal.aborted) return false
-      const domain = this.domainFor(owner, home, identity, signal)
-      if (!sameHome(identity, domain.identity)) return false
-      return await this.verifyReady(domain, owner, home, signal)
+      const domain = this.domainFor(owner, home, signal)
+      return await this.verifyReady(domain, owner, signal)
     } catch {
       return false
     }
   }
-  private async verifyReady(
-    domain: Domain,
-    owner: PersonalRunOwner,
-    home: string,
-    signal: AbortSignal,
-  ) {
-    return (
-      this.activeDomain(domain, owner, signal) &&
-      (await domain.ready) &&
-      this.activeDomain(domain, owner, signal) &&
-      (await this.egressReady(home)) &&
-      this.activeDomain(domain, owner, signal)
+  private async verifyReady(domain: Domain, owner: PersonalRunOwner, signal: AbortSignal) {
+    if (
+      !this.activeDomain(domain, owner, signal) ||
+      !(await domain.ready) ||
+      !this.activeDomain(domain, owner, signal) ||
+      !domain.identity
     )
+      return false
+    if (
+      !sameHome(await this.localCheck(domain.home), domain.identity) ||
+      !this.activeDomain(domain, owner, signal)
+    )
+      return false
+    return (await this.egressReady(domain.home)) && this.activeDomain(domain, owner, signal)
   }
-
   async launch(
     owner: PersonalRunOwner,
     options: NativeProcessOptions,
@@ -450,7 +456,7 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       !domain.sealed &&
       !signal.aborted &&
       verifiedProfile(p, await this.command(['inspect', id]), id) &&
-      sameHome(await ownedHome(domain.home, this.uid), domain.identity) &&
+      sameHome(await ownedHome(domain.home, this.uid), p.identity) &&
       !domain.sealed &&
       !signal.aborted
     )
@@ -562,16 +568,23 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       `label=${label}=${key}`,
     ])
   }
-  async stop(owner: PersonalRunOwner, home: string) {
+  stop(owner: PersonalRunOwner, home: string): Promise<boolean> {
     const domain = this.domains.get(home)
-    try {
-      if (!domain) return (await this.residual(domainKey(owner, home))) === ''
-      if (!samePersonalRun(domain.owner, owner)) return false
-      domain.sealed = true
-      return await this.stopDomain(domain)
-    } catch {
-      return false
+    if (!domain) {
+      // Daemon inventory absence cannot establish custody of an unknown terminal/egress lease.
+      // Seal this owner/home immediately so a future verification cannot create a new domain.
+      const tombstone = this.record(owner, home)
+      tombstone.sealed = true
+      tombstone.stopping = Promise.resolve(false)
+      this.domains.set(home, tombstone)
+      return tombstone.stopping
     }
+    if (!samePersonalRun(domain.owner, owner)) return Promise.resolve(false)
+    if (!domain.stopping) {
+      domain.sealed = true
+      domain.stopping = this.stopDomain(domain).catch(() => false)
+    }
+    return domain.stopping
   }
   private async stopDomain(domain: Domain) {
     // No new process or egress admission after sealing; wait for a late create to settle.
@@ -589,8 +602,9 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
     const removed = await Promise.all([...domain.ids].map(id => this.remove(domain, id)))
     if (removed.some(x => !x) || (await this.residual(domain.key)) || !(await domain.egressClosed))
       return false
-    this.closedHomes.add(domain.home)
-    this.domains.delete(domain.home)
+    // Keep an owner-bound sealed tombstone and exact stop result for this process lifetime.
+    delete domain.closeEgress
+    domain.removals.clear()
     return true
   }
 }

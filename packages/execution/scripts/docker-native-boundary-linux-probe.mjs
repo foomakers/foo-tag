@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, rm, writeFile, lstat } from 'node:fs/promises'
 import { createServer, connect } from 'node:net'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -86,6 +86,50 @@ function direct(){return new Promise(resolve=>{const s=net.connect({host:'192.0.
 function viaProxy(host){return new Promise((resolve,reject)=>{const p=new URL(process.env.HTTPS_PROXY);const r=http.request({hostname:p.hostname,port:p.port,method:'CONNECT',path:host+':443'});r.on('connect',(res,s)=>{if(res.statusCode!==200){s.destroy();resolve(res.statusCode);return;}s.on('data',d=>{s.destroy();resolve(d.toString())});s.on('error',reject);s.write('synthetic-echo')});r.on('error',reject);r.end()})}
 (async()=>{const status=fs.readFileSync('/proc/self/status','utf8');const facts={uid:process.getuid(),network:fs.readdirSync('/sys/class/net'),nonewpriv:/NoNewPrivs:\s*1/.test(status),workspace:fs.existsSync(canary),other:fs.existsSync(other),docker:fs.existsSync('/var/run/docker.sock'),ambient:!!process.env.AMBIENT_SECRET,synthetic:process.env.ACCESS_TOKEN==='synthetic-only',bound:process.cwd()===process.env.HOME,directDenied:await direct(),allowed:await viaProxy('probe.invalid'),denied:await viaProxy('blocked.invalid')};console.log(JSON.stringify(facts));process.stdin.resume()})().catch(()=>process.exit(1));`
 }
+async function verifyStopDuringRealEgressInitialization() {
+  const lateHome = join(root, 'late-egress-home')
+  await mkdir(lateHome, { mode: 0o700 })
+  const entered = Promise.withResolvers(),
+    gate = Promise.withResolvers()
+  let closed = 0
+  const race = new DockerNativeBoundary({
+    image,
+    binaries: { codex: '/usr/local/bin/node' },
+    egress: 'unix-egress',
+    openEgress: async (_owner, home) => {
+      entered.resolve()
+      await gate.promise
+      const path = join(home, 'provider-egress.sock')
+      const close = await listenEgressSocket(path, {
+        admit: async () => undefined,
+        dial: () => {
+          throw Error('no dial permitted')
+        },
+      })
+      await chmod(path, 0o600)
+      return async () => {
+        await close()
+        closed++
+      }
+    },
+  })
+  const member = owner('late-egress')
+  const verifying = race.verify(member, lateHome, signal)
+  await entered.promise
+  const stopping = race.stop(member, lateHome)
+  assert.equal(race.stop(member, lateHome), stopping)
+  gate.resolve()
+  assert.equal(await verifying, false)
+  assert.equal(await stopping, true)
+  assert.equal(closed, 1)
+  await assert.rejects(lstat(join(lateHome, 'provider-egress.sock')), { code: 'ENOENT' })
+  assert.equal(await race.verify(member, lateHome, signal), false)
+  const unknown = join(root, 'unknown-home')
+  assert.equal(await race.stop(member, unknown), false)
+  assert.equal(await race.verify(member, unknown, signal), false)
+  console.log('real late egress initialization closed once; owner seals prevent reopen')
+}
+
 try {
   assert.deepEqual(
     await listContainers(),
@@ -153,6 +197,7 @@ try {
   assert.equal(await boundary.verify(owner('alice'), a.home, signal), false)
   leases.length = 0
   assert.deepEqual(await listContainers(), [])
+  await verifyStopDuringRealEgressInitialization()
   // Optional second local image deliberately declares an unexpected ENV/volume.
   // The real create/inspect path must reject it before a native child starts.
   const tampered = process.argv[3]
@@ -201,6 +246,7 @@ try {
       proxyAllowedSynthetic: admitted.length,
       proxyDeniedSynthetic: refused.length,
       runningContainersRemoved: true,
+      lateEgressClosedAndSealed: true,
       liveProviderCalls: 0,
     }),
   )
