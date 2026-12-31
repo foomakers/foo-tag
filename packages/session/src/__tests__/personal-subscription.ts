@@ -1,4 +1,5 @@
-import type { AllowlistStore, ChatUser, IdentityLinkStore } from '@learnn/shared'
+import { verifiedPersonalMember, type PersonalMemberStores } from '@learnn/collaboration'
+import type { ChatUser } from '@learnn/shared'
 
 interface SubscriptionScope {
   user: ChatUser
@@ -17,11 +18,6 @@ interface SyntheticSignIn {
   expiresAt: number
 }
 
-interface SubscriptionStores {
-  allowlist: Pick<AllowlistStore, 'isAllowed'>
-  identityLinks: Pick<IdentityLinkStore, 'findByChatUser' | 'findByAccount'>
-}
-
 function scopeKey({ user, channelId, accountId, provider, runId }: SubscriptionScope) {
   return JSON.stringify([user.teamId, user.userId, channelId, accountId, provider, runId])
 }
@@ -35,30 +31,7 @@ function isFor(evidence: SyntheticSignIn, scope: SubscriptionScope, signInGenera
   )
 }
 
-async function memberGeneration(
-  { allowlist, identityLinks }: SubscriptionStores,
-  { user, channelId, accountId }: SubscriptionScope,
-) {
-  try {
-    const [allowed, identity, owner] = await Promise.all([
-      allowlist.isAllowed(channelId, user.userId),
-      identityLinks.findByChatUser(user),
-      identityLinks.findByAccount(user.teamId, accountId),
-    ])
-    if (
-      allowed &&
-      identity.account?.id === accountId &&
-      owner?.teamId === user.teamId &&
-      owner.userId === user.userId
-    ) {
-      return identity.generation
-    }
-  } catch {
-    return undefined
-  }
-}
-
-export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: () => number) {
+export function syntheticPersonalSubscriptions(stores: PersonalMemberStores, now: () => number) {
   const signIns = new Map<
     string,
     { generation: number; providerAccountId: string; expiresAt: number }
@@ -73,7 +46,7 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
       const { providerAccountId, expiresAt } = evidence
       const attempt = Symbol()
       connecting.set(key, attempt)
-      const generation = await memberGeneration(stores, scope)
+      const generation = await verifiedPersonalMember(stores, scope)
       if (connecting.get(key) !== attempt) return false
       connecting.delete(key)
       if (spentScopes.has(key) || generation === undefined) return false
@@ -88,7 +61,7 @@ export function syntheticPersonalSubscriptions(stores: SubscriptionStores, now: 
       const key = scopeKey(scope)
       const signIn = signIns.get(key)
       if (!signIn) return 'sign-in-required'
-      const generation = await memberGeneration(stores, scope)
+      const generation = await verifiedPersonalMember(stores, scope)
       if (signIns.get(key) !== signIn) return 'sign-in-required'
       signIns.delete(key)
       spentScopes.add(key)
