@@ -1,4 +1,5 @@
 import { claudeSubscriptionLogin, type PrivateClaudeTerminal } from './claude-sign-in.js'
+import { PersonalRunCleanup } from './workspace-teardown.js'
 import { runPersonalWorkspace } from './workspace.js'
 import {
   personalWorkspaceWorkerCommand,
@@ -140,31 +141,37 @@ async function runBrokeredWorkspace(
   options: ClaudeRunOptions,
   prompt: string,
   signal: AbortSignal,
+  tracker: PersonalRunCleanup,
 ) {
-  return runPersonalWorkspace(
-    options.lifecycle,
-    { ...options.workspace, command: personalWorkspaceWorkerCommand() },
-    signal,
-    async (stdio, active) => {
-      const broker = new PersonalWorkspaceBroker(options.owner, stdio, active)
-      const relay = await createPrivateWorkspaceMcp(
-        options.workspace.trustedHome,
-        options.owner,
-        broker,
-        active,
-      )
-      try {
-        if (active.aborted) return false
-        const process = await options.terminal.launch(
-          claudeArgs(relay.config, options.model),
-          prompt,
-          active,
-        )
-        return await verifiedClaudeTurn(process, active)
-      } finally {
-        await relay.close()
-      }
-    },
+  return tracker.trackWorkspace(
+    runPersonalWorkspace(
+      options.lifecycle,
+      { ...options.workspace, command: personalWorkspaceWorkerCommand() },
+      signal,
+      (stdio, active) =>
+        tracker.trackProvider(
+          (async () => {
+            const broker = new PersonalWorkspaceBroker(options.owner, stdio, active)
+            const relay = await createPrivateWorkspaceMcp(
+              options.workspace.trustedHome,
+              options.owner,
+              broker,
+              active,
+            )
+            try {
+              if (active.aborted) return false
+              const process = await options.terminal.launch(
+                claudeArgs(relay.config, options.model),
+                prompt,
+                active,
+              )
+              return (await verifiedClaudeTurn(process, active)) && broker.integrityConfirmed
+            } finally {
+              await relay.close()
+            }
+          })(),
+        ),
+    ),
   )
 }
 
@@ -197,7 +204,8 @@ export async function openClaudeBrokeredRun(request: ClaudeRunOptions) {
   const grant = await claudeSubscriptionLogin(options.terminal, options.expiresAt, options.signal)
   if (!grant) return undefined
   let spent = false
-  let running: Promise<boolean> | undefined
+  const tracker = new PersonalRunCleanup()
+  let cleanup: Promise<boolean> | undefined
   const aborted = new AbortController()
   return {
     expiresAt: grant.expiresAt,
@@ -212,13 +220,16 @@ export async function openClaudeBrokeredRun(request: ClaudeRunOptions) {
       )
         return false
       if (active.aborted) return false
-      running = runBrokeredWorkspace(options, prompt, active)
-      return running
+      return runBrokeredWorkspace(options, prompt, active, tracker)
     },
-    async disconnect() {
+    disconnect() {
       aborted.abort()
-      await running?.catch(() => false)
-      return (await grant.disconnect()) === 'logged-out'
+      cleanup ??= (async () => {
+        await tracker.waitProvider()
+        const loggedOut = (await grant.disconnect()) === 'logged-out'
+        return loggedOut && tracker.confirmed
+      })()
+      return cleanup
     },
   }
 }

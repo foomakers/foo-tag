@@ -58,4 +58,5 @@ it('permanently refuses a broker transport after an unmatched command reply', as
   await expect(broker.execute(owner, { argv: ['echo', 'fixture'] })).resolves.toBeUndefined()
   await expect(broker.execute(owner, { argv: ['echo', 'second'] })).resolves.toBeUndefined()
   expect(writes).toHaveLength(1)
+  expect(broker.integrityConfirmed).toBe(false)
 })

@@ -240,3 +240,20 @@ it('keeps the member/provider quarantined when revocation cannot confirm cleanup
   await sessions.disconnect(claude)
   await sessions.disconnect(bob)
 })
+
+it('quarantines every run of a member/provider after an ordinary disconnect cannot confirm custody', async () => {
+  const { stores, now } = fixture()
+  const codex = fakeDriver()
+  const native = fakeDriver()
+  const sessions = new PersonalSubscriptionSessions(stores, { codex, 'claude-code': native }, now)
+  const sibling = { ...alice, runId: 'sibling' }
+  await sessions.connect(alice)
+  await sessions.connect(sibling)
+  codex.behavior.stop = async () => false
+  await expect(sessions.disconnect(alice)).resolves.toBe('cleanup-unconfirmed')
+  await expect(sessions.connect({ ...alice, runId: 'fresh' })).resolves.toBe('unavailable')
+  await expect(sessions.run(sibling, 'offline')).resolves.toBe('sign-in-required')
+  expect(codex.calls.run).toEqual([])
+  await expect(sessions.connect(claude)).resolves.toBe('connected')
+  await expect(sessions.connect(bob)).resolves.toBe('connected')
+})

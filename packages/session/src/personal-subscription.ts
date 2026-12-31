@@ -98,7 +98,8 @@ export class PersonalSubscriptionSessions {
       !attempt ||
       attempt.started ||
       attempt.generation === undefined ||
-      attempt.abort.signal.aborted
+      attempt.abort.signal.aborted ||
+      this.revocations.has(attempt.providerOwner)
     )
       return 'sign-in-required'
     attempt.started = true
@@ -192,16 +193,26 @@ export class PersonalSubscriptionSessions {
     attempt.timer = setTimeout(() => void this.release(key, attempt), delay).unref()
   }
 
+  private quarantine(attempt: Attempt): DisconnectResult {
+    const owner = attempt.providerOwner
+    if (!this.revocations.has(owner))
+      this.revocations.set(owner, Promise.resolve('cleanup-unconfirmed'))
+    for (const [key, sibling] of this.attempts) {
+      if (sibling !== attempt && sibling.providerOwner === owner) void this.release(key, sibling)
+    }
+    return 'cleanup-unconfirmed'
+  }
+
   private release(key: string, attempt: Attempt): Promise<DisconnectResult> {
     if (attempt.closing) return attempt.closing
     clearTimeout(attempt.timer)
     attempt.closing = (async () => {
       try {
         const login = await attempt.opened
-        if (login && !(await login.disconnect())) return 'cleanup-unconfirmed'
+        if (login && !(await login.disconnect())) return this.quarantine(attempt)
       } catch {
         // An adapter may refuse to confirm credential cleanup.
-        return 'cleanup-unconfirmed'
+        return this.quarantine(attempt)
       }
       this.attempts.delete(key)
       return 'disconnected'

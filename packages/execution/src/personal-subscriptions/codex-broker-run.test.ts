@@ -183,3 +183,50 @@ it('refuses another owner or mismatched private home before any native action', 
     await f.close()
   }
 })
+
+it('revokes and disposes independently of a pending Docker removal', async () => {
+  const f = await fixture()
+  const removal = Promise.withResolvers<void>()
+  const removing = Promise.withResolvers<void>()
+  const normalRemove = f.runtime.remove.bind(f.runtime)
+  f.runtime.remove = async id => {
+    removing.resolve()
+    await removal.promise
+    await normalRemove(id)
+  }
+  try {
+    const grant = await openCodexBrokeredRun(f.options)
+    const run = grant!.run('offline prompt', new AbortController().signal)
+    await removing.promise
+    await expect(grant!.disconnect()).resolves.toBe(false)
+    expect(f.calls.slice(-2)).toEqual(['revoke', 'dispose'])
+    removal.resolve()
+    await expect(run).resolves.toBe(false)
+    expect(f.runtime.running).toEqual([])
+  } finally {
+    removal.resolve()
+    await f.close()
+  }
+})
+
+it('preserves native process termination uncertainty despite successful provider revocation', async () => {
+  const f = await fixture()
+  try {
+    const original = f.options.host.launch
+    const host = {
+      ...f.options.host,
+      launch: async (...args: Parameters<typeof original>) => ({
+        ...(await original(...args)),
+        terminate: async () => {
+          throw new Error('private diagnostic')
+        },
+      }),
+    }
+    const grant = await openCodexBrokeredRun({ ...f.options, host })
+    await expect(grant!.run('offline prompt', new AbortController().signal)).resolves.toBe(false)
+    await expect(grant!.disconnect()).resolves.toBe(false)
+    expect(f.calls.slice(-2)).toEqual(['revoke', 'dispose'])
+  } finally {
+    await f.close()
+  }
+})

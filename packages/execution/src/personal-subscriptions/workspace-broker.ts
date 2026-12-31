@@ -114,6 +114,10 @@ export class PersonalWorkspaceBroker {
     return !this.closed && !this.pending && !this.signal.aborted && ownerKey(owner) === this.owner
   }
 
+  get integrityConfirmed(): boolean {
+    return !this.closed
+  }
+
   private invalidate(): undefined {
     this.closed = true
     return undefined

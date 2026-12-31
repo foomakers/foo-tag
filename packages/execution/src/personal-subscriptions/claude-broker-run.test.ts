@@ -189,3 +189,50 @@ it('does not log in with an unpinned Claude binary and disposes the private term
     await f.close()
   }
 })
+
+it('logs out and disposes even while Docker removal is unavailable, without claiming success', async () => {
+  const f = await fixture()
+  const removal = Promise.withResolvers<void>()
+  const removing = Promise.withResolvers<void>()
+  const normalRemove = f.runtime.remove.bind(f.runtime)
+  f.runtime.remove = async id => {
+    removing.resolve()
+    await removal.promise
+    await normalRemove(id)
+  }
+  try {
+    const grant = await openClaudeBrokeredRun(f.options)
+    const run = grant!.run('offline prompt', new AbortController().signal)
+    await removing.promise
+    await expect(grant!.disconnect()).resolves.toBe(false)
+    expect(f.calls.slice(-2)).toEqual([['auth', 'logout'], ['dispose']])
+    removal.resolve()
+    await expect(run).resolves.toBe(false)
+    expect(f.runtime.running).toEqual([])
+  } finally {
+    removal.resolve()
+    await f.close()
+  }
+})
+
+it('preserves a failed native process termination even after successful logout', async () => {
+  const f = await fixture()
+  try {
+    const original = f.options.terminal.launch
+    const terminal = {
+      ...f.options.terminal,
+      launch: async (...args: Parameters<typeof original>) => ({
+        ...(await original(...args)),
+        terminate: async () => {
+          throw new Error('private diagnostic')
+        },
+      }),
+    }
+    const grant = await openClaudeBrokeredRun({ ...f.options, terminal })
+    await expect(grant!.run('offline prompt', new AbortController().signal)).resolves.toBe(false)
+    await expect(grant!.disconnect()).resolves.toBe(false)
+    expect(f.calls.slice(-2)).toEqual([['auth', 'logout'], ['dispose']])
+  } finally {
+    await f.close()
+  }
+})

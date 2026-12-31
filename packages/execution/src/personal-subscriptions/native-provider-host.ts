@@ -1,7 +1,7 @@
 import type { BrokeredClaudeTerminal } from './claude-broker-run.js'
 import type { PrivateClaudeTerminal } from './claude-sign-in.js'
 import type { BrokeredCodexHost } from './codex-broker-run.js'
-import type { PersonalRunOwner } from './workspace-broker.js'
+import { samePersonalRun, type PersonalRunOwner } from './workspace-broker.js'
 import { readPrivateBinaryVersion, spawnPrivateNativeProcess } from './private-child.js'
 
 interface VerifiedNativeDomain {
@@ -20,28 +20,44 @@ async function requireDomain(domain: VerifiedNativeDomain, signal: AbortSignal) 
 /** Combine the reviewed private native login terminal with a hermetic, direct CLI launch. */
 export function nativeClaudeTerminal(
   domain: VerifiedNativeDomain,
-  login: PrivateClaudeTerminal,
+  login: PrivateClaudeTerminal & { readonly owner: PersonalRunOwner; readonly privateHome: string },
 ): BrokeredClaudeTerminal {
+  const bound = { ...domain, owner: Object.freeze({ ...domain.owner }) }
+  const checkBinding = () => {
+    if (!samePersonalRun(bound.owner, login.owner) || bound.home !== login.privateHome)
+      throw new Error('Private native terminal binding refused')
+  }
+  checkBinding()
   return {
-    owner: Object.freeze({ ...domain.owner }),
-    privateHome: domain.home,
+    owner: bound.owner,
+    privateHome: bound.home,
     async version(signal) {
-      await requireDomain(domain, signal)
-      return readPrivateBinaryVersion({ ...domain, provider: 'claude-code', signal })
+      await requireDomain(bound, signal)
+      checkBinding()
+      return readPrivateBinaryVersion({ ...bound, provider: 'claude-code', signal })
     },
     async authenticate(args, signal) {
-      await requireDomain(domain, signal)
+      await requireDomain(bound, signal)
+      checkBinding()
       return login.authenticate(args, signal)
     },
     async status(args, signal) {
-      await requireDomain(domain, signal)
+      await requireDomain(bound, signal)
+      checkBinding()
       return login.status(args, signal)
     },
-    logout: args => login.logout(args),
-    dispose: () => login.dispose(),
+    logout: args => {
+      checkBinding()
+      return login.logout(args)
+    },
+    dispose: () => {
+      checkBinding()
+      return login.dispose()
+    },
     async launch(args, prompt, signal) {
-      await requireDomain(domain, signal)
-      return spawnPrivateNativeProcess({ ...domain, provider: 'claude-code', args, prompt, signal })
+      await requireDomain(bound, signal)
+      checkBinding()
+      return spawnPrivateNativeProcess({ ...bound, provider: 'claude-code', args, prompt, signal })
     },
   }
 }
@@ -52,21 +68,24 @@ export function nativeCodexHost(
   signIn: BrokeredCodexHost['signIn'],
   dispose: BrokeredCodexHost['dispose'],
 ): BrokeredCodexHost {
+  const bound = { ...domain, owner: Object.freeze({ ...domain.owner }) }
   return {
-    owner: Object.freeze({ ...domain.owner }),
-    privateHome: domain.home,
+    owner: bound.owner,
+    privateHome: bound.home,
     async version(signal) {
-      await requireDomain(domain, signal)
-      return readPrivateBinaryVersion({ ...domain, provider: 'codex', signal })
+      await requireDomain(bound, signal)
+      return readPrivateBinaryVersion({ ...bound, provider: 'codex', signal })
     },
     async signIn(owner, signal) {
-      await requireDomain(domain, signal)
-      return signIn(owner, signal)
+      await requireDomain(bound, signal)
+      if (!samePersonalRun(bound.owner, owner))
+        throw new Error('Private native host binding refused')
+      return signIn(bound.owner, signal)
     },
     async launch(args, env, signal) {
-      await requireDomain(domain, signal)
+      await requireDomain(bound, signal)
       return spawnPrivateNativeProcess({
-        ...domain,
+        ...bound,
         provider: 'codex',
         args,
         codexToken: env.ACCESS_TOKEN,

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { spawnPrivateNativeProcess } from './private-child.js'
-import { nativeCodexHost } from './native-provider-host.js'
+import { nativeCodexHost, nativeClaudeTerminal } from './native-provider-host.js'
 
 it('does not inherit an ambient process credential, argv override or cwd', async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'ft-private-')))
@@ -51,4 +51,48 @@ it('refuses the native launcher before any process or login when isolation is un
     'Private provider domain unavailable',
   )
   expect(signIns).toBe(0)
+})
+
+it('cannot label another member or another home as the native Claude login terminal', () => {
+  const owner = {
+    teamId: 't',
+    userId: 'alice',
+    accountId: 'a',
+    channelId: 'c',
+    provider: 'claude-code',
+    runId: 'run',
+  } as const
+  const calls: string[] = []
+  const domain = {
+    owner,
+    binary: '/nonexistent',
+    home: '/own-home',
+    verifyIsolation: async () => true,
+  }
+  const login = {
+    owner: { ...owner, userId: 'bob' },
+    privateHome: '/own-home',
+    authenticate: async () => {
+      calls.push('auth')
+      return true
+    },
+    status: async () => {
+      calls.push('status')
+      return {}
+    },
+    logout: async () => {
+      calls.push('logout')
+      return true
+    },
+    dispose: async () => {
+      calls.push('dispose')
+    },
+  }
+  expect(() => nativeClaudeTerminal(domain, login)).toThrow(
+    'Private native terminal binding refused',
+  )
+  expect(() =>
+    nativeClaudeTerminal(domain, { ...login, owner, privateHome: '/other-home' }),
+  ).toThrow('Private native terminal binding refused')
+  expect(calls).toEqual([])
 })

@@ -1,3 +1,4 @@
+import { PersonalRunCleanupError } from './workspace-teardown.js'
 import type { RpcStdio } from '../docker-pi/docker-lifecycle.js'
 
 export type CodexTurnStatus = 'completed' | 'failed' | 'interrupted'
@@ -197,5 +198,6 @@ export async function runPrivateCodexTurn(
     signal.removeEventListener('abort', close)
     close()
   }
-  return closed ? status : 'failed'
+  if (!closed) throw new PersonalRunCleanupError()
+  return status
 }

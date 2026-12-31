@@ -1,6 +1,7 @@
 import type { RpcStdio } from '../docker-pi/docker-lifecycle.js'
 import { runPrivateCodexTurn, type CodexTurnStatus } from './codex-app-server.js'
 import type { codexLoopbackSignIn } from './codex-loopback.js'
+import { PersonalRunCleanup } from './workspace-teardown.js'
 import { runPersonalWorkspace } from './workspace.js'
 import { samePersonalRun, type PersonalRunOwner } from './workspace-broker.js'
 import { createPrivateExecServerRelay } from './workspace-mcp.js'
@@ -83,27 +84,40 @@ async function runPrivateProcess(
 async function runBrokeredWorkspace(
   options: CodexRunOptions,
   prompt: string,
-  launch: { args: readonly string[]; env: Readonly<{ ACCESS_TOKEN: string }> },
+  launch: {
+    args: readonly string[]
+    env: Readonly<{ ACCESS_TOKEN: string }>
+    tracker: PersonalRunCleanup
+  },
   signal: AbortSignal,
 ): Promise<CodexTurnStatus> {
-  const result = await runPersonalWorkspace(
-    options.lifecycle,
-    { ...options.workspace, command: personalCodexExecCommand() },
-    signal,
-    async (stdio, active) => {
-      const relay = await createPrivateExecServerRelay(options.workspace.trustedHome, stdio, active)
-      try {
-        if (active.aborted) return false
-        return await runPrivateProcess(
-          await options.host.launch(launch.args, launch.env, active),
-          options,
-          prompt,
-          active,
-        )
-      } finally {
-        await relay.close()
-      }
-    },
+  const result = await launch.tracker.trackWorkspace(
+    runPersonalWorkspace(
+      options.lifecycle,
+      { ...options.workspace, command: personalCodexExecCommand() },
+      signal,
+      (stdio, active) =>
+        launch.tracker.trackProvider(
+          (async () => {
+            const relay = await createPrivateExecServerRelay(
+              options.workspace.trustedHome,
+              stdio,
+              active,
+            )
+            try {
+              if (active.aborted) return false
+              return await runPrivateProcess(
+                await options.host.launch(launch.args, launch.env, active),
+                options,
+                prompt,
+                active,
+              )
+            } finally {
+              await relay.close()
+            }
+          })(),
+        ),
+    ),
   )
   return signal.aborted ? 'interrupted' : result ? 'completed' : 'failed'
 }
@@ -143,6 +157,23 @@ async function signInApprovedHost(options: CodexRunOptions) {
   return grant
 }
 
+async function settleProvider(
+  host: BrokeredCodexHost,
+  grant: CodexGrant,
+  tracker: PersonalRunCleanup,
+) {
+  const revocation = Promise.resolve()
+    .then(() => grant.disconnect())
+    .then(
+      result => result === 'revoked',
+      () => false,
+    )
+  await tracker.waitProvider()
+  const revoked = await revocation
+  const disposed = await disconnectPrivateHost(host)
+  return revoked && disposed && tracker.confirmed
+}
+
 /** Disabled candidate. Eligibility and verified per-member credential custody must precede driver registration. */
 export async function openCodexBrokeredRun(request: CodexRunOptions) {
   const options = { ...request, owner: { ...request.owner }, workspace: { ...request.workspace } }
@@ -158,7 +189,7 @@ export async function openCodexBrokeredRun(request: CodexRunOptions) {
   const grant = await signInApprovedHost(options)
   if (!grant) return undefined
   const aborted = new AbortController()
-  let running: Promise<boolean> | undefined
+  const tracker = new PersonalRunCleanup()
   let spent = false
   let cleanup: Promise<boolean> | undefined
   return {
@@ -174,18 +205,15 @@ export async function openCodexBrokeredRun(request: CodexRunOptions) {
       )
         return false
       if (active.aborted) return false
-      running = grant.start(
-        (args, env, lifetime) => runBrokeredWorkspace(options, prompt, { args, env }, lifetime),
+      return grant.start(
+        (args, env, lifetime) =>
+          runBrokeredWorkspace(options, prompt, { args, env, tracker }, lifetime),
         active,
       )
-      return running
     },
     disconnect() {
       aborted.abort()
-      cleanup ??= (async () => {
-        await running?.catch(() => false)
-        return disconnectPrivateHost(options.host, grant)
-      })()
+      cleanup ??= settleProvider(options.host, grant, tracker)
       return cleanup
     },
   }
