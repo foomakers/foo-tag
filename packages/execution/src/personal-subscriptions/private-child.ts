@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { PrivateCodexProcess } from './codex-broker-run.js'
 
-interface NativeProcessOptions {
+export interface NativeProcessOptions {
   readonly binary: string
   readonly home: string
   readonly args: readonly string[]
@@ -13,6 +13,8 @@ interface NativeProcessOptions {
   readonly provider: 'claude-code' | 'codex'
   readonly signal: AbortSignal
 }
+
+export type NativeProcessLauncher = (options: NativeProcessOptions) => Promise<PrivateCodexProcess>
 
 function privateOwner(uid: number) {
   return process.getuid === undefined || uid === process.getuid()
@@ -137,8 +139,9 @@ export async function spawnPrivateNativeProcess(
 
 export async function readPrivateBinaryVersion(
   options: Omit<NativeProcessOptions, 'args' | 'prompt' | 'codexToken'>,
+  launch: NativeProcessLauncher,
 ) {
-  const process = await spawnPrivateNativeProcess({ ...options, args: ['--version'] })
+  const process = await launch({ ...options, args: ['--version'] })
   process.close()
   let version = ''
   try {

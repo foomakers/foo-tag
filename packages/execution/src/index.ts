@@ -295,3 +295,18 @@ export {
   nativeCodexHost,
 } from './personal-subscriptions/native-provider-host.js'
 export { type PersonalRunOwner } from './personal-subscriptions/workspace-broker.js'
+export {
+  NativeDomainSupervisor,
+  type PrivateDomainBoundary,
+  type PrivateNativeDomainLease,
+} from './personal-subscriptions/native-domain-supervisor.js'
+export { type MemberNativeTerminal } from './personal-subscriptions/native-claude-terminal.js'
+export {
+  openDeployedPersonalRun,
+  type PersonalProviderDeployment,
+} from './personal-subscriptions/provider-deployment.js'
+
+export {
+  type NativeProcessOptions,
+  type NativeProcessLauncher,
+} from './personal-subscriptions/private-child.js'

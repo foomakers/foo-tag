@@ -2,12 +2,13 @@ import type { BrokeredClaudeTerminal } from './claude-broker-run.js'
 import type { PrivateClaudeTerminal } from './claude-sign-in.js'
 import type { BrokeredCodexHost } from './codex-broker-run.js'
 import { samePersonalRun, type PersonalRunOwner } from './workspace-broker.js'
-import { readPrivateBinaryVersion, spawnPrivateNativeProcess } from './private-child.js'
+import { readPrivateBinaryVersion, type NativeProcessLauncher } from './private-child.js'
 
 interface VerifiedNativeDomain {
   readonly owner: PersonalRunOwner
   readonly binary: string
   readonly home: string
+  readonly launch: NativeProcessLauncher
   /** Trusted supervisor checks actual provider process custody and approved egress. No settings switch. */
   readonly verifyIsolation: (signal: AbortSignal) => Promise<boolean>
 }
@@ -34,7 +35,7 @@ export function nativeClaudeTerminal(
     async version(signal) {
       await requireDomain(bound, signal)
       checkBinding()
-      return readPrivateBinaryVersion({ ...bound, provider: 'claude-code', signal })
+      return readPrivateBinaryVersion({ ...bound, provider: 'claude-code', signal }, bound.launch)
     },
     async authenticate(args, signal) {
       await requireDomain(bound, signal)
@@ -57,7 +58,7 @@ export function nativeClaudeTerminal(
     async launch(args, prompt, signal) {
       await requireDomain(bound, signal)
       checkBinding()
-      return spawnPrivateNativeProcess({ ...bound, provider: 'claude-code', args, prompt, signal })
+      return bound.launch({ ...bound, provider: 'claude-code', args, prompt, signal })
     },
   }
 }
@@ -74,7 +75,7 @@ export function nativeCodexHost(
     privateHome: bound.home,
     async version(signal) {
       await requireDomain(bound, signal)
-      return readPrivateBinaryVersion({ ...bound, provider: 'codex', signal })
+      return readPrivateBinaryVersion({ ...bound, provider: 'codex', signal }, bound.launch)
     },
     async signIn(owner, signal) {
       await requireDomain(bound, signal)
@@ -84,7 +85,7 @@ export function nativeCodexHost(
     },
     async launch(args, env, signal) {
       await requireDomain(bound, signal)
-      return spawnPrivateNativeProcess({
+      return bound.launch({
         ...bound,
         provider: 'codex',
         args,

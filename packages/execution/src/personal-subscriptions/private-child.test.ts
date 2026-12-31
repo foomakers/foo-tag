@@ -66,7 +66,12 @@ it('refuses group-writable native executable paths even in a private home', asyn
 it('refuses the native launcher before any process or login when isolation is unverified', async () => {
   let signIns = 0
   const host = nativeCodexHost(
-    { binary: '/nonexistent', home: '/nonexistent', verifyIsolation: async () => false },
+    {
+      binary: '/nonexistent',
+      home: '/nonexistent',
+      launch: spawnPrivateNativeProcess,
+      verifyIsolation: async () => false,
+    },
     async () => {
       signIns++
       return undefined
@@ -93,6 +98,7 @@ it('cannot label another member or another home as the native Claude login termi
     owner,
     binary: '/nonexistent',
     home: '/own-home',
+    launch: spawnPrivateNativeProcess,
     verifyIsolation: async () => true,
   }
   const login = {

@@ -1,3 +1,4 @@
+import { composePersonalSubscriptions } from './personal-provider-composition.js'
 import type { AllowlistStore, IdentityLinkStore } from '@learnn/shared'
 import { expect, it } from 'vitest'
 import {
@@ -256,4 +257,13 @@ it('quarantines every run of a member/provider after an ordinary disconnect cann
   expect(codex.calls.run).toEqual([])
   await expect(sessions.connect(claude)).resolves.toBe('connected')
   await expect(sessions.connect(bob)).resolves.toBe('connected')
+})
+
+it('production composition without an approved deployment cannot sign in or run either personal provider', async () => {
+  const { stores } = fixture()
+  const sessions = composePersonalSubscriptions(stores)
+  await expect(sessions.connect(alice)).resolves.toBe('unavailable')
+  await expect(sessions.connect(claude)).resolves.toBe('unavailable')
+  await expect(sessions.run(alice, 'no fallback')).resolves.toBe('sign-in-required')
+  await expect(sessions.run(claude, 'no fallback')).resolves.toBe('sign-in-required')
 })

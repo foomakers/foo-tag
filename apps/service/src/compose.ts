@@ -64,6 +64,7 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
+  composePersonalSubscriptions,
   endCrashedSandboxes,
   handleMention,
   handleMessageChange,
@@ -1118,6 +1119,8 @@ const threadControls = (parts: Parts, chat: Chat) => ({
   converse: converseWith(parts, chat),
   providerOf: parts.jobControl.providerOf,
   sandboxes: parts.mentionDeps.sandboxes,
+  // No approved personal provider deployment is configured for the shared runner.
+  personalSubscriptions: composePersonalSubscriptions(parts.stores.ports.collaboration),
 })
 
 /**
