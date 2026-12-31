@@ -30,6 +30,10 @@ function ownerKey(owner: PersonalRunOwner) {
   ])
 }
 
+export function samePersonalRun(left: PersonalRunOwner, right: PersonalRunOwner) {
+  return ownerKey(left) === ownerKey(right)
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

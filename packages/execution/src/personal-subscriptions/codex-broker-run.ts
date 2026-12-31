@@ -2,7 +2,7 @@ import type { RpcStdio } from '../docker-pi/docker-lifecycle.js'
 import { runPrivateCodexTurn, type CodexTurnStatus } from './codex-app-server.js'
 import type { codexLoopbackSignIn } from './codex-loopback.js'
 import { runPersonalWorkspace } from './workspace.js'
-import type { PersonalRunOwner } from './workspace-broker.js'
+import { samePersonalRun, type PersonalRunOwner } from './workspace-broker.js'
 import { createPrivateExecServerRelay } from './workspace-mcp.js'
 
 export const pinnedCodexVersion = 'codex-cli 0.180.0'
@@ -14,6 +14,8 @@ export interface PrivateCodexProcess extends RpcStdio {
 }
 
 export interface BrokeredCodexHost {
+  readonly owner: PersonalRunOwner
+  readonly privateHome: string
   version(signal: AbortSignal): Promise<string>
   /** Official member-owned SIWC sign-in, on the approved host; no account/token mediation by chat. */
   signIn(owner: PersonalRunOwner, signal: AbortSignal): Promise<CodexGrant | undefined>
@@ -147,6 +149,8 @@ export async function openCodexBrokeredRun(request: CodexRunOptions) {
   const now = options.now ?? Date.now
   if (
     options.owner.provider !== 'codex' ||
+    !samePersonalRun(options.owner, options.host.owner) ||
+    options.workspace.trustedHome !== options.host.privateHome ||
     options.signal.aborted ||
     !(await options.providerApproved(options.owner))
   )

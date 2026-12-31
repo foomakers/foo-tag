@@ -4,6 +4,7 @@ import {
   personalWorkspaceWorkerCommand,
   PersonalWorkspaceBroker,
   type PersonalRunOwner,
+  samePersonalRun,
 } from './workspace-broker.js'
 import { claudeWorkspaceToolName, createPrivateWorkspaceMcp } from './workspace-mcp.js'
 
@@ -16,6 +17,8 @@ interface PrivateClaudeProcess {
 }
 
 export interface BrokeredClaudeTerminal extends PrivateClaudeTerminal {
+  readonly owner: PersonalRunOwner
+  readonly privateHome: string
   /** Trusted terminal must query its own unmodified pinned binary in the private domain. */
   version(signal: AbortSignal): Promise<string>
   /** Launch with only its private native login configuration; prompt goes to stdin, never argv. */
@@ -165,21 +168,32 @@ async function runBrokeredWorkspace(
   )
 }
 
+async function verifiedClaudeBinary(terminal: BrokeredClaudeTerminal, signal: AbortSignal) {
+  try {
+    if ((await terminal.version(signal)) === pinnedClaudeCodeVersion && !signal.aborted) return true
+  } catch {
+    // Do not expose native diagnostics.
+  }
+  await terminal.dispose().catch(() => {
+    throw new Error('Private Claude home cleanup unconfirmed')
+  })
+  return false
+}
+
 /** Disabled composition candidate: no service registers it without verified provider eligibility and custody. */
 export async function openClaudeBrokeredRun(request: ClaudeRunOptions) {
   const options = { ...request, owner: { ...request.owner }, workspace: { ...request.workspace } }
   const now = options.now ?? Date.now
   if (
     options.owner.provider !== 'claude-code' ||
+    !samePersonalRun(options.owner, options.terminal.owner) ||
+    options.workspace.trustedHome !== options.terminal.privateHome ||
     options.signal.aborted ||
     options.expiresAt <= now()
   )
     return undefined
-  if (
-    !(await options.providerApproved(options.owner)) ||
-    (await options.terminal.version(options.signal)) !== pinnedClaudeCodeVersion
-  )
-    return undefined
+  if (!(await options.providerApproved(options.owner))) return undefined
+  if (!(await verifiedClaudeBinary(options.terminal, options.signal))) return undefined
   const grant = await claudeSubscriptionLogin(options.terminal, options.expiresAt, options.signal)
   if (!grant) return undefined
   let spent = false

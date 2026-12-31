@@ -27,6 +27,8 @@ async function fixture(tools = [claudeWorkspaceToolName]) {
   const runtime = new FakeDockerRuntime()
   let approved = true
   const terminal: BrokeredClaudeTerminal = {
+    owner,
+    privateHome: trustedHome,
     version: async () => {
       calls.push(['version'])
       return pinnedClaudeCodeVersion
@@ -150,6 +152,39 @@ it('checks provider eligibility again before any workspace or inference starts',
     expect(f.calls.some(args => args.includes('--strict-mcp-config'))).toBe(false)
     expect(f.runtime.running).toEqual([])
     await expect(grant?.disconnect()).resolves.toBe(true)
+  } finally {
+    await f.close()
+  }
+})
+
+it('refuses the wrong owner or provider home before touching the native terminal', async () => {
+  const f = await fixture()
+  try {
+    await expect(
+      openClaudeBrokeredRun({ ...f.options, owner: { ...owner, runId: 'other' } }),
+    ).resolves.toBeUndefined()
+    await expect(
+      openClaudeBrokeredRun({
+        ...f.options,
+        workspace: { ...f.options.workspace, trustedHome: '/other-home' },
+      }),
+    ).resolves.toBeUndefined()
+    expect(f.calls).toEqual([])
+  } finally {
+    await f.close()
+  }
+})
+
+it('does not log in with an unpinned Claude binary and disposes the private terminal', async () => {
+  const f = await fixture()
+  try {
+    await expect(
+      openClaudeBrokeredRun({
+        ...f.options,
+        terminal: { ...f.options.terminal, version: async () => 'wrong' },
+      }),
+    ).resolves.toBeUndefined()
+    expect(f.calls).toEqual([['dispose']])
   } finally {
     await f.close()
   }

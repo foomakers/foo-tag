@@ -1,9 +1,11 @@
 import type { BrokeredClaudeTerminal } from './claude-broker-run.js'
 import type { PrivateClaudeTerminal } from './claude-sign-in.js'
 import type { BrokeredCodexHost } from './codex-broker-run.js'
+import type { PersonalRunOwner } from './workspace-broker.js'
 import { readPrivateBinaryVersion, spawnPrivateNativeProcess } from './private-child.js'
 
 interface VerifiedNativeDomain {
+  readonly owner: PersonalRunOwner
   readonly binary: string
   readonly home: string
   /** Trusted supervisor checks actual provider process custody and approved egress. No settings switch. */
@@ -21,6 +23,8 @@ export function nativeClaudeTerminal(
   login: PrivateClaudeTerminal,
 ): BrokeredClaudeTerminal {
   return {
+    owner: Object.freeze({ ...domain.owner }),
+    privateHome: domain.home,
     async version(signal) {
       await requireDomain(domain, signal)
       return readPrivateBinaryVersion({ ...domain, provider: 'claude-code', signal })
@@ -49,6 +53,8 @@ export function nativeCodexHost(
   dispose: BrokeredCodexHost['dispose'],
 ): BrokeredCodexHost {
   return {
+    owner: Object.freeze({ ...domain.owner }),
+    privateHome: domain.home,
     async version(signal) {
       await requireDomain(domain, signal)
       return readPrivateBinaryVersion({ ...domain, provider: 'codex', signal })

@@ -50,6 +50,8 @@ async function fixture(messages = replies) {
   const sent: unknown[] = []
   let approved = true
   const host: BrokeredCodexHost = {
+    owner,
+    privateHome: trustedHome,
     version: async () => {
       calls.push('version')
       return pinnedCodexVersion
@@ -159,6 +161,24 @@ it('does not launch a provider process without eligibility and verified containe
     expect(f.calls).toEqual(['version'])
     expect(f.runtime.running).toEqual([])
     await expect(grant?.disconnect()).resolves.toBe(true)
+  } finally {
+    await f.close()
+  }
+})
+
+it('refuses another owner or mismatched private home before any native action', async () => {
+  const f = await fixture()
+  try {
+    await expect(
+      openCodexBrokeredRun({ ...f.options, owner: { ...owner, userId: 'other' } }),
+    ).resolves.toBeUndefined()
+    await expect(
+      openCodexBrokeredRun({
+        ...f.options,
+        workspace: { ...f.options.workspace, trustedHome: '/other-home' },
+      }),
+    ).resolves.toBeUndefined()
+    expect(f.calls).toEqual([])
   } finally {
     await f.close()
   }
