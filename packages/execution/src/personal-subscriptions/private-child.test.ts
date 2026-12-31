@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { chmod, copyFile, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -10,8 +10,14 @@ it('does not inherit an ambient process credential, argv override or cwd', async
   const previous = process.env['FOOTAG_AMBIENT_TOKEN']
   process.env['FOOTAG_AMBIENT_TOKEN'] = 'synthetic ambient'
   try {
+    // Hosted setup-node may install a group-writable binary. Use an explicitly
+    // private executable fixture instead of weakening the production file check.
+    const binary = join(home, 'test-node')
+    await copyFile(await realpath(process.execPath), binary)
+    await chmod(binary, 0o700)
+    await chmod(home, 0o700)
     const child = await spawnPrivateNativeProcess({
-      binary: await realpath(process.execPath),
+      binary,
       home,
       args: [
         '-e',
@@ -33,6 +39,26 @@ it('does not inherit an ambient process credential, argv override or cwd', async
   } finally {
     if (previous === undefined) delete process.env['FOOTAG_AMBIENT_TOKEN']
     else process.env['FOOTAG_AMBIENT_TOKEN'] = previous
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it('refuses group-writable native executable paths even in a private home', async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'ft-private-')))
+  try {
+    const binary = join(home, 'test-node')
+    await copyFile(await realpath(process.execPath), binary)
+    await chmod(binary, 0o720)
+    await expect(
+      spawnPrivateNativeProcess({
+        binary,
+        home,
+        args: [],
+        provider: 'codex',
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('Private path permissions refused')
+  } finally {
     await rm(home, { recursive: true, force: true })
   }
 })
