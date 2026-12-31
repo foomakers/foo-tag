@@ -22,7 +22,7 @@ Team members want to use their individual Claude Code or Codex accounts. The exi
 
 Use the synthetic prototype. Collaboration resolves the current allowlisted member through the verified account link from [ADR-015](./adr-015-web-console-and-identity.md). Session scopes each synthetic sign-in to a member, provider and run. It expires, can be disconnected and can be consumed once. Execution keeps the existing Docker, mount and egress controls from [ADR-003](./adr-003-sandbox-isolation.md) and [ADR-026](./adr-026-sandbox-network-rules.md). Personal sign-in stays outside production wiring and stores no credentials. Chat carries status only.
 
-Both providers stay disabled. Retain the agent catalogue and subscription refusals in [ADR-024](./adr-024-agents-plugin-model.md) and [ADR-028](./adr-028-environment-subscriptions.md). Launch requires a reviewed provider-approved authentication path, verified isolation of every repository tool in the deployed Linux profile, and separately authorized live Slack acceptance. Session reuse also requires a reviewed provider-supported persistence design.
+Both providers stay disabled. Retain the agent catalogue and subscription refusals in [ADR-024](./adr-024-agents-plugin-model.md) and [ADR-028](./adr-028-environment-subscriptions.md). Launch requires a supported authentication path for the actual deployment, any applicable provider approvals, verified isolation of every repository tool in the deployed Linux profile, and separately authorized live Slack acceptance. The [provider feasibility assessment](../../../../docs/personal-subscriptions.md#provider-feasibility) records the eligibility and evidence still needed. Session reuse also requires a reviewed provider-supported persistence design.
 
 ## Consequences
 
