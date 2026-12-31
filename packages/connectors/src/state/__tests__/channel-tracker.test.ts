@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../__tests__/temp-dir.js'
 import { join } from 'node:path'
 import {
   openDb as open,
@@ -27,10 +26,18 @@ describe('ChannelTrackerStore', () => {
     expect(await s.get('T', 'C2', 'org/web')).toBeUndefined()
   })
   it('survives a re-open', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'ct-')), 'db.sqlite')
+    const path = join(testTempDir('ct-'), 'db.sqlite')
     const a = openDb(path)
-    await new SqliteChannelTrackers(a).set('T', 'C1', 'org/web', 'linear')
-    a.close()
-    expect(await new SqliteChannelTrackers(openDb(path)).get('T', 'C1', 'org/web')).toBe('linear')
+    try {
+      await new SqliteChannelTrackers(a).set('T', 'C1', 'org/web', 'linear')
+    } finally {
+      a.close()
+    }
+    const second = openDb(path)
+    try {
+      expect(await new SqliteChannelTrackers(second).get('T', 'C1', 'org/web')).toBe('linear')
+    } finally {
+      second.close()
+    }
   })
 })

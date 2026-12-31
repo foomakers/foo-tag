@@ -406,6 +406,30 @@ Context keys include `instanceType`, `volumeGib` (positive integer), `repoUrl`, 
    (default `http://localhost:4566`), then `pnpm --filter @learnn/infra deploy:local` (the `emulator.test.ts` integration test runs when `AWS_ENDPOINT_URL` is set).
    Docker and systemd do not run inside emulated EC2: bootstrap (AC3/AC4) needs a real host.
 
+### 6.1 Standalone EC2 skill smoke test
+
+For [#121](https://github.com/foomakers/foo-tag/issues/121), the service integration test
+uses simulated Docker/pi RPC and a recording Slack publisher. CDK tests check the generated
+bootstrap for both providers. The owner excluded real EC2/systemd verification from #121,
+and it was not performed. Live Slack and provider checks remain deferred.
+
+Use this procedure for a separately authorized live smoke test.
+
+1. Use an isolated Slack test channel and an allowlisted operator. Bind the host to a repo
+   and revision with a read-only `smoke` skill that returns a recognizable marker. Configure
+   one test host at a time, or use separate Slack test apps. Check the provider settings in
+   § 1 before boot, including the pinned `PI_IMAGE` for Docker-pi and the agent and environment
+   IDs for Managed Agents. Check that no channel override selects the other provider.
+2. Boot the host using § 6 and connect through SSM Session Manager. Check
+   `systemctl is-enabled foo-tag.service` and `systemctl is-active foo-tag.service`.
+   In `journalctl -b -u foo-tag.service`, verify `foo-tag service started` and confirm the
+   configured channel has no `sandbox.unavailable` startup event.
+3. In Slack, post `@<bot> run smoke: host-<provider>-<unique-id>`. Confirm the skill completes
+   and the marker appears once as a reply in the original thread. Correlate it with a Docker
+   container run using the configured image, or a completed Managed Agents session, as applicable.
+4. Repeat for the other provider. Record the deployed revision, provider, UTC run time,
+   redacted service and provider evidence, and the Slack thread link in the deployment record.
+
 ## 7. Serverless stack (`FooTag-serverless`)
 
 Lambda + SQS FIFO + DynamoDB ([ADR-011](../.pair/adoption/tech/adr/adr-011-lambda-sqs-fifo-transport.md)). Only the emulator path was exercised; real-AWS steps below are **unverified**.
