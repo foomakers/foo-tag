@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { REPO } from './contracts/docs-tree'
 import { findDrift, readSources, type Sources } from './docs-staleness-check'
 
@@ -48,6 +48,7 @@ const put = (root: string, rel: string, text = ''): void => {
 
 const fixture = (): string => {
   const root = mkdtempSync(join(tmpdir(), 'docs-staleness-'))
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }))
   const docs = 'apps/website/content/docs'
   put(root, 'docs/runbook-deploy.md')
   put(root, 'docs/docker-pi-contract.md')

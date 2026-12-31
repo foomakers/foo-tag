@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../__tests__/temp-dir.js'
 import { join } from 'node:path'
 import { openDb, openTestDb, SqliteWorkQueue, runConnectorMigrations } from '@learnn/storage-sqlite'
 
@@ -32,17 +31,23 @@ describe('WorkQueue', () => {
   })
 
   it('queued work survives reopening the database (AC-5)', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'wq-')), 'a.db')
+    const path = join(testTempDir('wq-'), 'a.db')
     const first = openDb(path)
-    runConnectorMigrations(first)
-    await new SqliteWorkQueue(first).enqueue('github', 'job')
-    first.close()
+    try {
+      runConnectorMigrations(first)
+      await new SqliteWorkQueue(first).enqueue('github', 'job')
+    } finally {
+      first.close()
+    }
     const second = openDb(path)
-    runConnectorMigrations(second)
-    expect(await new SqliteWorkQueue(second).peek('github')).toMatchObject({
-      payload: 'job',
-      status: 'queued',
-    })
-    second.close()
+    try {
+      runConnectorMigrations(second)
+      expect(await new SqliteWorkQueue(second).peek('github')).toMatchObject({
+        payload: 'job',
+        status: 'queued',
+      })
+    } finally {
+      second.close()
+    }
   })
 })

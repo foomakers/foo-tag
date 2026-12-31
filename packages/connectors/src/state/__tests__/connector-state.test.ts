@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../__tests__/temp-dir.js'
 import { join } from 'node:path'
 import {
   openDb,
@@ -42,17 +41,23 @@ describe('ConnectorStateStore', () => {
   })
 
   it('state survives reopening the database (AC-5)', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'cs-')), 'a.db')
+    const path = join(testTempDir('cs-'), 'a.db')
     const first = openDb(path)
-    runConnectorMigrations(first)
-    await new SqliteConnectorState(first).markUnavailable('github', 'revoked')
-    first.close()
+    try {
+      runConnectorMigrations(first)
+      await new SqliteConnectorState(first).markUnavailable('github', 'revoked')
+    } finally {
+      first.close()
+    }
     const second = openDb(path)
-    runConnectorMigrations(second)
-    expect(await new SqliteConnectorState(second).get('github')).toMatchObject({
-      status: 'unavailable',
-      reason: 'revoked',
-    })
-    second.close()
+    try {
+      runConnectorMigrations(second)
+      expect(await new SqliteConnectorState(second).get('github')).toMatchObject({
+        status: 'unavailable',
+        reason: 'revoked',
+      })
+    } finally {
+      second.close()
+    }
   })
 })
