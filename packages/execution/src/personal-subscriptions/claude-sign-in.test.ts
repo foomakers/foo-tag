@@ -77,3 +77,19 @@ it('does not claim cleanup succeeded when destruction fails', async () => {
   )
   await expect(grant?.disconnect()).resolves.toBe('cleanup-unconfirmed')
 })
+
+it('reports unconfirmed native logout when an authenticated session is refused', async () => {
+  const { terminal, commands, expiresAt } = fixture({
+    loggedIn: true,
+    authMethod: 'api_key',
+    apiProvider: 'firstParty',
+  })
+  await expect(
+    claudeSubscriptionLogin(
+      { ...terminal, logout: async () => false },
+      expiresAt,
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow('Claude Code logout unconfirmed')
+  expect(commands.at(-1)).toEqual(['dispose'])
+})

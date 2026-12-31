@@ -20,6 +20,12 @@ function subscriptionStatus(value: unknown): boolean {
   )
 }
 
+function assertRefusalCleanup(result: LogoutResult, attempted: boolean) {
+  if (result === 'cleanup-unconfirmed') throw new Error('Claude Code cleanup unconfirmed')
+  if (attempted && result === 'logout-unconfirmed')
+    throw new Error('Claude Code logout unconfirmed')
+}
+
 export async function claudeSubscriptionLogin(
   terminal: PrivateClaudeTerminal,
   expiresAt: number,
@@ -43,20 +49,21 @@ export async function claudeSubscriptionLogin(
     })()
     return closing
   }
+  let attempted = false
   try {
-    if (
-      Number.isFinite(expiresAt) &&
-      !signal.aborted &&
-      (await terminal.authenticate(['auth', 'login'], signal)) &&
-      !signal.aborted &&
-      subscriptionStatus(await terminal.status(['auth', 'status'], signal)) &&
-      !signal.aborted
-    )
-      return { expiresAt, disconnect }
+    if (Number.isFinite(expiresAt) && !signal.aborted) {
+      attempted = true
+      if (
+        (await terminal.authenticate(['auth', 'login'], signal)) &&
+        !signal.aborted &&
+        subscriptionStatus(await terminal.status(['auth', 'status'], signal)) &&
+        !signal.aborted
+      )
+        return { expiresAt, disconnect }
+    }
   } catch {
     // Native CLI diagnostics can contain private terminal data.
   }
-  if ((await disconnect()) === 'cleanup-unconfirmed')
-    throw new Error('Claude Code cleanup unconfirmed')
+  assertRefusalCleanup(await disconnect(), attempted)
   return undefined
 }

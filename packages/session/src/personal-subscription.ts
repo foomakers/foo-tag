@@ -32,6 +32,7 @@ type RunResult = 'completed' | 'sign-in-required' | 'unavailable' | 'cleanup-unc
 type DisconnectResult = 'disconnected' | 'cleanup-unconfirmed'
 
 interface Attempt {
+  readonly providerOwner: string
   readonly abort: AbortController
   readonly opened: Promise<PersonalSubscriptionLogin | undefined>
   timer?: ReturnType<typeof setTimeout>
@@ -47,8 +48,16 @@ function scopeKey({ user, channelId, accountId, provider, runId }: PersonalSubsc
   return JSON.stringify([user.teamId, user.userId, channelId, accountId, provider, runId])
 }
 
+function providerOwnerKey({
+  user,
+  provider,
+}: Pick<PersonalSubscriptionScope, 'user' | 'provider'>) {
+  return JSON.stringify([user.teamId, user.userId, provider])
+}
+
 export class PersonalSubscriptionSessions {
   private readonly attempts = new Map<string, Attempt>()
+  private readonly revocations = new Map<string, Promise<DisconnectResult>>()
 
   constructor(
     private readonly stores: PersonalMemberStores,
@@ -61,13 +70,14 @@ export class PersonalSubscriptionSessions {
     const driver = this.drivers[scope.provider]
     if (!driver || !Object.hasOwn(this.drivers, scope.provider)) return 'unavailable'
     const key = scopeKey(scope)
-    if (this.attempts.has(key)) return 'unavailable'
+    const providerOwner = providerOwnerKey(scope)
+    if (this.revocations.has(providerOwner) || this.attempts.has(key)) return 'unavailable'
     const abort = new AbortController()
     const generation = verifiedPersonalMember(this.stores, scope)
     const opened = generation.then(value =>
       value === undefined || abort.signal.aborted ? undefined : driver.signIn(scope, abort.signal),
     )
-    const attempt = { abort, opened } satisfies Attempt
+    const attempt = { abort, opened, providerOwner } satisfies Attempt
     this.attempts.set(key, attempt)
     this.expire(key, attempt, maximumPendingMs)
     try {
@@ -101,6 +111,33 @@ export class PersonalSubscriptionSessions {
     const key = scopeKey(scope)
     const attempt = this.attempts.get(key)
     return attempt ? this.release(key, attempt) : Promise.resolve('disconnected')
+  }
+
+  /** Called only from a verified member's provider-disconnect path. Invalidate every run. */
+  revokeProvider(
+    scope: Pick<PersonalSubscriptionScope, 'user' | 'provider'>,
+  ): Promise<DisconnectResult> {
+    const owner = providerOwnerKey(scope)
+    const pending = this.revocations.get(owner)
+    if (pending) return pending
+    let resolve!: (result: DisconnectResult) => void
+    const completion = new Promise<DisconnectResult>(finish => {
+      resolve = finish
+    })
+    this.revocations.set(owner, completion)
+    const releases = [...this.attempts.entries()]
+      .filter(([, attempt]) => attempt.providerOwner === owner)
+      .map(([key, attempt]) => this.release(key, attempt))
+    void Promise.all(releases).then(results => {
+      if (results.every(result => result === 'disconnected')) {
+        this.revocations.delete(owner)
+        resolve('disconnected')
+      } else {
+        // Prevent a new grant for this member/provider while old custody is unconfirmed.
+        resolve('cleanup-unconfirmed')
+      }
+    })
+    return completion
   }
 
   private async admit(

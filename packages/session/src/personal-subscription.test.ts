@@ -200,3 +200,43 @@ it('refuses a completed result if the member loses their identity while the run 
   await expect(run).resolves.toBe('unavailable')
   expect(codex.calls.stop).toBe(1)
 })
+
+it('revokes every run of the selected member and provider without touching other grants', async () => {
+  const { stores, now } = fixture()
+  const codex = fakeDriver()
+  const native = fakeDriver()
+  const sessions = new PersonalSubscriptionSessions(stores, { codex, 'claude-code': native }, now)
+  const second = { ...alice, channelId: 'other-channel', runId: 'run-2' }
+  for (const request of [alice, second, bob, claude]) {
+    await expect(sessions.connect(request)).resolves.toBe('connected')
+  }
+  const cleaned = Promise.withResolvers<boolean>()
+  codex.behavior.stop = () => cleaned.promise
+  const revocation = sessions.revokeProvider(alice)
+  await expect(sessions.connect({ ...alice, runId: 'run-3' })).resolves.toBe('unavailable')
+  await expect(sessions.run(alice, 'offline')).resolves.toBe('sign-in-required')
+  await expect(sessions.run(second, 'offline')).resolves.toBe('sign-in-required')
+  cleaned.resolve(true)
+  await expect(revocation).resolves.toBe('disconnected')
+  expect(codex.calls.stop).toBe(2)
+  expect(native.calls.stop).toBe(0)
+  await expect(sessions.run(claude, 'offline')).resolves.toBe('completed')
+  await expect(sessions.run(bob, 'offline')).resolves.toBe('completed')
+  await expect(sessions.connect({ ...alice, runId: 'run-3' })).resolves.toBe('connected')
+  await sessions.disconnect({ ...alice, runId: 'run-3' })
+})
+
+it('keeps the member/provider quarantined when revocation cannot confirm cleanup', async () => {
+  const { stores, now } = fixture()
+  const codex = fakeDriver()
+  const other = fakeDriver()
+  const sessions = new PersonalSubscriptionSessions(stores, { codex, 'claude-code': other }, now)
+  await sessions.connect(alice)
+  codex.behavior.stop = async () => false
+  await expect(sessions.revokeProvider(alice)).resolves.toBe('cleanup-unconfirmed')
+  await expect(sessions.connect({ ...alice, runId: 'new' })).resolves.toBe('unavailable')
+  await expect(sessions.connect(claude)).resolves.toBe('connected')
+  await expect(sessions.connect(bob)).resolves.toBe('connected')
+  await sessions.disconnect(claude)
+  await sessions.disconnect(bob)
+})
