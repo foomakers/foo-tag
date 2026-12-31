@@ -68,6 +68,7 @@ const claudeSignIn = {
   accountId: claude.accountId,
   provider: claude.provider,
   runId: claude.runId,
+  signInGeneration: 0,
   providerAccountId: 'synthetic-claude-alice',
   expiresAt: 120,
 }
@@ -75,6 +76,7 @@ const codexSignIn = {
   accountId: codex.accountId,
   provider: codex.provider,
   runId: codex.runId,
+  signInGeneration: 0,
   providerAccountId: 'synthetic-codex-bob',
   expiresAt: 120,
 }
@@ -288,8 +290,34 @@ describe('offline personal subscription sign-in', () => {
     expect(await connecting).toBe(false)
     expect(await sessions.take(claude)).toBe('sign-in-required')
 
-    const fresh = { ...claudeSignIn, providerAccountId: 'synthetic-reconnected' }
+    const fresh = {
+      ...claudeSignIn,
+      signInGeneration: 2,
+      providerAccountId: 'synthetic-reconnected',
+    }
     expect(await sessions.connect(claude, fresh)).toBe(true)
+    expect(await sessions.take(claude)).toEqual({
+      status: 'synthetic',
+      providerAccountId: fresh.providerAccountId,
+    })
+  })
+
+  it('refuses evidence issued before disconnect and admits a fresh sign-in', async () => {
+    const { sessions } = setup()
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(true)
+    sessions.disconnect(claude)
+    expect(await sessions.connect(claude, { ...claudeSignIn })).toBe(false)
+    expect(await sessions.take(claude)).toBe('sign-in-required')
+    expect(await sessions.connect(codex, codexSignIn)).toBe(true)
+
+    const fresh = {
+      ...claudeSignIn,
+      signInGeneration: 1,
+      providerAccountId: 'synthetic-reconnected',
+    }
+    const reconnecting = sessions.connect(claude, fresh)
+    expect(await sessions.connect(claude, claudeSignIn)).toBe(false)
+    expect(await reconnecting).toBe(true)
     expect(await sessions.take(claude)).toEqual({
       status: 'synthetic',
       providerAccountId: fresh.providerAccountId,
