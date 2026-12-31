@@ -4,6 +4,3 @@ defaults: { engine: codex, model: gpt-6-luna, effort: medium }
 aliases:
   build: { engine: codex, model: gpt-6-luna, effort: medium }
   judge: { engine: codex, model: gpt-6.1-terra, effort: medium }
-
-steps:
-  refine/refine: { engine: codex, model: gpt-6.1-terra, effort: medium }
