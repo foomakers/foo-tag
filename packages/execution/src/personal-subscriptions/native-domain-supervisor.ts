@@ -126,9 +126,39 @@ async function absent(path: string) {
   }
 }
 
+function deferredVoid() {
+  let resolve!: () => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+const cleanupWaitMs = 15_000
+
+async function beforeCleanupDeadline(operation: Promise<boolean>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<boolean>(resolve => {
+        timer = setTimeout(() => resolve(false), cleanupWaitMs)
+        timer.unref()
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 class NativeDomainLease implements PrivateNativeDomainLease {
   private closing: Promise<void> | undefined
   private releasing: Promise<void> | undefined
+  private readonly pending = new Set<Promise<void>>()
+  private readonly admission = new AbortController()
+  private sealed = false
   readonly home: string
 
   constructor(
@@ -147,16 +177,20 @@ class NativeDomainLease implements PrivateNativeDomainLease {
     )
   }
 
+  private active(signal: AbortSignal) {
+    return !signal.aborted && !this.sealed
+  }
+
   readonly verifyIsolation = async (signal: AbortSignal) => {
     try {
       return (
-        !signal.aborted &&
-        !this.closing &&
+        this.active(signal) &&
         (await this.pathsMatch()) &&
+        this.active(signal) &&
         (await this.boundary.verify(this.owner, this.home, signal)) &&
-        !signal.aborted &&
-        !this.closing &&
-        (await this.pathsMatch())
+        this.active(signal) &&
+        (await this.pathsMatch()) &&
+        this.active(signal)
       )
     } catch {
       return false
@@ -164,34 +198,77 @@ class NativeDomainLease implements PrivateNativeDomainLease {
   }
 
   readonly launch: NativeProcessLauncher = async options => {
-    const request = Object.freeze({ ...options, args: Object.freeze([...options.args]) })
+    if (this.sealed) throw new Error('Private native launch refused')
+    // Register before *any* await; disposal seals synchronously and waits on this admission.
+    const pending = deferredVoid()
+    this.pending.add(pending.promise)
+    try {
+      const request = Object.freeze({
+        ...options,
+        args: Object.freeze([...options.args]),
+        signal: AbortSignal.any([options.signal, this.admission.signal]),
+      })
+      return await this.launchAdmitted(request)
+    } finally {
+      this.pending.delete(pending.promise)
+      pending.resolve()
+    }
+  }
+
+  private async launchAdmitted(request: NativeProcessOptions) {
     if (
       request.home !== this.home ||
       request.provider !== this.owner.provider ||
-      !(await this.verifyIsolation(request.signal))
+      !(await this.verifyIsolation(request.signal)) ||
+      this.sealed ||
+      request.signal.aborted
     )
       throw new Error('Private native launch refused')
-    return this.boundary.launch(this.owner, request)
+    // No asynchronous gap between the last sealing check and the tracked boundary call.
+    const child = await this.boundary.launch(this.owner, request)
+    if (this.sealed || request.signal.aborted) {
+      await child.terminate()
+      throw new Error('Private native launch refused')
+    }
+    return child
   }
 
-  readonly dispose = () => {
-    this.closing ??= (async () => {
-      if (!(await this.boundary.stop(this.owner, this.home)) || !(await this.pathsMatch()))
-        throw new Error('Private domain cleanup unconfirmed')
-      await rm(this.home, { recursive: true, force: false })
-      if (!(await absent(this.home))) throw new Error('Private domain removal not confirmed')
-    })()
+  private async closeDomain() {
+    // Even when a boundary ignores cancellation, retain the durable lock and home if launch
+    // admission cannot be settled. A late returned process is terminated by launchAdmitted.
+    const settled = await beforeCleanupDeadline(Promise.all([...this.pending]).then(() => true))
+    const stopped = await beforeCleanupDeadline(this.boundary.stop(this.owner, this.home))
+    if (!settled || !stopped || !(await this.pathsMatch()))
+      throw new Error('Private domain cleanup unconfirmed')
+    await rm(this.home, { recursive: true, force: false })
+    if (!(await absent(this.home))) throw new Error('Private domain removal not confirmed')
+  }
+
+  readonly dispose = (): Promise<void> => {
+    if (!this.closing) {
+      this.sealed = true
+      const result = deferredVoid()
+      this.closing = result.promise
+      this.admission.abort()
+      void this.closeDomain().then(result.resolve, result.reject)
+    }
     return this.closing
   }
 
-  readonly confirmCleanup = () => {
-    this.releasing ??= (async () => {
-      await this.dispose()
-      if (!(await stillOwned(this.paths.root)) || !(await stillOwned(this.paths.lock)))
-        throw new Error('Private domain lock cleanup unconfirmed')
-      await rm(this.paths.lock.path, { recursive: true, force: false })
-    })()
+  readonly confirmCleanup = (): Promise<void> => {
+    if (!this.releasing) {
+      const result = deferredVoid()
+      this.releasing = result.promise
+      void this.releaseLock().then(result.resolve, result.reject)
+    }
     return this.releasing
+  }
+
+  private async releaseLock() {
+    await this.dispose()
+    if (!(await stillOwned(this.paths.root)) || !(await stillOwned(this.paths.lock)))
+      throw new Error('Private domain lock cleanup unconfirmed')
+    await rm(this.paths.lock.path, { recursive: true, force: false })
   }
 }
 

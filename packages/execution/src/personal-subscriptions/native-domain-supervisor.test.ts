@@ -12,7 +12,7 @@ import {
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NativeDomainSupervisor } from './native-domain-supervisor.js'
 import { supervisedClaudeTerminal } from './native-claude-terminal.js'
 import type { PersonalRunOwner } from './workspace-broker.js'
@@ -226,4 +226,164 @@ it('only launches within the bound owner and home and rechecks the boundary imme
   await expect(lease.launch(options)).rejects.toThrow('offline launch sentinel')
   expect(launched).toBe(1)
   await lease.confirmCleanup()
+})
+
+it('seals pending verification before cleanup and never starts a late native process', async () => {
+  const entered = Promise.withResolvers<void>()
+  const verified = Promise.withResolvers<boolean>()
+  let verifyCount = 0,
+    launches = 0,
+    stops = 0
+  const boundary = {
+    verify: async () => {
+      if (++verifyCount === 1) return true
+      entered.resolve()
+      return verified.promise
+    },
+    launch: async () => {
+      launches++
+      throw new Error('late launch')
+    },
+    stop: async () => {
+      stops++
+      return true
+    },
+  }
+  const supervisor = new NativeDomainSupervisor(root, boundary)
+  const lease = (await supervisor.acquire(owner, workspace, signal()))!
+  const launched = lease
+    .launch({
+      binary: '/synthetic',
+      home: lease.home,
+      provider: owner.provider,
+      args: [],
+      signal: signal(),
+    })
+    .catch(error => error as Error)
+  await entered.promise
+  const cleanup = lease.confirmCleanup()
+  expect(stops).toBe(0)
+  expect(
+    await new NativeDomainSupervisor(root, boundary).acquire(
+      { ...owner, runId: 'r2' },
+      workspace,
+      signal(),
+    ),
+  ).toBeUndefined()
+  verified.resolve(true)
+  expect((await launched).message).toContain('Private native launch refused')
+  expect(launches).toBe(0)
+  await cleanup
+  expect(stops).toBe(1)
+  await expect(lstat(lease.home)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('terminates a late returned process before the independent stop and durable lock release', async () => {
+  const entered = Promise.withResolvers<void>()
+  const returned = Promise.withResolvers<Awaited<ReturnType<typeof spawnPrivateNativeProcess>>>()
+  const events: string[] = []
+  const boundary = {
+    verify: async () => true,
+    launch: async () => {
+      entered.resolve()
+      return returned.promise
+    },
+    stop: async () => {
+      events.push('stop')
+      return true
+    },
+  }
+  const lease = (await new NativeDomainSupervisor(root, boundary).acquire(
+    owner,
+    workspace,
+    signal(),
+  ))!
+  const launched = lease
+    .launch({
+      binary: '/synthetic',
+      home: lease.home,
+      provider: owner.provider,
+      args: [],
+      signal: signal(),
+    })
+    .catch(error => error as Error)
+  await entered.promise
+  const cleanup = lease.confirmCleanup()
+  expect(events).toEqual([])
+  expect(
+    await new NativeDomainSupervisor(root, boundary).acquire(
+      { ...owner, runId: 'r2' },
+      workspace,
+      signal(),
+    ),
+  ).toBeUndefined()
+  returned.resolve({
+    lines: (async function* () {})(),
+    write: () => undefined,
+    close: () => undefined,
+    wait: async () => 0,
+    terminate: async () => {
+      events.push('terminate')
+    },
+  })
+  expect((await launched).message).toContain('Private native launch refused')
+  await cleanup
+  expect(events).toEqual(['terminate', 'stop'])
+  await expect(lstat(lease.home)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('bounds unresolved launch cleanup and retains durable quarantine despite a late process', async () => {
+  const entered = Promise.withResolvers<void>()
+  const returned = Promise.withResolvers<Awaited<ReturnType<typeof spawnPrivateNativeProcess>>>()
+  const events: string[] = []
+  const boundary = {
+    verify: async () => true,
+    launch: async () => {
+      entered.resolve()
+      return returned.promise
+    },
+    stop: async () => {
+      events.push('stop')
+      return true
+    },
+  }
+  const lease = (await new NativeDomainSupervisor(root, boundary).acquire(
+    owner,
+    workspace,
+    signal(),
+  ))!
+  const launched = lease
+    .launch({
+      binary: '/synthetic',
+      home: lease.home,
+      provider: owner.provider,
+      args: [],
+      signal: signal(),
+    })
+    .catch(error => error as Error)
+  await entered.promise
+  vi.useFakeTimers()
+  try {
+    const cleanup = lease.confirmCleanup().catch(error => error as Error)
+    await vi.advanceTimersByTimeAsync(15_001)
+    expect(((await cleanup) as Error).message).toContain('cleanup unconfirmed')
+    expect(events).toEqual(['stop'])
+  } finally {
+    vi.useRealTimers()
+  }
+  const restarted = new NativeDomainSupervisor(root, boundary)
+  expect(await restarted.acquire({ ...owner, runId: 'r2' }, workspace, signal())).toBeUndefined()
+  returned.resolve({
+    lines: (async function* () {})(),
+    write: () => undefined,
+    close: () => undefined,
+    wait: async () => 0,
+    terminate: async () => {
+      events.push('terminate')
+    },
+  })
+  expect((await launched).message).toContain('Private native launch refused')
+  expect(events).toEqual(['stop', 'terminate'])
+  expect(await lstat(lease.home)).toBeDefined()
+  expect(await restarted.acquire({ ...owner, runId: 'r3' }, workspace, signal())).toBeUndefined()
 })
