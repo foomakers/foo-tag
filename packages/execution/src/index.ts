@@ -310,3 +310,11 @@ export {
   type NativeProcessOptions,
   type NativeProcessLauncher,
 } from './personal-subscriptions/private-child.js'
+export {
+  DockerNativeBoundary,
+  type DockerNativeBoundaryConfig,
+} from './personal-subscriptions/docker-native-boundary.js'
+export {
+  nativeProviderEgress,
+  type ApprovedProviderHosts,
+} from './personal-subscriptions/native-provider-egress.js'
