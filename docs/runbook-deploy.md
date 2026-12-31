@@ -406,11 +406,14 @@ Context keys include `instanceType`, `volumeGib` (positive integer), `repoUrl`, 
    (default `http://localhost:4566`), then `pnpm --filter @learnn/infra deploy:local` (the `emulator.test.ts` integration test runs when `AWS_ENDPOINT_URL` is set).
    Docker and systemd do not run inside emulated EC2: bootstrap (AC3/AC4) needs a real host.
 
-### 6.1 Standalone EC2 Slack acceptance (#121)
+### 6.1 Standalone EC2 skill smoke test
 
-Real-host acceptance (AC-3) is **unverified**. Run this plan after the owner authorizes
-live EC2, Slack and provider tests. The service integration test uses synthetic Docker/pi
-RPC and Slack, and the CDK test checks the generated bootstrap for both providers.
+For [#121](https://github.com/foomakers/foo-tag/issues/121), the service integration test
+uses simulated Docker/pi RPC and a recording Slack publisher. CDK tests check the generated
+bootstrap for both providers. The owner excluded real EC2/systemd verification from #121,
+and it was not performed. Live Slack and provider checks remain deferred.
+
+Use this procedure for a separately authorized live smoke test.
 
 1. Use an isolated Slack test channel and an allowlisted operator. Bind the host to a repo
    and revision with a read-only `smoke` skill that returns a recognizable marker. Configure
@@ -424,9 +427,8 @@ RPC and Slack, and the CDK test checks the generated bootstrap for both provider
 3. In Slack, post `@<bot> run smoke: host-<provider>-<unique-id>`. Confirm the skill completes
    and the marker appears once as a reply in the original thread. Correlate it with a Docker
    container run using the configured image, or a completed Managed Agents session, as applicable.
-4. Repeat for the other provider. Attach the deployed revision, provider, UTC run time,
-   redacted service and provider evidence, and the Slack thread link to #121. Mark AC-3
-   verified after both hosts pass.
+4. Repeat for the other provider. Record the deployed revision, provider, UTC run time,
+   redacted service and provider evidence, and the Slack thread link in the deployment record.
 
 ## 7. Serverless stack (`FooTag-serverless`)
 
