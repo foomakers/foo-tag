@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it } from 'vitest'
 import { start, status, stop, type DaemonDeps } from '../daemon.js'
 
 let root: string
@@ -32,6 +32,7 @@ beforeEach(() => {
   }
   stubborn = false
 })
+afterEach(() => rmSync(root, { recursive: true, force: true }))
 let stubborn = false
 const ready = () => {
   mkdirSync(join(root, 'apps/service/dist'), { recursive: true })

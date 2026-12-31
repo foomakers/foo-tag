@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { ConnectorError } from '../../retry/classify.js'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { testTempDir } from '../../__tests__/temp-dir.js'
 import { join } from 'node:path'
 // source imports: never resolve through the git-ignored integrity dist build
 import { runOnce } from '../../../../integrity/src/save/once.js'
@@ -118,19 +117,25 @@ describe('revoked key (AC-4)', () => {
 
 describe('restart recovery (AC-5)', () => {
   it('queue and connector state survive a reopened database and resume', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'rs-')), 'a.db')
+    const path = join(testTempDir('rs-'), 'a.db')
     const first = openDb(path)
-    const a = setup(first, async () => Promise.reject(new ConnectorError(503)))
-    await submitWork('github', 'job', a.deps)
-    first.close()
+    try {
+      const a = setup(first, async () => Promise.reject(new ConnectorError(503)))
+      await submitWork('github', 'job', a.deps)
+    } finally {
+      first.close()
+    }
 
     const second = openDb(path)
-    const ran: string[] = []
-    const b = setup(second, async p => void ran.push(p))
-    expect((await b.deps.state.get('github')).reason).toBe('transient-timeout')
-    expect(await probeAndResume('github', async () => 'ok', b.deps)).toEqual({ done: 1 })
-    expect(ran).toEqual(['job'])
-    second.close()
+    try {
+      const ran: string[] = []
+      const b = setup(second, async p => void ran.push(p))
+      expect((await b.deps.state.get('github')).reason).toBe('transient-timeout')
+      expect(await probeAndResume('github', async () => 'ok', b.deps)).toEqual({ done: 1 })
+      expect(ran).toEqual(['job'])
+    } finally {
+      second.close()
+    }
   })
 })
 
