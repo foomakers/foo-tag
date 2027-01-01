@@ -27,7 +27,7 @@ import {
 import type { ChannelRepositoriesReader } from '../repositories.js'
 import type { SkillRuntime } from '../skills.js'
 import type { ConversationRequest, RunRequest, SkillRequest } from './request.js'
-import type { PersonalExecutionPort } from './personal-execute.js'
+import type { PersonalControllerPort } from './personal-execute.js'
 import type { StopTarget } from './stop.js'
 
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
@@ -54,7 +54,7 @@ export interface ExecuteDeps {
   runs: ThreadRunWrites
   logger?: Logger
   /** Only an independently approved deployment registers this broker. */
-  personal?: PersonalExecutionPort
+  personal?: PersonalControllerPort
 }
 
 async function sandboxLockRefusal(
@@ -163,6 +163,7 @@ async function executePersonal(
     personal: { channelId },
   } = request
   const records = threadRunRecorder(deps.runs, deps.logger)
+  deps.personal?.reserve(request)
   await records.put({ id, teamId, channelId, threadTs, state: 'running' })
   try {
     const text = deps.personal

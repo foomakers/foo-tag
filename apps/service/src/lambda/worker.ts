@@ -1,4 +1,6 @@
 import type { Context, SQSEvent } from 'aws-lambda'
+import { createHash } from 'node:crypto'
+import { runOnce } from '@learnn/integrity'
 import {
   cachedSecrets,
   createLogger,
@@ -79,7 +81,12 @@ export interface WorkerCore {
   /** Where the sandbox of each thread is recorded. */
   sandboxes?: ThreadSandboxes
   /** docker-pi runs live on the runner: a thread `stop` is recorded for it to poll. */
-  runner?: { stops: StopStore; isDockerPi: (thread: ThreadKey) => boolean | Promise<boolean> }
+  runner?: {
+    stops: StopStore
+    isDockerPi: (thread: ThreadKey) => boolean | Promise<boolean>
+    personalMode?: (teamId: string, channelId: string) => Promise<boolean>
+    personalStop?: (message: ChannelMessage, thread: ThreadKey) => Promise<void>
+  }
   agentBuild?: { store: AgentStore; dispatch: ReturnType<typeof handoffBuild> }
 }
 
@@ -113,7 +120,20 @@ async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Prom
   const { teamId, channelId } = message
   const threadTs = replyThreadTs(message)
   const thread = { teamId, channelId, threadTs }
-  if (!runner || !(await runner.isDockerPi(thread))) return false
+  if (!runner) return false
+  // An exclusive personal channel has no normal sandbox to stop. Never announce
+  // that native cleanup is complete until the exact runner acknowledgement exists.
+  if (await runner.personalMode?.(teamId, channelId)) {
+    if (!runner.personalStop) throw Error('Personal stop control unavailable')
+    await runner.personalStop(message, thread)
+    await core.chat.publisher.publishInThread({
+      channelId,
+      threadTs,
+      text: 'Personal stop requested. Native cleanup has not yet been confirmed.',
+    })
+    return true
+  }
+  if (!(await runner.isDockerPi(thread))) return false
   await runner.stops.request(thread)
   const idle = sandboxes && (await currentState(sandboxes, jobKey(thread))) === 'idle'
   // The thread's next request may reach the runner first.
@@ -361,11 +381,31 @@ async function buildWorker({ config, ports, env, logger, queueUrl, keys }: Worke
       runner: {
         stops,
         isDockerPi: async thread => (await core.providerOf(thread)) === 'docker-pi',
+        ...(personalControl && {
+          personalMode: personalControl.channelEnabled,
+          personalStop: (message, thread) =>
+            stopPersonalThread(ports.integrity, personalControl.revocations, message, thread),
+        }),
       },
     }),
   })
 }
 
+export async function stopPersonalThread(
+  integrity: StoragePorts['integrity'],
+  revocations: import('../runner/personal-request.js').PersonalRevocations,
+  message: ChannelMessage,
+  thread: ThreadKey,
+) {
+  const key = createHash('sha256')
+    .update(JSON.stringify(['personal-stop', message.teamId, message.channelId, message.eventId]))
+    .digest('hex')
+  const outcome = await runOnce(integrity, key, { runId: key, type: 'personal.stop' }, () =>
+    revocations.stopThread(thread),
+  )
+  if (!outcome.executed && outcome.reason === 'blocked')
+    throw Error('Personal stop write unconfirmed')
+}
 /** Bootstraps once; the core is rebuilt only when the Slack connection in force changes. */
 async function initWorker(): Promise<ReturnType<typeof createWorker>> {
   const logger = createLogger()

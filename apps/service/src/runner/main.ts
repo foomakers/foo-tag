@@ -12,7 +12,7 @@ import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { repositoriesReader } from '../repositories.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
-import type { PersonalExecutionPort } from './personal-execute.js'
+import type { PersonalControllerPort } from './personal-execute.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
@@ -72,7 +72,7 @@ const stackSettings = (settings: NodeJS.ProcessEnv) => ({
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
-  personal?: PersonalExecutionPort,
+  personal?: PersonalControllerPort,
 ): Promise<void> {
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')

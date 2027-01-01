@@ -4,8 +4,12 @@ import { dirname, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { decodePersonalRequest, type PersonalRequest } from './personal-request.js'
-import type { PersonalExecutionPort } from './personal-execute.js'
-import type { StopTarget } from './stop.js'
+import {
+  personalCleanupUnconfirmed,
+  type PersonalExecutionPort,
+  type PersonalControllerPort,
+  type PersonalStopTarget,
+} from './personal-execute.js'
 import type { PersonalBrokerAuthority } from './personal-broker-authority.js'
 
 const maxFrame = 128 * 1024
@@ -15,16 +19,16 @@ const record = (value: unknown): value is RecordValue =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 const exact = (value: RecordValue, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every(k => Object.hasOwn(value, k))
-function stopTarget(value: unknown): StopTarget {
+function stopTarget(value: unknown): PersonalStopTarget {
   if (
     !record(value) ||
-    !exact(value, ['teamId', 'channelId', 'threadTs']) ||
-    ![value['teamId'], value['channelId'], value['threadTs']].every(
+    !exact(value, ['teamId', 'channelId', 'threadTs', 'runId']) ||
+    ![value['teamId'], value['channelId'], value['threadTs'], value['runId']].every(
       x => typeof x === 'string' && x.length > 0 && x.length <= 256,
     )
   )
     throw Error('Broker stop refused')
-  return value as unknown as StopTarget
+  return value as unknown as PersonalStopTarget
 }
 /** Bounded JSON lines. The private socket never carries login output, tokens, or arbitrary commands. */
 async function* frames(socket: Socket): AsyncGenerator<RecordValue> {
@@ -165,20 +169,25 @@ async function brokerSocketPath(
     throw Error('Broker socket refused')
   return inherited.path
 }
+async function protectedAncestry(path: string, uid: number) {
+  // A safe immediate parent is insufficient: any writable ancestor could replace it.
+  if (!isAbsolute(path) || (await realpath(path)) !== path) throw Error('Broker socket refused')
+  let current = path
+  while (true) {
+    const stat = await lstat(current)
+    if (!stat.isDirectory() || (stat.uid !== 0 && stat.uid !== uid) || stat.mode & 0o022)
+      throw Error('Broker socket refused')
+    const parent = dirname(current)
+    if (parent === current) return
+    current = parent
+  }
+}
 async function protectedSocket(path: string, uid: number) {
-  const parent = dirname(path),
-    p = await lstat(parent),
-    s = await lstat(path)
-  if (
-    !isAbsolute(path) ||
-    (await realpath(parent)) !== parent ||
-    !p.isDirectory() ||
-    p.uid !== uid ||
-    p.mode & 0o022 ||
-    !s.isSocket() ||
-    s.uid !== uid ||
-    s.mode & 0o077
-  )
+  const parent = dirname(path)
+  await protectedAncestry(parent, uid)
+  const p = await lstat(parent)
+  const s = await lstat(path)
+  if (p.uid !== uid || !s.isSocket() || s.uid !== uid || s.mode & 0o077)
     throw Error('Broker socket refused')
 }
 async function connectBroker(path: string, uid: number) {
@@ -213,32 +222,119 @@ async function receiveRun(
   }
   throw Error('Broker disconnected before result')
 }
-/** Root runner only. Each check is bound to the original verified request, not a broker-supplied identity. */
+interface Reservation {
+  readonly request: PersonalRequest
+  cancelled: boolean
+  sent: boolean
+  result?: Promise<string>
+}
+function sameThread(req: PersonalRequest, target: PersonalStopTarget) {
+  return (
+    req.teamId === target.teamId &&
+    req.personal.channelId === target.channelId &&
+    req.threadTs === target.threadTs &&
+    (!target.runId || target.runId === req.id)
+  )
+}
+async function runReserved(
+  path: string,
+  uid: number,
+  entry: Reservation,
+  admit: (request: PersonalRequest) => Promise<boolean>,
+) {
+  const guarded = async (request: PersonalRequest) =>
+    !entry.cancelled && (await admit(request).catch(() => false)) && !entry.cancelled
+  if (!(await guarded(entry.request))) return refused
+  const socket = await connectBroker(path, uid)
+  try {
+    if (entry.cancelled) return refused
+    entry.sent = true
+    return await receiveRun(socket, entry.request, guarded)
+  } finally {
+    socket.destroy()
+  }
+}
+async function stopReserved(path: string, uid: number, entry: Reservation) {
+  if (!entry.sent) return // cancelled before send; guarded checks cannot authorize later
+  const {
+    id,
+    teamId,
+    threadTs,
+    personal: { channelId },
+  } = entry.request
+  const socket = await connectBroker(path, uid)
+  try {
+    send(socket, { type: 'stop', target: { runId: id, teamId, threadTs, channelId } })
+    const result = await nextBounded(frames(socket)[Symbol.asyncIterator](), socket)
+    if (result.done || result.value['type'] !== 'stopped') throw Error('Broker stop unconfirmed')
+  } finally {
+    socket.destroy()
+  }
+  // A stop may reach the broker before its run frame. The exact root admission is
+  // already sealed. Wait for the original run's cleanup acknowledgement as well.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const result = await Promise.race([
+      entry.result,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('Broker stop unconfirmed')), 10_000).unref()
+      }),
+    ])
+    if (result === undefined || result === personalCleanupUnconfirmed)
+      throw Error('Broker stop unconfirmed')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+function stopKey(target: PersonalStopTarget) {
+  return JSON.stringify([target.teamId, target.channelId, target.threadTs, target.runId ?? ''])
+}
+/** Root runner only. Reserve synchronously before publishing running state. */
 export function personalBrokerClient(
   path: string,
   uid: number,
   admit: (request: PersonalRequest) => Promise<boolean>,
-): PersonalExecutionPort {
+): PersonalControllerPort {
+  const reservations = new Map<string, Reservation>()
+  const uncertain = new Map<string, PersonalRequest>()
+  const stopping = new Map<string, Reservation[]>()
+  function reserve(request: PersonalRequest) {
+    if (uncertain.has(request.id)) throw Error('Broker cleanup unconfirmed')
+    if (!reservations.has(request.id))
+      reservations.set(request.id, { request, cancelled: false, sent: false })
+  }
   return {
-    async execute(request) {
-      if (!(await admit(request).catch(() => false))) return refused
-      const socket = await connectBroker(path, uid)
-      try {
-        return await receiveRun(socket, request, admit)
-      } finally {
-        socket.destroy()
-      }
+    reserve,
+    execute(request) {
+      reserve(request)
+      const entry = reservations.get(request.id)!
+      if (JSON.stringify(entry.request) !== JSON.stringify(request))
+        throw Error('Broker reservation mismatch')
+      entry.result ??= runReserved(path, uid, entry, admit)
+        .then(text => {
+          if (text === personalCleanupUnconfirmed) uncertain.set(request.id, request)
+          return text
+        })
+        .catch(error => {
+          if (entry.sent) uncertain.set(request.id, request)
+          throw error
+        })
+        .finally(() => reservations.delete(request.id))
+      return entry.result
     },
     async stop(target) {
-      const socket = await connectBroker(path, uid)
-      try {
-        send(socket, { type: 'stop', target })
-        const result = await nextBounded(frames(socket)[Symbol.asyncIterator](), socket)
-        if (result.done || result.value['type'] !== 'stopped')
-          throw Error('Broker stop unconfirmed')
-      } finally {
-        socket.destroy()
-      }
+      if ([...uncertain.values()].some(request => sameThread(request, target)))
+        throw Error('Broker stop unconfirmed')
+      const key = stopKey(target)
+      const entries =
+        stopping.get(key) ??
+        [...reservations.values()].filter(entry => sameThread(entry.request, target))
+      stopping.set(key, entries)
+      for (const entry of entries) entry.cancelled = true
+      await Promise.all(entries.map(entry => stopReserved(path, uid, entry)))
+      if ([...uncertain.values()].some(request => sameThread(request, target)))
+        throw Error('Broker stop unconfirmed')
+      stopping.delete(key)
     },
   }
 }

@@ -9,7 +9,7 @@ node, script, root, path, native, workspace, uid_text, gid_text = sys.argv[1:]
 uid, gid = int(uid_text), int(gid_text)
 assert os.getuid() == 0 and uid > 0 and gid > 0
 assert root.startswith('/tmp/ft-shared-broker.')
-assert path.startswith('/tmp/ft-shared-root-sock.') and path.endswith('/broker.sock')
+assert path.startswith('/run/ft-shared-root-sock.') and path.endswith('/broker.sock')
 parent = os.stat(os.path.dirname(path))
 assert parent.st_uid == 0 and not parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
 assert not os.path.lexists(path)

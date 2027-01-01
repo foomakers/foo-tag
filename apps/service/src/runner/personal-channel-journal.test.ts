@@ -17,6 +17,7 @@ const request = (
     accountId: userId,
     generation: 1,
     grantEpoch: 'initial',
+    threadEpoch: 'initial',
     provider,
     repo: 'org/repo',
     prompt: 'prompt',

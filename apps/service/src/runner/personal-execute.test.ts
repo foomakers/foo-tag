@@ -21,6 +21,7 @@ const request = (
     accountId: 'acct-' + userId,
     generation: 1,
     grantEpoch: 'initial',
+    threadEpoch: 'initial',
     provider,
     repo: 'org/repo',
     prompt,
@@ -159,4 +160,48 @@ it('refuses a pending channel lease when the broker shuts down before admission'
   expect(await run).toContain('unavailable')
   expect(signIns).toBe(0)
   expect(finished).toEqual([true])
+})
+
+it('stops the exact pending reservation before journal admission and never signs in', async () => {
+  const preparing = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let signIns = 0
+  const sessions = new PersonalSubscriptionSessions(
+    {
+      allowlist: { isAllowed: async () => true },
+      identityLinks: {
+        findByChatUser: async () => ({ generation: 1, account: { id: 'acct-alice', email: '' } }),
+        findByAccount: async teamId => ({ teamId, userId: 'alice' }),
+      },
+    },
+    {
+      codex: {
+        signIn: async () => {
+          signIns++
+          return undefined
+        },
+      },
+    },
+  )
+  const runner = new SharedPersonalRunner({
+    sessions,
+    workspace: async () => {
+      preparing.resolve()
+      await release.promise
+      return '/fixture'
+    },
+    admit: async () => true,
+    journal: { acquire: async () => ({ history: [], finish: async () => {} }) },
+  })
+  const req = request('a', 'alice', 'codex', 'pending')
+  const run = runner.execute(req)
+  await preparing.promise
+  await runner.stop({
+    teamId: req.teamId,
+    channelId: req.personal.channelId,
+    threadTs: req.threadTs,
+  })
+  release.resolve()
+  expect(await run).toContain('unavailable')
+  expect(signIns).toBe(0)
 })

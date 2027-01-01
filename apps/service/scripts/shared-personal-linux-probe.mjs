@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { writeFile, readFile, readdir } from 'node:fs/promises'
+import { writeFile, readFile, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { memberLocalDockerLifecycle } from '@learnn/execution'
+import { memberLocalDockerLifecycle, sharedPersonalDeployment } from '@learnn/execution'
 import { composeSharedPersonalBroker } from '../dist/runner/personal-broker.js'
 import { personalBrokerClient } from '../dist/runner/personal-broker-wire.js'
 import { MemoryPersonalRevocations } from '../dist/runner/personal-revocations.js'
@@ -123,6 +123,7 @@ function memberEvent(userId, text, sequence) {
     userId,
     text,
     ts: String(sequence),
+    threadTs: 'shared-thread',
     addressed: true,
   }
 }
@@ -186,7 +187,7 @@ function setupControl() {
     )
     await queue.delete(item.receipt)
   }
-  return { submit, executeOne, queue, replies, records }
+  return { submit, executeOne, queue, replies, records, client, revocations }
 }
 async function waitForLease() {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -212,10 +213,7 @@ async function initialTurns({ submit, executeOne, queue, replies }) {
   assert.equal(await outputIds(), '')
   assert.deepEqual(await readdir(homes), [])
 }
-async function revokeTurns({ submit, executeOne, queue, replies, records }) {
-  assert.equal(await submit('alice', 'personal claude-code PENDING-A', 3), 'queued')
-  const [pending] = await queue.receive(1)
-  const work = executeOne(pending)
+async function waitForPending() {
   for (let attempt = 0; attempt < 100; attempt++) {
     try {
       await readFile(join(workspace, 'pending.txt'))
@@ -225,6 +223,12 @@ async function revokeTurns({ submit, executeOne, queue, replies, records }) {
     }
   }
   assert.equal(await readFile(join(workspace, 'pending.txt'), 'utf8'), 'started')
+}
+async function revokeTurns({ submit, executeOne, queue, replies, records }) {
+  assert.equal(await submit('alice', 'personal claude-code PENDING-A', 3), 'queued')
+  const [pending] = await queue.receive(1)
+  const work = executeOne(pending)
+  await waitForPending()
   assert.equal(await submit('alice', 'personal revoke claude-code', 4), 'revoked')
   assert.equal(await submit('bob', 'personal codex CONTINUE-B', 5), 'queued')
   const [bob] = await queue.receive(1)
@@ -246,11 +250,74 @@ async function revokeTurns({ submit, executeOne, queue, replies, records }) {
     'PASS: same channel workspace + conversation, separate provider/member grants, two simultaneous submissions ordered, Alice revoke leaves Bob working, native homes/containers removed; no real provider calls',
   )
 }
+async function stopTurns({ submit, executeOne, queue, replies, client }) {
+  await unlink(join(workspace, 'pending.txt'))
+  assert.equal(await submit('alice', 'personal claude-code PENDING-A', 6), 'queued')
+  const [pending] = await queue.receive(1)
+  const running = executeOne(pending)
+  await waitForPending()
+  const request = pending.request
+  await client.stop({
+    teamId: request.teamId,
+    channelId: request.personal.channelId,
+    threadTs: request.threadTs,
+    runId: request.id,
+  })
+  await running
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+  assert.equal(await submit('bob', 'personal codex CONTINUE-B', 7), 'queued')
+  const [bob] = await queue.receive(1)
+  // A delayed stop for Alice's exact reservation must not cancel Bob.
+  await client.stop({
+    teamId: request.teamId, channelId: request.personal.channelId,
+    threadTs: request.threadTs, runId: request.id,
+  })
+  await executeOne(bob)
+  assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+  console.log('PASS: exact root IPC stop terminates active native work; subsequent member continues')
+}
+async function durableStop({ submit, executeOne, queue, replies, revocations }) {
+  assert.equal(await submit('alice', 'personal claude-code PENDING-A', 8), 'queued')
+  await revocations.stopThread({ teamId: 'team', channelId: 'channel', threadTs: 'shared-thread' })
+  const [cancelled] = await queue.receive(1)
+  await executeOne(cancelled)
+  assert.match(replies.at(-1).text, /unavailable/)
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+  assert.equal(await submit('bob', 'personal codex CONTINUE-B', 9), 'queued')
+  const [bob] = await queue.receive(1)
+  await executeOne(bob)
+  assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+  console.log('PASS: durable stop seal before queue receipt refuses old turn; new shared-thread turn continues')
+}
 async function control() {
   const setup = setupControl()
   await initialTurns(setup)
   await revokeTurns(setup)
+  await stopTurns(setup)
+  await durableStop(setup)
+}
+async function aliasProbe() {
+  const config = {
+    privateRoot: homes,
+    channelStateRoot: state,
+    channels: [
+      { teamId: 'team', channelId: 'a', repo: 'org/repo', workspaceDir: workspace, workspaceImage },
+      { teamId: 'team', channelId: 'b', repo: 'org/repo', workspaceDir: join(root, 'alias'), workspaceImage },
+    ],
+    boundary: { image: nativeImage, egress: 'none' },
+    lifecycle: await memberLocalDockerLifecycle(canary),
+    approved: async () => false,
+  }
+  await assert.rejects(sharedPersonalDeployment(config), /overlap/)
+  console.log('PASS: real mounted shared-directory alias refused')
 }
 if (mode === 'broker') await broker()
 else if (mode === 'control') await control()
+else if (mode === 'alias') await aliasProbe()
 else throw Error('offline modes only')

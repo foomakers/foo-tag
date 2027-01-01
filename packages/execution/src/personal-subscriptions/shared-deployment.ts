@@ -1,5 +1,9 @@
-import { realpath, lstat } from 'node:fs/promises'
-import { isAbsolute, relative, sep } from 'node:path'
+import {
+  canonicalDirectory,
+  bindingsOverlap,
+  sameBinding,
+  type DirectoryBinding,
+} from './shared-directory-binding.js'
 import { NativeDomainSupervisor } from './native-domain-supervisor.js'
 import { DockerNativeBoundary, type DockerNativeBoundaryConfig } from './docker-native-boundary.js'
 import type { DockerLifecycle } from '../docker-pi/docker-lifecycle.js'
@@ -47,43 +51,25 @@ export interface SharedProviderConfig {
 function channelKey(teamId: string, channelId: string) {
   return JSON.stringify([teamId, channelId])
 }
-function overlaps(a: string, b: string) {
-  const contains = (parent: string, child: string) => {
-    const rel = relative(parent, child)
-    return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))
-  }
-  return contains(a, b) || contains(b, a)
-}
-async function canonicalDirectory(path: string, privateOwned = false) {
-  const stat = await lstat(path)
-  if (
-    !isAbsolute(path) ||
-    (await realpath(path)) !== path ||
-    !stat.isDirectory() ||
-    (privateOwned && (stat.uid !== process.getuid?.() || stat.mode & 0o077))
-  )
-    throw Error('Shared provider custody unavailable')
-  return { path, dev: stat.dev, ino: stat.ino }
-}
 async function channelBindings(config: SharedProviderConfig) {
-  await canonicalDirectory(config.privateRoot, true)
-  await canonicalDirectory(config.channelStateRoot, true)
-  const paths = [config.privateRoot, config.channelStateRoot]
-  if (overlaps(paths[0]!, paths[1]!)) throw Error('Shared provider roots overlap')
-  const channels = new Map<string, SharedChannelWorkspace & { dev: number; ino: number }>()
+  const custody = await canonicalDirectory(config.privateRoot, true)
+  const journal = await canonicalDirectory(config.channelStateRoot, true)
+  const paths = [custody, journal]
+  if (bindingsOverlap(custody, journal)) throw Error('Shared provider roots overlap')
+  const channels = new Map<string, SharedChannelWorkspace & { binding: DirectoryBinding }>()
   for (const entry of config.channels) {
     const key = channelKey(entry.teamId, entry.channelId)
+    const binding = await canonicalDirectory(entry.workspaceDir)
     if (
       channels.has(key) ||
       !/^sha256:[a-f0-9]{64}$/.test(entry.workspaceImage) ||
-      paths.some(path => overlaps(path, entry.workspaceDir))
+      paths.some(path => bindingsOverlap(path, binding))
     )
       throw Error('Shared channel workspace overlap/refused')
-    const { dev, ino } = await canonicalDirectory(entry.workspaceDir)
-    channels.set(key, Object.freeze({ ...entry, dev, ino }))
-    paths.push(entry.workspaceDir)
+    channels.set(key, Object.freeze({ ...entry, binding }))
+    paths.push(binding)
   }
-  return channels
+  return { channels, custody, journal }
 }
 function bindClaude(route: ClaudeRoute, owner: PersonalRunOwner) {
   return async (binding: BoundMember) => {
@@ -103,12 +89,23 @@ function bindCodex(route: CodexRoute, owner: PersonalRunOwner) {
       return route.signIn(binding)(request, signal)
     }
 }
-function sharedWorkspace(channels: Awaited<ReturnType<typeof channelBindings>>) {
+function sharedWorkspace({
+  channels,
+  custody,
+  journal,
+}: Awaited<ReturnType<typeof channelBindings>>) {
   return async (teamId: string, channelId: string, repo?: string) => {
     const entry = channels.get(channelKey(teamId, channelId))
     if (!entry || (repo !== undefined && repo !== entry.repo)) return undefined
+    // Check the full binding again before either journal or native custody is admitted.
     const current = await canonicalDirectory(entry.workspaceDir)
-    return current.dev === entry.dev && current.ino === entry.ino ? entry : undefined
+    const privateRoot = await canonicalDirectory(custody.path, true)
+    const stateRoot = await canonicalDirectory(journal.path, true)
+    return sameBinding(entry.binding, current) &&
+      sameBinding(custody, privateRoot) &&
+      sameBinding(journal, stateRoot)
+      ? entry
+      : undefined
   }
 }
 interface SharedPrepare {

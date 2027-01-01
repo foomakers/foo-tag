@@ -88,6 +88,7 @@ it('queues only verified members, binds the current link generation and epoch, a
     accountId: 'account-alice',
     generation: 7,
     grantEpoch: 'initial',
+    threadEpoch: 'initial',
     repo: 'org/repo',
     provider: 'codex',
     until: 301000,
@@ -115,4 +116,22 @@ it('refuses unapproved or unauthorized work before enqueue, and never invokes a 
   f.deny()
   expect(await dispatchPersonal(f.deps, event, command)).toBe('unauthorized')
   expect(f.requests).toEqual([])
+})
+
+it('durable thread stop invalidates queued turns before runner receipt but not later or unrelated turns', async () => {
+  const f = fixture()
+  const command = { type: 'run', provider: 'codex', prompt: 'hello' } as const
+  await dispatchPersonal(f.deps, { ...event, threadTs: 'thread' }, command)
+  await dispatchPersonal(f.deps, { ...event, eventId: 'other', threadTs: 'other' }, command)
+  const admission = { ...f.deps, approved: async () => true }
+  const thread = { teamId: event.teamId, channelId: event.channelId, threadTs: 'thread' }
+  await f.deps.revocations.stopThread(thread)
+  expect(await admitPersonalRequest(admission, f.requests[0]!)).toBe(false)
+  expect(await admitPersonalRequest(admission, f.requests[1]!)).toBe(true)
+  await dispatchPersonal(
+    f.deps,
+    { ...event, eventId: 'new', threadTs: 'thread', userId: 'bob' },
+    command,
+  )
+  expect(await admitPersonalRequest(admission, f.requests[2]!)).toBe(true)
 })

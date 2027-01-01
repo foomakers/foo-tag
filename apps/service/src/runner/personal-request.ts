@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { verifiedPersonalMember, type PersonalMemberStores } from '@learnn/collaboration'
-import { replyThreadTs, type ChannelMessage } from '@learnn/shared'
+import { replyThreadTs, type ChannelMessage, type ThreadKey } from '@learnn/shared'
 import type { PersonalSubscriptionScope } from '@learnn/session'
 import type { ChannelRepositoriesReader } from '../repositories.js'
 
@@ -15,6 +15,7 @@ export interface PersonalRequest {
     readonly accountId: string
     readonly generation: number
     readonly grantEpoch: string
+    readonly threadEpoch: string
     readonly provider: PersonalProvider
     readonly repo: string
     readonly prompt: string
@@ -25,6 +26,8 @@ export type PersonalScope = Pick<PersonalSubscriptionScope, 'user' | 'provider'>
 export interface PersonalRevocations {
   epoch(scope: PersonalScope): Promise<string>
   revoke(scope: PersonalScope): Promise<void>
+  threadEpoch(thread: ThreadKey): Promise<string>
+  stopThread(thread: ThreadKey): Promise<void>
 }
 
 export const providerName = (value: unknown): value is PersonalProvider =>
@@ -56,6 +59,7 @@ function validBody(value: unknown): value is PersonalRequest['personal'] {
       'accountId',
       'generation',
       'grantEpoch',
+      'threadEpoch',
       'provider',
       'repo',
       'prompt',
@@ -69,6 +73,7 @@ function validBody(value: unknown): value is PersonalRequest['personal'] {
       value['userId'],
       value['accountId'],
       value['grantEpoch'],
+      value['threadEpoch'],
       value['repo'],
     ].every(v => bounded(v)) &&
     providerName(value['provider']) &&
@@ -150,24 +155,37 @@ export async function dispatchPersonal(
   )
     return 'unauthorized'
   try {
-    const linked = await linkedMember(deps.stores, event)
-    if (!linked) return 'unauthorized'
-    const scope = { ...linked.member, provider: command.provider }
-    if (command.type === 'revoke') {
-      await deps.revocations.revoke(scope)
-      return 'revoked'
-    }
-    if (!(await deps.approved(command.provider))) return 'unavailable'
-    return await enqueue(deps, event, command, linked)
+    return await dispatchLinked(deps, event, command)
   } catch {
     return 'unavailable'
   }
+}
+async function dispatchLinked(
+  deps: PersonalIngressDeps,
+  event: ChannelMessage,
+  command: Exclude<PersonalCommand, { type: 'invalid' }>,
+): Promise<Result> {
+  const thread = {
+    teamId: event.teamId,
+    channelId: event.channelId,
+    threadTs: replyThreadTs(event),
+  }
+  const threadEpoch =
+    command.type === 'run' ? await deps.revocations.threadEpoch(thread) : undefined
+  const linked = await linkedMember(deps.stores, event)
+  if (!linked) return 'unauthorized'
+  if (command.type === 'revoke') {
+    await deps.revocations.revoke({ ...linked.member, provider: command.provider })
+    return 'revoked'
+  }
+  if (!threadEpoch || !(await deps.approved(command.provider))) return 'unavailable'
+  return enqueue(deps, event, command, { ...linked, threadEpoch })
 }
 async function enqueue(
   deps: PersonalIngressDeps,
   event: ChannelMessage,
   command: Extract<PersonalCommand, { type: 'run' }>,
-  linked: NonNullable<Awaited<ReturnType<typeof linkedMember>>>,
+  linked: NonNullable<Awaited<ReturnType<typeof linkedMember>>> & { threadEpoch: string },
 ) {
   const { defaultRepo, allowed } = await deps.repositories(event.channelId)
   if (!defaultRepo || !allowed.includes(defaultRepo)) return 'unavailable'
@@ -184,6 +202,7 @@ async function enqueue(
       accountId: linked.member.accountId,
       generation: linked.generation,
       grantEpoch,
+      threadEpoch: linked.threadEpoch,
       provider: command.provider,
       repo: defaultRepo,
       prompt: command.prompt,
@@ -208,6 +227,11 @@ export async function admitPersonalRequest(deps: PersonalAdmission, request: Per
       (await deps.approved(request)) &&
       (await verifiedPersonalMember(deps.stores, scope)) === p.generation &&
       (await deps.revocations.epoch(scope)) === p.grantEpoch &&
+      (await deps.revocations.threadEpoch({
+        teamId: request.teamId,
+        channelId: p.channelId,
+        threadTs: request.threadTs,
+      })) === p.threadEpoch &&
       (await deps.repositories(p.channelId)).allowed.includes(p.repo)
     )
   } catch {
