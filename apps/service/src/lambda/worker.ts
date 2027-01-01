@@ -25,13 +25,20 @@ import {
   type ProgressSink,
   type TuneSave,
 } from '@learnn/collaboration'
-import { currentState, endSandbox, jobKey, type ThreadSandboxes } from '@learnn/session'
+import {
+  currentState,
+  endSandbox,
+  jobKey,
+  stopIdleSandbox,
+  type ThreadSandboxes,
+} from '@learnn/session'
 import { compose, type ClientHooks, type Dispatch } from '../compose.js'
 import { readTokenFor } from '../github-access.js'
 import { consoleGitHub } from '../github-source.js'
 import { pluginSyncer } from '../plugin-sync.js'
 import { routeChat, telegramChat, type Chat } from '../chat.js'
 import { currentSlack, withSlack, type SlackAccess } from '../slack-access.js'
+import type { PersonalControl } from '../personal-chat.js'
 import { createBootstrap, ssmSecrets, type Bootstrapped } from './bootstrap.js'
 import { KEYS_PATH_ENV, ssmKeys } from './ssm-secrets.js'
 import { DEADLINE_MARGIN_MS, TOO_LONG_TEXT, withDeadline } from './deadline.js'
@@ -89,8 +96,10 @@ export interface WorkerCore {
   runner?: {
     stops: StopStore
     isDockerPi: (thread: ThreadKey) => boolean | Promise<boolean>
-    personalMode?: (teamId: string, channelId: string) => Promise<boolean>
-    personalStop?: (message: ChannelMessage, thread: ThreadKey) => Promise<void>
+  }
+  personal?: {
+    channelEnabled: PersonalControl['channelEnabled']
+    stop: (message: ChannelMessage, thread: ThreadKey) => Promise<void>
   }
   agentBuild?: { store: AgentStore; dispatch: ReturnType<typeof handoffBuild> }
 }
@@ -109,46 +118,61 @@ async function acknowledge(core: WorkerCore, m: ChannelMessage): Promise<void> {
 /** Apply an authorized stop to a runner or a run parked between invocations. */
 async function stopExternalRun(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
   if (parseThreadCommand(message.text) !== 'stop' || !(await core.canStop?.(message))) return false
-  if (await recordRunnerStop(core, message)) return true
-  const { continuation, resume, sandboxes, chat } = core
+  const { personal, chat } = core
+  const { teamId, channelId } = message
+  const threadTs = replyThreadTs(message)
+  const thread = { teamId, channelId, threadTs }
+  if (personal && (await personal.channelEnabled(teamId, channelId))) {
+    await personal.stop(message, thread)
+    await stopOrdinarySandbox(core, message, thread)
+    await chat.publisher.publishInThread({
+      channelId,
+      threadTs,
+      text: 'Stop requested. Sandbox cleanup has not yet been confirmed.',
+    })
+    return true
+  }
+  const runnerStop = await recordRunnerStop(core, thread)
+  if (!runnerStop) {
+    await stopWorkerCheckpoint(core, message)
+    return false
+  }
+  await chat.publisher.publishInThread({
+    channelId,
+    threadTs,
+    text: runnerStop.idle ? presentIdleSandboxStopped() : presentStopConfirmed(),
+  })
+  return true
+}
+
+async function stopOrdinarySandbox(core: WorkerCore, message: ChannelMessage, thread: ThreadKey) {
+  const { sandboxes } = core
+  await stopWorkerCheckpoint(core, message)
+  await recordRunnerStop(core, thread)
+  if (sandboxes && (await sandboxes.store.get(jobKey(thread)))?.agent === 'managed-agents')
+    await stopIdleSandbox({ sandboxes, stop: async () => {} }, thread)
+}
+
+async function stopWorkerCheckpoint(
+  { continuation, resume, sandboxes, chat }: WorkerCore,
+  message: ChannelMessage,
+) {
   if (continuation && resume)
     await stopCheckpointed(
       { control: continuation.control, resume: resume.resume, sandboxes, chat },
       message,
     )
-  return false
 }
 
 /** A docker-pi `stop` is only recorded: the run lives on the runner, which polls for it. */
-async function recordRunnerStop(core: WorkerCore, message: ChannelMessage): Promise<boolean> {
-  const { runner, sandboxes } = core
-  const { teamId, channelId } = message
-  const threadTs = replyThreadTs(message)
-  const thread = { teamId, channelId, threadTs }
-  if (!runner) return false
-  // An exclusive personal channel has no normal sandbox to stop. Never announce
-  // that native cleanup is complete until the exact runner acknowledgement exists.
-  if (await runner.personalMode?.(teamId, channelId)) {
-    if (!runner.personalStop) throw Error('Personal stop control unavailable')
-    await runner.personalStop(message, thread)
-    await core.chat.publisher.publishInThread({
-      channelId,
-      threadTs,
-      text: 'Personal stop requested. Native cleanup has not yet been confirmed.',
-    })
-    return true
-  }
-  if (!(await runner.isDockerPi(thread))) return false
+async function recordRunnerStop({ runner, sandboxes }: WorkerCore, thread: ThreadKey) {
+  if (!runner || !(await runner.isDockerPi(thread))) return
   await runner.stops.request(thread)
-  const idle = sandboxes && (await currentState(sandboxes, jobKey(thread))) === 'idle'
+  const key = jobKey(thread)
+  const idle = sandboxes && (await currentState(sandboxes, key)) === 'idle'
   // The thread's next request may reach the runner first.
-  if (sandboxes) await endSandbox(sandboxes.store, jobKey(thread))
-  await core.chat.publisher.publishInThread({
-    channelId,
-    threadTs,
-    text: idle ? presentIdleSandboxStopped() : presentStopConfirmed(),
-  })
-  return true
+  if (sandboxes) await endSandbox(sandboxes.store, key)
+  return { idle }
 }
 
 async function workerMessageRoute(
@@ -252,8 +276,11 @@ async function runQueued(core: WorkerCore, q: QueueMessage, context: WorkerConte
   if (q.kind === 'agent-build') return queueBuild(core.agentBuild, q)
   if (q.kind === 'message') return runMessage(core, q, context)
   if (q.kind === 'change') return core.hooks.processChange(q.change)
-  if (q.kind === 'continue')
-    return continueRun(continuationDeps(core), q, context.getRemainingTimeInMillis())
+  if (q.kind === 'continue') {
+    const { teamId, channelId } = q.message
+    const exclusive = await core.personal?.channelEnabled(teamId, channelId)
+    return continueRun(continuationDeps(core), q, context.getRemainingTimeInMillis(), exclusive)
+  }
   if (q.kind === 'link-confirmation') {
     await core.hooks.questionActions.raise(linkQuestion(q.confirmation))
     return
@@ -391,15 +418,15 @@ async function buildWorker(host: WorkerHost) {
     agentBuild: { store: ports.config, dispatch: dispatchBuild },
     syncPlugins: pluginSyncer(config, ports.config, { source: githubTokens, env }),
     resume: { resume: core.resume, maxRunMs: maxRunMs() },
+    personal: {
+      channelEnabled: personalControl.channelEnabled,
+      stop: (message, thread) =>
+        stopPersonalThread(ports.integrity, personalControl.revocations, message, thread),
+    },
     ...(stops && {
       runner: {
         stops,
         isDockerPi: async thread => (await core.providerOf(thread)) === 'docker-pi',
-        ...(personalControl && {
-          personalMode: personalControl.channelEnabled,
-          personalStop: (message, thread) =>
-            stopPersonalThread(ports.integrity, personalControl.revocations, message, thread),
-        }),
       },
     }),
   })

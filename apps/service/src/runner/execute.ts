@@ -226,9 +226,8 @@ const failure = ({ notice, reason }: SkillRunResult, botName: string): string =>
   return notice ?? (reason === 'open_failed' ? unopened : presentError(botName))
 }
 
-/** Stops the container serving the thread; a thread with no run here is a no-op. */
+/** Stops the ordinary container. Personal stops are scoped by the thread epoch. */
 export async function stopRun(deps: ExecuteDeps, target: StopTarget) {
-  await deps.personal?.stop(target)
   const key = jobKey(target)
   const { jobId, activeRunId } = deps.scope.jobs.get(key) ?? {}
   // A skill can own the latest job while the conversation's container waits.

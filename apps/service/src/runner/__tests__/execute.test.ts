@@ -241,6 +241,14 @@ describe('executeRequest', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a pending ordinary stop scoped to the ordinary container', async () => {
+    const { deps, stop } = setup({ run: vi.fn() })
+    const personal = { reserve: vi.fn(), execute: vi.fn(), stop: vi.fn() }
+    await stopRun({ ...deps, personal }, target)
+    expect(stop).toHaveBeenCalledWith('job-1', 'C1')
+    expect(personal.stop).not.toHaveBeenCalled()
+  })
+
   it('stops the idle conversation after a skill took the job slot, leaving other threads alone', async () => {
     const { deps } = setup({ run: vi.fn() })
     const runtime = new FakeDockerRuntime()
