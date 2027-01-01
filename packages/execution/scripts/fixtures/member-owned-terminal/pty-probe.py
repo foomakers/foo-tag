@@ -40,7 +40,9 @@ try:
             count += 1
         remaining = remaining[-len(prompt):]
     _, status = os.waitpid(pid, 0)
-    if os.waitstatus_to_exitcode(status) != 0 or count != 3:
+    expected_exit = int(os.environ.get("FOOTAG_OFFLINE_EXIT_CODE", "0"))
+    expected_inputs = int(os.environ.get("FOOTAG_OFFLINE_INPUT_COUNT", "3"))
+    if os.waitstatus_to_exitcode(status) != expected_exit or count != expected_inputs:
         raise RuntimeError(f"synthetic PTY proof failed: exit={status}, inputs={count}")
     print(f"Verified {count} direct synthetic input responses through actual PTY")
 except BaseException:

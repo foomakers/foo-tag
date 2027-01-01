@@ -322,4 +322,9 @@ export {
   memberOwnedPersonalDeployment,
   type MemberOwnedDeploymentConfig,
 } from './personal-subscriptions/member-owned-deployment.js'
-export { type LocalMemberIdentity } from './personal-subscriptions/member-local-terminal.js'
+export {
+  localMemberMatches,
+  ownedLocalTerminal,
+  type LocalMemberIdentity,
+} from './personal-subscriptions/member-local-terminal.js'
+export { memberLocalDockerLifecycle } from './personal-subscriptions/member-local-runtime.js'

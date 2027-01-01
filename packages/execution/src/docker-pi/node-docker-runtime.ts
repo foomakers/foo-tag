@@ -27,6 +27,11 @@ const nodeDockerExec: DockerExec = (args, input) =>
     if (input !== undefined) child.stdin?.on('error', reject).end(input)
   })
 
+function attachDocker(args: readonly string[]) {
+  return spawn('docker', args, { stdio: ['pipe', 'pipe', 'ignore'] })
+}
+export type DockerAttach = typeof attachDocker
+
 /** Split a byte stream into records on LF only (CR stripped), per the pi RPC framing. */
 export async function* splitLines(chunks: AsyncIterable<Buffer | string>): AsyncGenerator<string> {
   let rest = ''
@@ -176,6 +181,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
   constructor(
     private readonly exec: DockerExec = nodeDockerExec,
     private readonly dbPath = process.env['DB_PATH'],
+    private readonly spawnDocker: DockerAttach = attachDocker,
   ) {}
 
   async ping(): Promise<void> {
@@ -290,9 +296,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       child.once('close', code => { process.exitCode = code ?? 1 })
     `
     const args = ['exec', '-i', id, 'node', '-e', launch, '--', startup, ...command]
-    const child = spawn('docker', args, {
-      stdio: ['pipe', 'pipe', 'ignore'],
-    })
+    const child = this.spawnDocker(args)
     const lines = splitLines(child.stdout)
     const started = new Promise<void>((success, fail) => {
       child.once('error', fail)

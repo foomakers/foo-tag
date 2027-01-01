@@ -1660,3 +1660,16 @@ export function collaborationStore(db: Db): CollaborationStore {
     threadSettings: new SqliteThreadSettings(db),
   }
 }
+
+/** Narrow read-only identity/allowlist ports over an existing database, without migrations. */
+export function memberIdentityReads(db: Db) {
+  const allowlist = new SqliteAllowlistStore(db)
+  const identity = new SqliteIdentityLinks(db)
+  return {
+    allowlist: { isAllowed: allowlist.isAllowed.bind(allowlist) },
+    identityLinks: {
+      findByChatUser: identity.findByChatUser.bind(identity),
+      findByAccount: identity.findByAccount.bind(identity),
+    },
+  }
+}

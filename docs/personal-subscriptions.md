@@ -126,6 +126,68 @@ The probe calls the actual `composePersonalSubscriptions` Session entry point an
 
 **Configuration handoff** (trusted provisioning, not request/Slack input): `memberOwnedPersonalDeployment` accepts the member identity mapping, separate canonical private root (`0700`), Docker controller and verified immutable native/provider and workspace image IDs, the provisioned provider binary path and selected model, a stable opaque installation UUID for Codex, a trusted owner-bound workspace resolver, and an independently maintained per-run approval predicate. The native image must actually contain the pinned provider executable; use an approved `nativeProviderEgress` exact host policy and validated resource limits rather than the offline `none` egress. A foreground member-owned process may compose the returned deployment with the existing Session stores through `composePersonalSubscriptions(stores, deployment)`. A headless central Slack worker without the member's terminal remains unavailable, even if supplied the same configuration. For a self-hosted remote VM with a browser on a different laptop, the official [SIWC VM transfer guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms) describes secure credential transfer but explicitly lacks host-specific attribution/revocation for transferred sessions; do not implement that shortcut for this story. The documented [OSS/local SIWC flow](https://developers.openai.com/siwc/token-sharing-open-source) supports the local desktop path, subject to eligibility; paid or remotely hosted products are directed to the provider's interest form. A hosted Claude product must meet the separate [Anthropic authentication and commercial rules](https://code.claude.com/docs/en/legal-and-compliance). A production Slack trigger, approved private member transport to the actual deployed topology, provider-compatible account selection/eligibility, real two-member live acceptance and authorized rollout remain outstanding; these cannot be inferred from local PTY success.
 
+### Member CLI (foreground, on the dedicated host only)
+
+The shipped service package now exposes `member-session`, separate from the detached daemon. Do **not** add provider credentials, OAuth URLs, codes, tokens, login files or a per-user policy override to Slack, `.env`, or CLI arguments. The member CLI does not connect to Slack or register its provider in the shared service. It operates on the member's already provisioned local workspace and performs one protected run, then revokes/logs out and removes custody. It reports only completion/refusal/uncertain cleanup, not the native auth transcript. It never substitutes a paid API model.
+
+1. An authorized identity administrator creates the prospective policy template (no secrets) and runs the normal repository build. On an existing **SQLite** identity-store host, the `provision` command opens the database read-only, verifies both linked account directions and channel allowlist through the actual Collaboration store, and replaces template generation with the verified one. This command does not migrate or change the DB or obtain provider approval. A DynamoDB/shared deployment must provide its separately authorized equivalent identity provisioner; do not export or copy its entire database to a member's device.
+2. Only after establishing the member's dedicated machine ownership, official provider eligibility and approved exact runtime/egress, a trusted **root administrator** securely installs the exported policy on that machine under `/etc/footag/` in root-owned, non-writable parent directories. The strict parser accepts only the documented fields; the policy must expire within one hour and contain explicit per-provider approval reference and exact provider host allowlist, pinned image IDs, canonical workspace and private root. The approval reference is an audit pointer to a separately granted approval, not provider consent obtained by this command. A root-installed policy is the trusted local identity snapshot, not a remote proof to Slack. Do not allow a member to self-provision a different linked identity in an operator service. Keep `enabled:false` until approved. A root-controlled local policy removal/change or expiry immediately prevents new admission and is checked every 500 ms during open/run, initiating revocation and cleanup; upstream store changes require the trusted provisioner to revoke/refresh this bounded snapshot (this candidate does not claim instantaneous upstream revocation across a remote member fleet).
+3. The member invokes the foreground command in their own Linux TTY (`mesg n`, same private device for stdin/out/err), with a canonical `0600` prompt file. The fixed root-checked local Docker binary and Unix daemon are used for both native container and workspace (including attachment), ignoring ambient Docker context/host and credentials; the root-owned policy file is the independent host-only canary for the workspace probe. Native Claude auth remains direct in the member PTY; Codex requires the member's local graphical desktop and opens the official loopback flow. Cancel with SIGINT/SIGTERM, or an administrator disables/removes the policy; the command revokes and verifies local teardown. If it reports cleanup unconfirmed, do not retry or manually remove the quarantine. The normal service daemon has no mechanism to create a member PTY or relay this operation; a real shared-Slack route and provider approvals are still pending.
+
+```sh
+# On the authorized identity-store workstation, with a reviewed nonsecret template:
+pnpm --filter @learnn/service member-session provision /path/to/identity.sqlite /path/to/template.json > member-policy.json
+# On the dedicated member-owned host, by its trusted administrator:
+sudo install -d -o root -g root -m 0755 /etc/footag
+sudo install -o root -g root -m 0644 member-policy.json /etc/footag/member-policy.json
+# As the provisioned non-root member, in their own private terminal:
+mesg n
+pnpm --filter @learnn/service member-session run /etc/footag/member-policy.json claude-code /path/to/private-prompt.txt
+# The corresponding `codex` invocation requires the local graphical native browser and approved Codex policy.
+```
+
+Template shape (placeholders only, **disabled**, not a real approval or deployable example; use exact pinned values and actual approved hostnames):
+
+```json
+{
+  "version": 1,
+  "enabled": false,
+  "topology": "member-owned-local",
+  "expiresAt": 0,
+  "identity": {
+    "uid": 1000,
+    "teamId": "team",
+    "userId": "member",
+    "accountId": "verified-account",
+    "channelId": "channel",
+    "generation": 0
+  },
+  "privateRoot": "/absolute/private/member",
+  "workspaceDir": "/absolute/repository",
+  "workspaceImage": "sha256:<immutable-workspace-id>",
+  "providers": {
+    "claude-code": {
+      "binary": "/usr/local/bin/claude",
+      "image": "sha256:<immutable-native-id>",
+      "model": "approved-model",
+      "approvalReference": "actual-review-id",
+      "hosts": ["approved-provider-host.example"]
+    },
+    "codex": {
+      "binary": "/usr/local/bin/codex",
+      "image": "sha256:<immutable-native-id>",
+      "model": "approved-model",
+      "approvalReference": "actual-review-id",
+      "hosts": ["approved-provider-host.example"],
+      "hostId": "urn:uuid:<stable-v4-installation-id>",
+      "appVersion": "0.1.0"
+    }
+  }
+}
+```
+
+**Offline product-entrypoint evidence:** actual provisioning command against a disposable SQLite identity/allowlist store read generation 7, refused a mismatched account and did not modify the DB; unit tests cover revocation and malformed policy. Installed only a temporary root-owned synthetic fixture on the disposable Linux ARM64 controller (UID501) and invoked the actual product `member-session run` entrypoint through a private PTY. A synthetic native consent input, isolated real workspace run, completion and logout/home/lock removal passed. Disabled policy, wrong provisioned UID, symlink and writable policy refused; revoking the root policy during a waiting real synthetic native login removed its container and lease and refused the run. The local-only fixture image/temporary root and controller were removed; no real provider authentication/inference, Slack, cost or production deployment was performed. This is a real runnable local product path, not just a probe; the shared remote deployment and live acceptance remain F07, and commercial/eligibility approval must precede enabling either provider.
+
 ## Slack live acceptance plan
 
 **Claude Code and Codex: pending separate authorization.** For each provider, require the applicable terms and access documented above, a reviewed ADR amendment covering authentication, credential custody and egress, and security evidence for the exact pinned deployment. The owner must separately authorize live provider and Slack checks for two eligible individuals in the approved Slack test channel and repository. Set a trial usage limit before running. Start both accounts from clean sandboxes.
