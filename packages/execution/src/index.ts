@@ -294,7 +294,10 @@ export {
   nativeClaudeTerminal,
   nativeCodexHost,
 } from './personal-subscriptions/native-provider-host.js'
-export { type PersonalRunOwner } from './personal-subscriptions/workspace-broker.js'
+export {
+  samePersonalRun,
+  type PersonalRunOwner,
+} from './personal-subscriptions/workspace-broker.js'
 export {
   NativeDomainSupervisor,
   type PrivateDomainBoundary,
@@ -328,3 +331,8 @@ export {
   type LocalMemberIdentity,
 } from './personal-subscriptions/member-local-terminal.js'
 export { memberLocalDockerLifecycle } from './personal-subscriptions/member-local-runtime.js'
+export {
+  sharedPersonalDeployment,
+  type SharedProviderConfig,
+  type SharedChannelWorkspace,
+} from './personal-subscriptions/shared-deployment.js'

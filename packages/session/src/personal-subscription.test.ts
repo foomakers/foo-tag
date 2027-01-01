@@ -267,3 +267,33 @@ it('production composition without an approved deployment cannot sign in or run 
   await expect(sessions.run(alice, 'no fallback')).resolves.toBe('sign-in-required')
   await expect(sessions.run(claude, 'no fallback')).resolves.toBe('sign-in-required')
 })
+
+it.each([true, false])(
+  'releases final answer only after confirmed cleanup: %s',
+  async confirmed => {
+    const { stores, now } = fixture()
+    const codex = fakeDriver()
+    const output: string[] = []
+    const cleanup = Promise.withResolvers<boolean>()
+    const began = Promise.withResolvers<void>()
+    codex.behavior.signIn = async () => ({
+      expiresAt: 90_000,
+      run: async (_prompt, _signal, answer) => {
+        answer?.('final output')
+        return true
+      },
+      disconnect: async () => {
+        began.resolve()
+        return cleanup.promise
+      },
+    })
+    const sessions = new PersonalSubscriptionSessions(stores, { codex }, now)
+    await sessions.connect(alice)
+    const run = sessions.run(alice, 'offline', text => output.push(text))
+    await began.promise
+    expect(output).toEqual([])
+    cleanup.resolve(confirmed)
+    await expect(run).resolves.toBe(confirmed ? 'completed' : 'cleanup-unconfirmed')
+    expect(output).toEqual(confirmed ? ['final output'] : [])
+  },
+)

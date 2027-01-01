@@ -8,6 +8,7 @@ import {
 } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { RunQueue } from './queue.js'
+import type { PersonalRequest } from './personal-request.js'
 import type { SkillRequest, ThreadRequest } from './request.js'
 
 /** Starts the runner instance; resolves when it is running or already starting. */
@@ -35,10 +36,11 @@ export const handoffBuild =
 /** Starts the instance, then queues the request; false when either failed, with nothing queued. */
 async function hand(
   { queue, starter, runs, logger }: HandoffDeps,
-  request: ThreadRequest,
+  request: ThreadRequest | PersonalRequest,
 ): Promise<boolean> {
   const { id, teamId = '', threadTs } = request
-  const { channelId } = request.invocation ?? request.conversation
+  const { channelId } =
+    'personal' in request ? request.personal : (request.invocation ?? request.conversation)
   const records = threadRunRecorder(runs, logger)
   try {
     await starter.start()
@@ -119,3 +121,7 @@ export const handoffConversation =
       ...(snapshot && { snapshot }),
     })
   }
+
+/** Explicit personal request uses the same on-demand instance and at-most-once queue. */
+export const handoffPersonal = (deps: HandoffDeps) => (request: PersonalRequest) =>
+  hand(deps, request)

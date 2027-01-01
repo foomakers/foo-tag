@@ -2,6 +2,7 @@ import { jobKey } from '@learnn/session'
 import type { Logger } from '@learnn/shared'
 import type { IdleStop } from './idle.js'
 import type { Received, RunQueue } from './queue.js'
+import { channelKey } from './personal-request.js'
 import type { RunRequest } from './request.js'
 import { pollStops, STOP_POLL_MS, type StopStore, type StopTarget } from './stop.js'
 
@@ -33,6 +34,8 @@ async function safePollStops({ stops, stopRun, logger }: LoopDeps): Promise<void
 
 function requestKey(request: RunRequest): string {
   if ('build' in request) return `build:${request.id}`
+  if ('personal' in request)
+    return `personal-channel:${channelKey(request.teamId, request.personal.channelId)}`
   const { teamId = '', threadTs } = request
   const { channelId } = request.invocation ?? request.conversation
   return jobKey({ teamId, channelId, threadTs })

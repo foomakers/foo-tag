@@ -1,0 +1,5 @@
+# Offline fixture only. Existing local hardened workspace base, synthetic exec-server.
+FROM learnn-pi:1.4.0
+USER root
+COPY --chmod=0555 synthetic-exec-codex /usr/local/bin/codex
+USER 10001:10001

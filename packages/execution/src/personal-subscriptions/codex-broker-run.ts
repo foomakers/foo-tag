@@ -1,3 +1,4 @@
+import type { PersonalAnswer } from './assistant-answer.js'
 import type { RpcStdio } from '../docker-pi/docker-lifecycle.js'
 import { runPrivateCodexTurn, type CodexTurnStatus } from './codex-app-server.js'
 import type { codexLoopbackSignIn } from './codex-loopback.js'
@@ -17,6 +18,7 @@ export interface PrivateCodexProcess extends RpcStdio {
 export interface BrokeredCodexHost {
   readonly owner: PersonalRunOwner
   readonly privateHome: string
+  readonly relayNode?: string
   version(signal: AbortSignal): Promise<string>
   /** Official member-owned SIWC sign-in, on the approved host; no account/token mediation by chat. */
   signIn(owner: PersonalRunOwner, signal: AbortSignal): Promise<CodexGrant | undefined>
@@ -58,9 +60,9 @@ export function personalCodexExecCommand(): readonly string[] {
 
 async function runPrivateProcess(
   process: PrivateCodexProcess,
-  options: CodexRunOptions,
-  prompt: string,
+  options: { model: string; version: string; prompt: string },
   signal: AbortSignal,
+  answer?: PersonalAnswer,
 ) {
   let stopping: Promise<void> | undefined
   const stop = () => (stopping ??= process.terminate())
@@ -69,11 +71,7 @@ async function runPrivateProcess(
   }
   signal.addEventListener('abort', abort, { once: true })
   try {
-    const result = await runPrivateCodexTurn(
-      process,
-      { model: options.model, version: options.version, prompt },
-      signal,
-    )
+    const result = await runPrivateCodexTurn(process, options, signal, answer)
     return result === 'completed' && (await process.wait()) === 0 && !signal.aborted
   } finally {
     signal.removeEventListener('abort', abort)
@@ -88,6 +86,7 @@ async function runBrokeredWorkspace(
     args: readonly string[]
     env: Readonly<{ ACCESS_TOKEN: string }>
     tracker: PersonalRunCleanup
+    answer?: PersonalAnswer
   },
   signal: AbortSignal,
 ): Promise<CodexTurnStatus> {
@@ -103,14 +102,15 @@ async function runBrokeredWorkspace(
               options.workspace.trustedHome,
               stdio,
               active,
+              options.host.relayNode,
             )
             try {
               if (active.aborted) return false
               return await runPrivateProcess(
                 await options.host.launch(launch.args, launch.env, active),
-                options,
-                prompt,
+                { model: options.model, version: options.version, prompt },
                 active,
+                launch.answer,
               )
             } finally {
               await relay.close()
@@ -194,7 +194,7 @@ export async function openCodexBrokeredRun(request: CodexRunOptions) {
   let cleanup: Promise<boolean> | undefined
   return {
     expiresAt: grant.expiresAt,
-    async run(prompt: string, signal: AbortSignal) {
+    async run(prompt: string, signal: AbortSignal, answer?: PersonalAnswer) {
       if (spent) return false
       spent = true
       const active = AbortSignal.any([signal, options.signal, aborted.signal])
@@ -207,7 +207,12 @@ export async function openCodexBrokeredRun(request: CodexRunOptions) {
       if (active.aborted) return false
       return grant.start(
         (args, env, lifetime) =>
-          runBrokeredWorkspace(options, prompt, { args, env, tracker }, lifetime),
+          runBrokeredWorkspace(
+            options,
+            prompt,
+            { args, env, tracker, ...(answer && { answer }) },
+            lifetime,
+          ),
         active,
       )
     },

@@ -1,0 +1,10 @@
+#!/usr/local/bin/node
+// Offline synthetic exec-server fixture, runs only in actual hardened workspace container.
+const fs=require('node:fs'),readline=require('node:readline');
+if(process.argv[2]==='--version'){console.log('codex-cli 0.180.0');process.exit(0)}
+if(process.getuid()!==10001||process.env.ACCESS_TOKEN||process.env.OPENAI_API_KEY||fs.existsSync('/var/run/docker.sock')||fs.readdirSync('/sys/class/net').join()!=='lo')process.exit(99);
+readline.createInterface({input:process.stdin}).on('line',raw=>{
+ const q=JSON.parse(raw);
+ if(q.method!=='synthetic/read-shared')process.exit(98)
+ console.log(JSON.stringify({id:q.id,result:fs.readFileSync('/workspace/shared.txt','utf8')}));
+});

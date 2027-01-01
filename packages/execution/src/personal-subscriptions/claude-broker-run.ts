@@ -1,3 +1,4 @@
+import { shareableAssistantText, type PersonalAnswer } from './assistant-answer.js'
 import { claudeSubscriptionLogin, type PrivateClaudeTerminal } from './claude-sign-in.js'
 import { PersonalRunCleanup } from './workspace-teardown.js'
 import { runPersonalWorkspace } from './workspace.js'
@@ -20,6 +21,7 @@ interface PrivateClaudeProcess {
 export interface BrokeredClaudeTerminal extends PrivateClaudeTerminal {
   readonly owner: PersonalRunOwner
   readonly privateHome: string
+  readonly relayNode?: string
   /** Trusted terminal must query its own unmodified pinned binary in the private domain. */
   version(signal: AbortSignal): Promise<string>
   /** Launch with only its private native login configuration; prompt goes to stdin, never argv. */
@@ -90,9 +92,13 @@ function exclusiveBroker(value: Record<string, unknown>) {
   return server?.name === 'footag_broker' && server.status === 'connected'
 }
 
+function storeClaudeAnswer(value: Record<string, unknown>, state: { answer?: string }) {
+  const answer = shareableAssistantText(value['result'])
+  if (answer !== undefined) state.answer = answer
+}
 function inspectEvent(
   value: Record<string, unknown>,
-  state: { initialized: boolean; completed: boolean },
+  state: { initialized: boolean; completed: boolean; answer?: string },
 ) {
   if (value['type'] === 'system' && value['subtype'] === 'init') {
     if (state.initialized || !exclusiveBroker(value)) return false
@@ -106,20 +112,34 @@ function inspectEvent(
     )
       return false
     state.completed = true
+    storeClaudeAnswer(value, state)
   }
   return true
 }
 
-async function verifyEvents(process: PrivateClaudeProcess, signal: AbortSignal) {
-  const state = { initialized: false, completed: false }
+async function verifyEvents(
+  process: PrivateClaudeProcess,
+  signal: AbortSignal,
+  answer?: PersonalAnswer,
+) {
+  const state: { initialized: boolean; completed: boolean; answer?: string } = {
+    initialized: false,
+    completed: false,
+  }
   for await (const line of process.lines) {
     if (signal.aborted || line.length > 1024 * 1024) return false
     if (!inspectEvent(JSON.parse(line) as Record<string, unknown>, state)) return false
   }
-  return state.initialized && state.completed && !signal.aborted
+  const success = state.initialized && state.completed && !signal.aborted
+  if (success && state.answer !== undefined) answer?.(state.answer)
+  return success
 }
 
-async function verifiedClaudeTurn(process: PrivateClaudeProcess, signal: AbortSignal) {
+async function verifiedClaudeTurn(
+  process: PrivateClaudeProcess,
+  signal: AbortSignal,
+  answer?: PersonalAnswer,
+) {
   let terminating: Promise<void> | undefined
   const stop = () => (terminating ??= process.terminate())
   const abort = () => {
@@ -127,7 +147,7 @@ async function verifiedClaudeTurn(process: PrivateClaudeProcess, signal: AbortSi
   }
   signal.addEventListener('abort', abort, { once: true })
   try {
-    if (signal.aborted || !(await verifyEvents(process, signal))) return false
+    if (signal.aborted || !(await verifyEvents(process, signal, answer))) return false
     return (await process.wait()) === 0 && !signal.aborted
   } catch {
     return false
@@ -141,7 +161,7 @@ async function runBrokeredWorkspace(
   options: ClaudeRunOptions,
   prompt: string,
   signal: AbortSignal,
-  tracker: PersonalRunCleanup,
+  { tracker, answer }: { tracker: PersonalRunCleanup; answer?: PersonalAnswer },
 ) {
   return tracker.trackWorkspace(
     runPersonalWorkspace(
@@ -156,7 +176,10 @@ async function runBrokeredWorkspace(
               options.workspace.trustedHome,
               options.owner,
               broker,
-              active,
+              {
+                signal: active,
+                ...(options.terminal.relayNode && { relayNode: options.terminal.relayNode }),
+              },
             )
             try {
               if (active.aborted) return false
@@ -165,7 +188,9 @@ async function runBrokeredWorkspace(
                 prompt,
                 active,
               )
-              return (await verifiedClaudeTurn(process, active)) && broker.integrityConfirmed
+              return (
+                (await verifiedClaudeTurn(process, active, answer)) && broker.integrityConfirmed
+              )
             } finally {
               await relay.close()
             }
@@ -209,7 +234,7 @@ export async function openClaudeBrokeredRun(request: ClaudeRunOptions) {
   const aborted = new AbortController()
   return {
     expiresAt: grant.expiresAt,
-    async run(prompt: string, signal: AbortSignal) {
+    async run(prompt: string, signal: AbortSignal, answer?: PersonalAnswer) {
       if (spent) return false
       spent = true
       const active = AbortSignal.any([signal, options.signal, aborted.signal])
@@ -220,7 +245,7 @@ export async function openClaudeBrokeredRun(request: ClaudeRunOptions) {
       )
         return false
       if (active.aborted) return false
-      return runBrokeredWorkspace(options, prompt, active, tracker)
+      return runBrokeredWorkspace(options, prompt, active, { tracker, ...(answer && { answer }) })
     },
     disconnect() {
       aborted.abort()

@@ -60,6 +60,7 @@ export function supervisedClaudeTerminal(
   lease: PrivateNativeDomainLease,
   binary: string,
   terminal: MemberNativeTerminal,
+  relayNode?: string,
 ) {
   const check = () => {
     if (
@@ -75,6 +76,7 @@ export function supervisedClaudeTerminal(
       owner: lease.owner,
       binary,
       home: lease.home,
+      ...(relayNode && { relayNode }),
       verifyIsolation: lease.verifyIsolation,
       launch: lease.launch,
     },

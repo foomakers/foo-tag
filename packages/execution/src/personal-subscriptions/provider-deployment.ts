@@ -16,6 +16,7 @@ interface NativeRunInputs {
   readonly workspaceImage: string
   readonly binary: string
   readonly model: string
+  readonly relayNode?: string
 }
 
 type MemberDomainBinding = Readonly<Pick<PrivateNativeDomainLease, 'owner' | 'home'>>
@@ -116,7 +117,12 @@ async function deployedRun(
     return openClaudeBrokeredRun({
       ...common,
       expiresAt: Date.now() + 60 * 60_000,
-      terminal: supervisedClaudeTerminal(lease, prepared.binary, await prepared.terminal(binding)),
+      terminal: supervisedClaudeTerminal(
+        lease,
+        prepared.binary,
+        await prepared.terminal(binding),
+        prepared.relayNode,
+      ),
     })
   return openCodexBrokeredRun({
     ...common,
@@ -126,6 +132,7 @@ async function deployedRun(
         owner,
         binary: prepared.binary,
         home: lease.home,
+        ...(prepared.relayNode && { relayNode: prepared.relayNode }),
         verifyIsolation: lease.verifyIsolation,
         launch: lease.launch,
       },

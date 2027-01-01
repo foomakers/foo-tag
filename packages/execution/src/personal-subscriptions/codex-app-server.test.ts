@@ -166,3 +166,22 @@ it.each([
   )
   expect(closed()).toBe(true)
 })
+
+it('publishes only the matching completed assistant message, never an auth or foreign item', async () => {
+  const item = (type: string, text: string, thread = threadId) => ({
+    method: 'item/completed',
+    params: { threadId: thread, turnId, item: { type, text } },
+  })
+  const { stdio } = fixture([
+    ...replies.slice(0, 5),
+    item('commandExecution', 'auth diagnostic'),
+    item('agentMessage', 'wrong member', 'other-thread'),
+    item('agentMessage', 'final ACCESS_TOKEN=synthetic-secret'),
+    ...replies.slice(5),
+  ])
+  const output: string[] = []
+  await expect(
+    runPrivateCodexTurn(stdio, options, new AbortController().signal, text => output.push(text)),
+  ).resolves.toBe('completed')
+  expect(output).toEqual(['final ACCESS_TOKEN=[redacted]'])
+})

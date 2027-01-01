@@ -1,0 +1,256 @@
+// Disposable Linux only. Real broker/IPC/Docker; exclusively synthetic provider grants and stores.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:net'
+import { once } from 'node:events'
+import { writeFile, readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { memberLocalDockerLifecycle } from '@learnn/execution'
+import { composeSharedPersonalBroker } from '../dist/runner/personal-broker.js'
+import { personalBrokerClient } from '../dist/runner/personal-broker-wire.js'
+import { MemoryPersonalRevocations } from '../dist/runner/personal-revocations.js'
+import {
+  dispatchPersonal,
+  parsePersonalCommand,
+  admitPersonalRequest,
+} from '../dist/runner/personal-request.js'
+import { handoffPersonal } from '../dist/runner/handoff.js'
+import { InMemoryRunQueue } from '../dist/runner/queue.js'
+import { executeRequest } from '../dist/runner/execute.js'
+import { encodeRequest, decodeRequest } from '../dist/runner/request.js'
+const [mode, root, socket, nativeImage, workspaceImage] = process.argv.slice(2)
+const workspace = join(root, 'repo'),
+  state = join(root, 'state'),
+  homes = join(root, 'homes'),
+  canary = join(root, 'canary')
+const identities = { alice: 'a-account', bob: 'b-account' }
+const docker = promisify(execFile)
+async function outputIds() {
+  return (
+    await docker('/usr/bin/docker', [
+      '--host',
+      'unix:///var/run/docker.sock',
+      'container',
+      'ls',
+      '-aq',
+      '--filter',
+      'label=com.footag.private-native-domain',
+    ])
+  ).stdout.trim()
+}
+function claudeFixture() {
+  return {
+    binary: '/usr/local/bin/synthetic-claude',
+    model: 'synthetic',
+    approvalReference: 'offline-synthetic-only',
+    terminal: async binding => ({
+      ...binding,
+      binary: '/usr/local/bin/synthetic-claude',
+      login: async signal => {
+        assert.equal(binding.owner.userId, 'alice')
+        if (signal.aborted) return false
+        // Test-only synthetic consent marker; not real hosted login.
+        await writeFile(join(binding.home, 'fixture-grant'), 'synthetic-only', { mode: 0o600 })
+        return !signal.aborted
+      },
+    }),
+  }
+}
+function codexFixture() {
+  return {
+    binary: '/usr/local/bin/synthetic-codex',
+    model: 'synthetic',
+    appVersion: '0.1.0',
+    approvalReference: 'offline-synthetic-only',
+    signIn: binding => async (owner, signal) => {
+      assert.equal(owner.userId, 'bob')
+      assert.deepEqual(owner, binding.owner)
+      if (signal.aborted) return
+      return {
+        accountId: 'synthetic-bob',
+        registration: { accountId: 'synthetic-bob', clientId: 'synthetic-only' },
+        expiresAt: Date.now() + 60_000,
+        start: async (launch, active) =>
+          (await launch(
+            ['app-server', '--listen', 'stdio://'],
+            { ACCESS_TOKEN: 'synthetic-bob-only' },
+            active,
+          )) === 'completed',
+        disconnect: async () => 'revoked',
+      }
+    },
+  }
+}
+async function broker() {
+  assert.equal(process.platform, 'linux')
+  assert.ok(process.getuid() > 0)
+  assert.equal(process.env.AWS_ACCESS_KEY_ID, undefined)
+  const server = createServer()
+  const controller = await composeSharedPersonalBroker(
+    {
+      privateRoot: homes,
+      channelStateRoot: state,
+      channels: [
+        {
+          teamId: 'team',
+          channelId: 'channel',
+          repo: 'org/repo',
+          workspaceDir: workspace,
+          workspaceImage,
+        },
+      ],
+      boundary: { image: nativeImage, egress: 'none' },
+      lifecycle: await memberLocalDockerLifecycle(canary),
+      claude: claudeFixture(),
+      codex: codexFixture(),
+    },
+    server,
+    { uid: 0, inherited: { path: socket, fd: 3 } },
+  )
+  server.listen({ fd: 3 })
+  await once(server, 'listening')
+  console.log('Synthetic broker ready (nonroot; inherited root socket)', server.address())
+  process.once('SIGTERM', () => {
+    void controller.shutdown().then(() => server.close())
+  })
+}
+function memberEvent(userId, text, sequence) {
+  return {
+    teamId: 'team',
+    channelId: 'channel',
+    eventId: 'event-' + sequence,
+    userId,
+    text,
+    ts: String(sequence),
+    addressed: true,
+  }
+}
+function fixtureStores() {
+  return {
+    allowlist: {
+      isAllowed: async (channel, user) => channel === 'channel' && Object.hasOwn(identities, user),
+    },
+    identityLinks: {
+      findByChatUser: async ({ userId }) => ({
+        generation: 7,
+        account: { id: identities[userId], email: '' },
+      }),
+      findByAccount: async (teamId, id) => ({
+        teamId,
+        userId: Object.keys(identities).find(key => identities[key] === id),
+      }),
+    },
+  }
+}
+function setupControl() {
+  assert.equal(process.getuid(), 0)
+  const stores = fixtureStores()
+  const revocations = new MemoryPersonalRevocations(),
+    queue = new InMemoryRunQueue(),
+    records = new Map(),
+    replies = []
+  const runs = {
+    putThreadRun: async row => records.set(row.id, row),
+    endThreadRun: async id => records.delete(id),
+  }
+  const repositories = async () => ({ allowed: ['org/repo'], defaultRepo: 'org/repo' })
+  const approved = async () => true
+  const client = personalBrokerClient(socket, 0, request =>
+    admitPersonalRequest({ stores, revocations, repositories, approved }, request),
+  )
+  const ingress = {
+    stores,
+    repositories,
+    revocations,
+    approved,
+    enqueue: handoffPersonal({ queue, starter: { start: async () => {} }, runs }),
+  }
+  async function submit(user, text, seq) {
+    const e = memberEvent(user, text, seq)
+    return dispatchPersonal(ingress, e, parsePersonalCommand(text))
+  }
+  async function executeOne(item) {
+    await executeRequest(
+      {
+        personal: client,
+        runs,
+        publisher: {
+          publishInThread: async reply => {
+            replies.push(reply)
+            console.log(reply.text)
+          },
+        },
+      },
+      decodeRequest(encodeRequest(item.request)),
+    )
+    await queue.delete(item.receipt)
+  }
+  return { submit, executeOne, queue, replies, records }
+}
+async function waitForLease() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const folders = await readdir(state)
+    if (folders.length && (await readdir(join(state, folders[0]))).includes('active')) return
+    await new Promise(r => setTimeout(r, 50))
+  }
+  throw Error('First channel admission not observed')
+}
+async function initialTurns({ submit, executeOne, queue, replies }) {
+  assert.equal(await submit('alice', 'personal claude-code WRITE-A', 1), 'queued')
+  assert.equal(await submit('bob', 'personal codex READ-B', 2), 'queued')
+  const first = await queue.receive(2)
+  assert.equal(first.length, 2)
+  // SQS submissions are concurrent; prove Alice was admitted first rather than assuming
+  // two independent socket connections arrive in invocation order.
+  const alice = executeOne(first[0])
+  await waitForLease()
+  await Promise.all([alice, executeOne(first[1])])
+  assert.equal(await readFile(join(workspace, 'shared.txt'), 'utf8'), 'alice-wrote')
+  assert.ok(replies.some(r => r.text === 'Alice wrote the shared file.'))
+  assert.ok(replies.some(r => r.text === 'Bob read Alice’s shared file.'))
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+}
+async function revokeTurns({ submit, executeOne, queue, replies, records }) {
+  assert.equal(await submit('alice', 'personal claude-code PENDING-A', 3), 'queued')
+  const [pending] = await queue.receive(1)
+  const work = executeOne(pending)
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      await readFile(join(workspace, 'pending.txt'))
+      break
+    } catch {
+      await new Promise(r => setTimeout(r, 100))
+    }
+  }
+  assert.equal(await readFile(join(workspace, 'pending.txt'), 'utf8'), 'started')
+  assert.equal(await submit('alice', 'personal revoke claude-code', 4), 'revoked')
+  assert.equal(await submit('bob', 'personal codex CONTINUE-B', 5), 'queued')
+  const [bob] = await queue.receive(1)
+  await Promise.all([work, executeOne(bob)])
+  assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+  const folders = await readdir(state)
+  assert.equal(folders.length, 1)
+  const shared = JSON.parse(await readFile(join(state, folders[0], 'conversation.json'), 'utf8'))
+  assert.equal(shared.turns.length, 4)
+  assert.equal(shared.turns[2].completed, false)
+  assert.ok(
+    !JSON.stringify(shared).includes('synthetic-bob-only') &&
+      !JSON.stringify(shared).includes('synthetic-private-thread-bob'),
+  )
+  assert.equal(records.size, 0)
+  console.log(
+    'PASS: same channel workspace + conversation, separate provider/member grants, two simultaneous submissions ordered, Alice revoke leaves Bob working, native homes/containers removed; no real provider calls',
+  )
+}
+async function control() {
+  const setup = setupControl()
+  await initialTurns(setup)
+  await revokeTurns(setup)
+}
+if (mode === 'broker') await broker()
+else if (mode === 'control') await control()
+else throw Error('offline modes only')

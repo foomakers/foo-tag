@@ -1,5 +1,6 @@
 import { isPatchName, type PluginSkill, type SandboxSnapshot } from '@learnn/execution'
 import type { ConversationRun, SkillRunInvocation } from '@learnn/session'
+import { decodePersonalRequest, type PersonalRequest } from './personal-request.js'
 import { networkSchema } from '@learnn/shared'
 
 /**
@@ -43,7 +44,7 @@ export interface BuildRequest {
 }
 
 export type ThreadRequest = SkillRequest | ConversationRequest
-export type RunRequest = ThreadRequest | BuildRequest
+export type RunRequest = ThreadRequest | BuildRequest | PersonalRequest
 
 export const encodeRequest = (request: RunRequest): string => JSON.stringify(request)
 
@@ -62,6 +63,7 @@ const validPatch = ({ patch, userId }: ConversationRequest['conversation'], team
 export function decodeRequest(body: string): RunRequest {
   const value = JSON.parse(body) as RunRequest | null
   if (!value || typeof value !== 'object') throw new Error('Invalid run request')
+  if ('personal' in value) return decodePersonalRequest(value)
   if ('build' in value) {
     const { id, build } = value
     if (

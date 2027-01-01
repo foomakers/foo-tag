@@ -12,7 +12,7 @@ export interface PersonalSubscriptionScope extends PersonalMember {
 /** A private, ephemeral provider run. Secrets remain behind the Execution port. */
 export interface PersonalSubscriptionLogin {
   readonly expiresAt: number
-  run(prompt: string, signal: AbortSignal): Promise<boolean>
+  run(prompt: string, signal: AbortSignal, answer?: (text: string) => void): Promise<boolean>
   disconnect(): Promise<boolean>
 }
 
@@ -90,7 +90,11 @@ export class PersonalSubscriptionSessions {
       : 'cleanup-unconfirmed'
   }
 
-  async run(request: PersonalSubscriptionScope, prompt: string): Promise<RunResult> {
+  async run(
+    request: PersonalSubscriptionScope,
+    prompt: string,
+    onAnswer?: (text: string) => void,
+  ): Promise<RunResult> {
     const scope = { ...request, user: { ...request.user } }
     const key = scopeKey(scope)
     const attempt = this.attempts.get(key)
@@ -104,8 +108,13 @@ export class PersonalSubscriptionSessions {
       return 'sign-in-required'
     attempt.started = true
 
-    const result = await this.runBound(scope, attempt, prompt).catch(() => 'unavailable' as const)
-    return (await this.release(key, attempt)) === 'disconnected' ? result : 'cleanup-unconfirmed'
+    let answer: string | undefined
+    const result = await this.runBound(scope, attempt, prompt, text => {
+      answer = text
+    }).catch(() => 'unavailable' as const)
+    if ((await this.release(key, attempt)) !== 'disconnected') return 'cleanup-unconfirmed'
+    if (result === 'completed' && answer !== undefined) onAnswer?.(answer)
+    return result
   }
 
   disconnect(scope: PersonalSubscriptionScope): Promise<DisconnectResult> {
@@ -167,6 +176,7 @@ export class PersonalSubscriptionSessions {
     scope: PersonalSubscriptionScope,
     attempt: Attempt,
     prompt: string,
+    answer: (text: string) => void,
   ): Promise<RunResult> {
     const { signal } = attempt.abort
     const login = await attempt.opened
@@ -178,7 +188,7 @@ export class PersonalSubscriptionSessions {
       signal.aborted
     )
       return 'sign-in-required'
-    const completed = await login.run(prompt, signal)
+    const completed = await login.run(prompt, signal, answer)
     const current = await verifiedPersonalMember(this.stores, scope)
     return completed &&
       !signal.aborted &&

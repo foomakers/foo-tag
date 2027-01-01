@@ -1,3 +1,4 @@
+import { shareableAssistantText, type PersonalAnswer } from './assistant-answer.js'
 import { PersonalRunCleanupError } from './workspace-teardown.js'
 import type { RpcStdio } from '../docker-pi/docker-lifecycle.js'
 
@@ -14,6 +15,7 @@ type State = {
   phase: 'initialize' | 'local' | 'workspace' | 'thread' | 'start' | 'turn'
   threadId?: string
   turnId?: string
+  answer?: string
 }
 
 function record(value: unknown): RecordValue {
@@ -138,10 +140,29 @@ function completedStatus(message: RecordValue, state: State): CodexTurnStatus | 
   return 'failed'
 }
 
+function captureAnswer(message: RecordValue, state: State) {
+  if (message['method'] !== 'item/completed' || state.phase !== 'turn') return
+  const params = record(message['params'])
+  if (params['threadId'] !== state.threadId || params['turnId'] !== state.turnId) return
+  const item = record(params['item'])
+  if (item['type'] !== 'agentMessage') return
+  const text = shareableAssistantText(item['text'])
+  if (text !== undefined) state.answer = text
+}
+function notifyTurn(message: RecordValue, state: State, answer?: PersonalAnswer) {
+  const terminal = completedStatus(message, state)
+  if (terminal) {
+    if (terminal === 'completed' && state.answer !== undefined) answer?.(state.answer)
+    return terminal
+  }
+  captureAnswer(message, state)
+  return undefined
+}
 async function driveTurn(
   stdio: RpcStdio,
   options: TurnOptions,
   signal: AbortSignal,
+  answer?: PersonalAnswer,
 ): Promise<CodexTurnStatus> {
   if (signal.aborted) return 'interrupted'
   const state: State = { phase: 'initialize' }
@@ -159,7 +180,7 @@ async function driveTurn(
     const message = record(JSON.parse(line))
     if ('id' in message) handleReply(stdio, options, state, message)
     else {
-      const terminal = completedStatus(message, state)
+      const terminal = notifyTurn(message, state, answer)
       if (terminal) return terminal
     }
   }
@@ -177,6 +198,7 @@ export async function runPrivateCodexTurn(
   stdio: RpcStdio,
   options: TurnOptions,
   signal: AbortSignal,
+  answer?: PersonalAnswer,
 ): Promise<CodexTurnStatus> {
   let closed: boolean | undefined
   const close = () => {
@@ -191,7 +213,7 @@ export async function runPrivateCodexTurn(
   signal.addEventListener('abort', close, { once: true })
   let status: CodexTurnStatus = 'failed'
   try {
-    status = await driveTurn(stdio, options, signal)
+    status = await driveTurn(stdio, options, signal, answer)
   } catch {
     // Do not forward private diagnostics or protocol material.
   } finally {

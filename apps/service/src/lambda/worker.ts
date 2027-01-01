@@ -42,7 +42,13 @@ import {
   type ContinueDeps,
 } from './continue.js'
 import { dynamoDrainMarkerFromEnv } from '../runner/drain.js'
-import { handoffBuild, handoffConversation, handoffExecutor } from '../runner/handoff.js'
+import {
+  handoffBuild,
+  handoffConversation,
+  handoffExecutor,
+  handoffPersonal,
+} from '../runner/handoff.js'
+import { personalRevocationsFromEnv } from '../runner/personal-revocations.js'
 import type { BuildRequest } from '../runner/request.js'
 import { ec2Starter, sqsRunQueue } from './runner-aws.js'
 import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
@@ -270,6 +276,14 @@ function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
       stop: (thread: ThreadKey) => stops.request(thread),
     },
     stops,
+    personalControl: {
+      // Provider eligibility and deployed private login transport are not certified for the shared runner.
+      // This is an explicit deny, not an environment flag or paid fallback.
+      approved: async () => false,
+      channelEnabled: async () => false,
+      enqueue: handoffPersonal(deps),
+      revocations: personalRevocationsFromEnv(process.env),
+    },
   }
 }
 
@@ -310,7 +324,7 @@ const maxRunMs = () => (Number(process.env['MAX_RUN_MINUTES']) || DEFAULT_MAX_RU
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
 async function buildWorker({ config, ports, env, logger, queueUrl, keys }: WorkerHost) {
   const { routed, chat } = chatClients(config, ports, logger)
-  const { handoff, stops, dispatchBuild } = runnerWiring(ports.session, logger)
+  const { handoff, stops, dispatchBuild, personalControl } = runnerWiring(ports.session, logger)
   const queue = sqsQueue(queueUrl)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const secrets = keys && cachedSecrets(keys)
@@ -330,6 +344,7 @@ async function buildWorker({ config, ports, env, logger, queueUrl, keys }: Worke
       githubTokens,
       env,
       ...(handoff && { handoff }),
+      ...(personalControl && { personalControl }),
       checkout: snapshotWith(githubTokens),
     },
   )

@@ -8,6 +8,7 @@ interface VerifiedNativeDomain {
   readonly owner: PersonalRunOwner
   readonly binary: string
   readonly home: string
+  readonly relayNode?: string
   readonly launch: NativeProcessLauncher
   /** Trusted supervisor checks actual provider process custody and approved egress. No settings switch. */
   readonly verifyIsolation: (signal: AbortSignal) => Promise<boolean>
@@ -32,6 +33,7 @@ export function nativeClaudeTerminal(
   return {
     owner: bound.owner,
     privateHome: bound.home,
+    ...(bound.relayNode && { relayNode: bound.relayNode }),
     async version(signal) {
       await requireDomain(bound, signal)
       checkBinding()
@@ -73,6 +75,7 @@ export function nativeCodexHost(
   return {
     owner: bound.owner,
     privateHome: bound.home,
+    ...(bound.relayNode && { relayNode: bound.relayNode }),
     async version(signal) {
       await requireDomain(bound, signal)
       return readPrivateBinaryVersion({ ...bound, provider: 'codex', signal }, bound.launch)

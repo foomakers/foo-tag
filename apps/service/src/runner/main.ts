@@ -12,6 +12,7 @@ import { createBootstrap, ssmSecrets } from '../lambda/bootstrap.js'
 import { repositoriesReader } from '../repositories.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
+import type { PersonalExecutionPort } from './personal-execute.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
@@ -69,7 +70,10 @@ const stackSettings = (settings: NodeJS.ProcessEnv) => ({
  * Runner entry (ADR-012): the single-process core over DynamoDB, serving docker-pi runs that the
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
  */
-export async function main(env: Record<string, string | undefined> = process.env): Promise<void> {
+export async function main(
+  env: Record<string, string | undefined> = process.env,
+  personal?: PersonalExecutionPort,
+): Promise<void> {
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
@@ -98,6 +102,7 @@ export async function main(env: Record<string, string | undefined> = process.env
     botName: config.channel.botName,
     runs: ports.session,
     logger,
+    ...(personal && { personal }),
   }
   await runLoop({
     queue: sqsRunQueue(queueUrl),

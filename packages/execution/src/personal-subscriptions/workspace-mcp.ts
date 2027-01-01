@@ -171,12 +171,12 @@ async function privateDirectory(trustedHome: string, signal: AbortSignal) {
   return mkdtemp(join(canonical, 'mcp-'))
 }
 
-function relayArgs(dir: string, socketPath: string, capabilityPath: string) {
+function relayArgs(dir: string, socketPath: string, capabilityPath: string, relayNode: string) {
   return [
     '-i',
     'PATH=/usr/local/bin:/usr/bin:/bin',
     'HOME=' + dir,
-    process.execPath,
+    relayNode,
     '-e',
     relaySource,
     socketPath,
@@ -214,7 +214,14 @@ function scopedServer(dir: string, token: string, handle: SocketHandler, signal:
   return { server, close, onAbort }
 }
 
-async function createPrivateRelay(trustedHome: string, handle: SocketHandler, signal: AbortSignal) {
+async function createPrivateRelay(
+  trustedHome: string,
+  handle: SocketHandler,
+  signal: AbortSignal,
+  relayNode: string,
+) {
+  if (relayNode !== process.execPath && relayNode !== '/usr/local/bin/node')
+    throw Error('Private relay executable refused')
   const dir = await privateDirectory(trustedHome, signal)
   const socketPath = join(dir, 'broker.sock')
   const capabilityPath = join(dir, 'capability')
@@ -228,7 +235,11 @@ async function createPrivateRelay(trustedHome: string, handle: SocketHandler, si
     server.on('error', onAbort)
     signal.addEventListener('abort', onAbort, { once: true })
     if (signal.aborted) throw new Error('Run cancelled')
-    return { command: '/usr/bin/env', args: relayArgs(dir, socketPath, capabilityPath), close }
+    return {
+      command: '/usr/bin/env',
+      args: relayArgs(dir, socketPath, capabilityPath, relayNode),
+      close,
+    }
   } catch {
     await close()
     throw new Error('Private workspace relay unavailable')
@@ -240,12 +251,15 @@ export async function createPrivateWorkspaceMcp(
   trustedHome: string,
   owner: PersonalRunOwner,
   broker: PersonalWorkspaceBroker,
-  signal: AbortSignal,
+  options: AbortSignal | { signal: AbortSignal; relayNode?: string },
 ) {
+  const { signal, relayNode = process.execPath } =
+    'signal' in options ? options : { signal: options }
   const relay = await createPrivateRelay(
     trustedHome,
     (socket, lines) => serveMcp(socket, lines, input => broker.execute(owner, input)),
     signal,
+    relayNode,
   )
   return {
     config: JSON.stringify({
@@ -260,11 +274,13 @@ export async function createPrivateExecServerRelay(
   trustedHome: string,
   workspace: RpcStdio,
   signal: AbortSignal,
+  relayNode = process.execPath,
 ) {
   const relay = await createPrivateRelay(
     trustedHome,
     (socket, lines) => pipeExecServer(socket, lines, workspace),
     signal,
+    relayNode,
   )
   const configPath = join(trustedHome, 'environments.toml')
   let written = false

@@ -113,6 +113,7 @@ function prepareMember({
       return {
         ...resolved,
         owner,
+        relayNode: '/usr/local/bin/node',
         provider: 'claude-code',
         binary: claude.binary,
         model: claude.model,
@@ -122,6 +123,7 @@ function prepareMember({
       return {
         ...resolved,
         owner,
+        relayNode: '/usr/local/bin/node',
         provider: 'codex',
         binary: codex.binary,
         model: codex.model,
