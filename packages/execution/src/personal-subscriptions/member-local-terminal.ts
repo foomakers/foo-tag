@@ -22,7 +22,7 @@ export function localMemberMatches(member: LocalMemberIdentity, owner: PersonalR
   )
 }
 
-/** Require a real OS-owned terminal rather than accepting input/output via HTTP, Slack or pipes. */
+/** Require an OS-owned terminal for both input and output. */
 export function ownedLocalTerminal(member: LocalMemberIdentity) {
   try {
     const terminal = (fd: number) => {

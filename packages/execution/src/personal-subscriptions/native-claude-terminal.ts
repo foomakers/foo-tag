@@ -2,7 +2,7 @@ import { nativeClaudeTerminal } from './native-provider-host.js'
 import type { PrivateNativeDomainLease } from './native-domain-supervisor.js'
 import { samePersonalRun, type PersonalRunOwner } from './workspace-broker.js'
 
-/** An infrastructure-authenticated native terminal channel. Login is not relayed through Slack or API. */
+/** An infrastructure-authenticated native terminal channel for direct login. */
 export interface MemberNativeTerminal {
   readonly owner: PersonalRunOwner
   readonly home: string

@@ -482,7 +482,7 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       samePersonalRun(domain.owner, owner)
     )
   }
-  /** Native login on a dedicated owner machine, never a shared daemon, WebSocket or Slack terminal. */
+  /** Native login takes place on the owner's dedicated machine through a local terminal. */
   async loginMemberClaude(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
     const member = this.config.localMember
     const domain = this.domains.get(home)
