@@ -205,3 +205,197 @@ it('stops the exact pending reservation before journal admission and never signs
   expect(await run).toContain('unavailable')
   expect(signIns).toBe(0)
 })
+
+it.each(['stop', 'shutdown'] as const)(
+  'seals final admission when %s occurs in the resolved-permission continuation gap',
+  async method => {
+    const entered = Promise.withResolvers<void>(),
+      permission = Promise.withResolvers<boolean>()
+    const cancelled = Promise.withResolvers<void>()
+    const finished: boolean[] = []
+    let signIns = 0,
+      checks = 0
+    const sessions = new PersonalSubscriptionSessions(
+      {
+        allowlist: { isAllowed: async () => true },
+        identityLinks: {
+          findByChatUser: async () => ({ generation: 1, account: { id: 'acct-alice', email: '' } }),
+          findByAccount: async teamId => ({ teamId, userId: 'alice' }),
+        },
+      },
+      {
+        codex: {
+          signIn: async () => {
+            signIns++
+            return undefined
+          },
+        },
+      },
+    )
+    const runner = new SharedPersonalRunner({
+      sessions,
+      workspace: async () => '/fixture',
+      admit: () => {
+        if (++checks !== 3) return Promise.resolve(true)
+        entered.resolve()
+        return permission.promise
+      },
+      journal: {
+        acquire: async () => ({
+          history: [],
+          finish: async confirmed => {
+            finished.push(confirmed)
+          },
+        }),
+      },
+    })
+    const req = request('a', 'alice', 'codex', 'pending')
+    const run = runner.execute(req)
+    await entered.promise
+    permission.resolve(true)
+    // current() resumes, then allowed() resolves true; cancel before its awaiting run resumes.
+    queueMicrotask(() =>
+      queueMicrotask(() => {
+        const stop =
+          method === 'shutdown'
+            ? runner.shutdown()
+            : runner.stop({
+                teamId: req.teamId,
+                channelId: req.personal.channelId,
+                threadTs: req.threadTs,
+                runId: req.id,
+              })
+        void stop.then(cancelled.resolve, cancelled.reject)
+      }),
+    )
+    await cancelled.promise
+    expect(await run).toContain('unavailable')
+    expect(signIns).toBe(0)
+    expect(finished).toEqual([true])
+  },
+)
+
+it('retains quarantine when a stopped native sign-in cannot confirm cleanup', async () => {
+  const entered = Promise.withResolvers<void>()
+  const native = Promise.withResolvers<Awaited<ReturnType<PersonalSubscriptionDriver['signIn']>>>()
+  const finished: boolean[] = []
+  let disconnects = 0
+  const sessions = new PersonalSubscriptionSessions(
+    {
+      allowlist: { isAllowed: async () => true },
+      identityLinks: {
+        findByChatUser: async () => ({ generation: 1, account: { id: 'acct-alice', email: '' } }),
+        findByAccount: async teamId => ({ teamId, userId: 'alice' }),
+      },
+    },
+    {
+      codex: {
+        signIn: async () => {
+          entered.resolve()
+          return native.promise
+        },
+      },
+    },
+  )
+  const runner = new SharedPersonalRunner({
+    sessions,
+    workspace: async () => '/fixture',
+    admit: async () => true,
+    journal: {
+      acquire: async () => ({
+        history: [],
+        finish: async confirmed => {
+          finished.push(confirmed)
+        },
+      }),
+    },
+  })
+  const req = request('a', 'alice', 'codex', 'pending')
+  const run = runner.execute(req)
+  await entered.promise
+  const target = {
+    teamId: req.teamId,
+    channelId: req.personal.channelId,
+    threadTs: req.threadTs,
+    runId: req.id,
+  }
+  const stopping = runner.stop(target)
+  native.resolve({
+    expiresAt: Date.now() + 60_000,
+    run: async () => {
+      throw Error('must not execute after stop')
+    },
+    disconnect: async () => {
+      disconnects++
+      return false
+    },
+  })
+  await expect(stopping).rejects.toThrow('cleanup unconfirmed')
+  await expect(run).resolves.toContain('cleanup could not be confirmed')
+  expect(disconnects).toBe(1)
+  expect(finished).toEqual([false])
+  await expect(runner.stop(target)).rejects.toThrow('cleanup unconfirmed')
+})
+
+it('does not launch after stop in the resolved post-login permission continuation gap', async () => {
+  const entered = Promise.withResolvers<void>(),
+    permission = Promise.withResolvers<boolean>()
+  const cancelled = Promise.withResolvers<void>()
+  let checks = 0,
+    launched = 0,
+    disconnects = 0
+  const sessions = new PersonalSubscriptionSessions(
+    {
+      allowlist: { isAllowed: async () => true },
+      identityLinks: {
+        findByChatUser: async () => ({ generation: 1, account: { id: 'acct-alice', email: '' } }),
+        findByAccount: async teamId => ({ teamId, userId: 'alice' }),
+      },
+    },
+    {
+      codex: {
+        signIn: async () => ({
+          expiresAt: Date.now() + 60_000,
+          run: async () => {
+            launched++
+            return true
+          },
+          disconnect: async () => {
+            disconnects++
+            return true
+          },
+        }),
+      },
+    },
+  )
+  const runner = new SharedPersonalRunner({
+    sessions,
+    workspace: async () => '/fixture',
+    admit: () => {
+      if (++checks !== 4) return Promise.resolve(true)
+      entered.resolve()
+      return permission.promise
+    },
+    journal: { acquire: async () => ({ history: [], finish: async () => {} }) },
+  })
+  const req = request('a', 'alice', 'codex', 'pending')
+  const run = runner.execute(req)
+  await entered.promise
+  permission.resolve(true)
+  queueMicrotask(() =>
+    queueMicrotask(() => {
+      void runner
+        .stop({
+          teamId: req.teamId,
+          channelId: req.personal.channelId,
+          threadTs: req.threadTs,
+          runId: req.id,
+        })
+        .then(cancelled.resolve, cancelled.reject)
+    }),
+  )
+  await cancelled.promise
+  expect(await run).toContain('unavailable')
+  expect(launched).toBe(0)
+  expect(disconnects).toBe(1)
+})

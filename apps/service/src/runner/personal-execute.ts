@@ -105,7 +105,6 @@ export class SharedPersonalRunner implements PersonalExecutionPort {
     const { request } = active
     let text = personalCleanupUnconfirmed
     try {
-      active.native = true
       const result = await this.run(active, lease.history)
       await lease.finish(result.confirmed, result.turn)
       text = result.confirmed ? result.text : this.quarantine(request)
@@ -139,13 +138,14 @@ export class SharedPersonalRunner implements PersonalExecutionPort {
     this.closed = true
     await Promise.allSettled([...this.pending.values()].map(active => this.cancel(active)))
   }
+  private sealed(active: Active) {
+    return this.closed || active.revoked || active.deadline <= (this.deps.now ?? Date.now)()
+  }
   private async allowed(active: Active) {
     return (
-      !this.closed &&
-      !active.revoked &&
+      !this.sealed(active) &&
       (await this.current(active.request, active.deadline)) &&
-      !this.closed &&
-      !active.revoked
+      !this.sealed(active)
     )
   }
   private async requireDisconnect(scope: Scope) {
@@ -160,7 +160,8 @@ export class SharedPersonalRunner implements PersonalExecutionPort {
     }, this.deps.pollMs ?? 2000).unref()
   }
   private async run(active: Active, history: readonly ChannelTurn[]) {
-    if (!(await this.allowed(active))) return { confirmed: true, text: refusal }
+    if (!(await this.allowed(active)) || this.sealed(active))
+      return { confirmed: true, text: refusal }
     const timer = this.monitor(active)
     try {
       return await this.drive(active, history)
@@ -170,12 +171,22 @@ export class SharedPersonalRunner implements PersonalExecutionPort {
     }
   }
   private async drive(active: Active, history: readonly ChannelTurn[]) {
-    const { request, scope } = active
+    const { scope } = active
+    // Promise continuations may be interleaved after allowed() resolves. A final
+    // synchronous seal check immediately precedes Session's synchronous reservation.
+    if (this.sealed(active)) return { confirmed: true, text: refusal }
+    active.native = true
     const connected = await this.deps.sessions.connect(scope)
     if (connected === 'cleanup-unconfirmed')
       return { confirmed: false, text: personalCleanupUnconfirmed }
-    if (connected !== 'connected' || !(await this.allowed(active)))
+    if (connected !== 'connected' || !(await this.allowed(active)) || this.sealed(active))
       return { confirmed: true, text: refusal }
+    return this.executeTurn(active, history)
+  }
+  private async executeTurn(active: Active, history: readonly ChannelTurn[]) {
+    const { request, scope } = active
+    // No asynchronous handoff can occur between this seal check and run().
+    if (this.sealed(active)) return { confirmed: true, text: refusal }
     active.deadline = (this.deps.now ?? Date.now)() + 60 * 60_000
     let answer = ''
     const result = await this.deps.sessions.run(
@@ -187,7 +198,7 @@ export class SharedPersonalRunner implements PersonalExecutionPort {
     )
     if (result === 'cleanup-unconfirmed')
       return { confirmed: false, text: personalCleanupUnconfirmed }
-    const completed = result === 'completed' && (await this.allowed(active))
+    const completed = result === 'completed' && (await this.allowed(active)) && !this.sealed(active)
     const turn = {
       author: request.personal.userId,
       prompt: request.personal.prompt,
