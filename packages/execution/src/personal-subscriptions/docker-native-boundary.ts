@@ -4,6 +4,11 @@ import { lstat, realpath } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { isAbsolute, join, posix } from 'node:path'
+import {
+  localMemberMatches,
+  ownedLocalTerminal,
+  type LocalMemberIdentity,
+} from './member-local-terminal.js'
 import { dockerNativeWorker } from './docker-native-worker.js'
 import type { PrivateDomainBoundary } from './native-domain-supervisor.js'
 import type { NativeProcessOptions } from './private-child.js'
@@ -35,6 +40,8 @@ export interface DockerNativeBoundaryConfig {
     signal: AbortSignal,
   ) => Promise<() => Promise<void>>
   readonly dockerBinary?: string
+  /** Only a dedicated member-owned Linux host may enable direct attached native login. */
+  readonly localMember?: LocalMemberIdentity
 }
 interface HomeIdentity {
   readonly dev: string
@@ -54,6 +61,7 @@ interface Domain {
   egressClosed?: Promise<boolean>
   stopping?: Promise<boolean>
   sealed: boolean
+  loginStarted?: true
 }
 interface Profile {
   readonly home: string
@@ -64,6 +72,7 @@ interface Profile {
   readonly binary: string
   readonly egress: string
   readonly key: string
+  readonly login?: true
 }
 
 function domainKey(owner: PersonalRunOwner, home: string) {
@@ -123,6 +132,7 @@ function createArgs(p: Profile) {
     '--cgroupns',
     'private',
     '-i',
+    ...(p.login ? ['-t'] : []),
     '--network',
     'none',
     '--user',
@@ -156,6 +166,7 @@ function createArgs(p: Profile) {
     p.egress,
     p.identity.dev,
     p.identity.ino,
+    ...(p.login ? ['member-login'] : []),
   ]
 }
 interface Inspect {
@@ -164,6 +175,8 @@ interface Inspect {
   State: { Running: boolean }
   Config: {
     User: string
+    Tty: boolean
+    OpenStdin: boolean
     WorkDir?: string
     WorkingDir: string
     Entrypoint: string[]
@@ -214,7 +227,10 @@ function profileCommand(p: Profile, c: Inspect['Config']) {
       p.egress,
       p.identity.dev,
       p.identity.ino,
+      ...(p.login ? ['member-login'] : []),
     ]) &&
+    c.Tty === !!p.login &&
+    c.OpenStdin === true &&
     c.Labels[label] === p.key &&
     (!c.Healthcheck || equal(c.Healthcheck.Test, ['NONE'])) &&
     c.Env.every(e => /^(PATH|NODE_VERSION|YARN_VERSION)=/.test(e))
@@ -304,7 +320,11 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
   private readonly gid = process.getgid?.() ?? 0
   private readonly config: DockerNativeBoundaryConfig
   constructor(config: DockerNativeBoundaryConfig) {
-    this.config = Object.freeze({ ...config, binaries: Object.freeze({ ...config.binaries }) })
+    this.config = Object.freeze({
+      ...config,
+      binaries: Object.freeze({ ...config.binaries }),
+      ...(config.localMember && { localMember: Object.freeze({ ...config.localMember }) }),
+    })
     this.docker = config.dockerBinary ?? '/usr/bin/docker'
     if (
       !digest.test(config.image) ||
@@ -333,7 +353,7 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       })
     ).stdout.trim()
   }
-  private profile(domain: Domain, binary: string): Profile {
+  private profile(domain: Domain, binary: string, login?: true): Profile {
     if (!domain.identity) throw Error('Private native domain identity refused')
     return {
       home: domain.home,
@@ -344,6 +364,7 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       binary,
       egress: this.config.egress,
       key: domain.key,
+      ...(login && { login }),
     }
   }
   private async localCheck(home: string) {
@@ -407,6 +428,8 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
   }
   async verify(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
     try {
+      if (this.config.localMember && !localMemberMatches(this.config.localMember, owner))
+        return false
       const domain = this.domainFor(owner, home, signal)
       return await this.verifyReady(domain, owner, signal)
     } catch {
@@ -449,6 +472,92 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       return await pending
     } finally {
       domain.pending.delete(pending)
+    }
+  }
+  private canUseLocalLogin(member: LocalMemberIdentity, domain: Domain, owner: PersonalRunOwner) {
+    return (
+      owner.provider === 'claude-code' &&
+      localMemberMatches(member, owner) &&
+      ownedLocalTerminal(member) &&
+      samePersonalRun(domain.owner, owner)
+    )
+  }
+  /** Native login on a dedicated owner machine, never a shared daemon, WebSocket or Slack terminal. */
+  async loginMemberClaude(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
+    const member = this.config.localMember
+    const domain = this.domains.get(home)
+    const binary = this.config.binaries['claude-code']
+    if (
+      !member ||
+      !binary ||
+      !domain ||
+      !this.canUseLocalLogin(member, domain, owner) ||
+      !(await this.verify(owner, home, signal)) ||
+      domain.sealed ||
+      domain.loginStarted ||
+      signal.aborted ||
+      !ownedLocalTerminal(member)
+    )
+      return false
+    domain.loginStarted = true
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
+    const pending = this.createLogin(domain, binary, member, bounded)
+    domain.pending.add(pending)
+    try {
+      return await pending
+    } finally {
+      domain.pending.delete(pending)
+    }
+  }
+  private async createLogin(
+    domain: Domain,
+    binary: string,
+    member: LocalMemberIdentity,
+    signal: AbortSignal,
+  ) {
+    const p = this.profile(domain, binary, true)
+    const id = await this.command(createArgs(p))
+    if (!containerId.test(id)) throw Error('Private native container ID refused')
+    domain.ids.add(id)
+    try {
+      if (
+        !(await this.verifyCreated(domain, p, id, signal)) ||
+        !(await this.trustedDocker()) ||
+        domain.sealed ||
+        signal.aborted ||
+        !ownedLocalTerminal(member)
+      )
+        return false
+      return await this.attachLogin(domain, id, signal)
+    } finally {
+      await this.confirmRemovedLogin(domain, id)
+    }
+  }
+  private async confirmRemovedLogin(domain: Domain, id: string) {
+    if (!(await this.remove(domain, id))) throw Error('Private native terminal cleanup unconfirmed')
+  }
+  private async attachLogin(domain: Domain, id: string, signal: AbortSignal) {
+    const child = spawn(this.docker, [...daemon, 'start', '-ai', id], {
+      env: commandEnvironment,
+      stdio: 'inherit',
+    })
+    const wait = new Promise<number>(resolve => {
+      child.once('error', () => resolve(1))
+      child.once('close', code => resolve(code ?? 1))
+    })
+    const abort = () => {
+      void this.remove(domain, id)
+        .finally(() => {
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+        })
+        .catch(() => undefined)
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) abort()
+    try {
+      return (await wait) === 0 && !signal.aborted && !domain.sealed
+    } finally {
+      signal.removeEventListener('abort', abort)
     }
   }
   private async verifyCreated(domain: Domain, p: Profile, id: string, signal: AbortSignal) {
@@ -589,7 +698,6 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
   private async stopDomain(domain: Domain) {
     // No new process or egress admission after sealing; wait for a late create to settle.
     await domain.ready
-    await Promise.allSettled([...domain.pending])
     domain.egressClosed ??= (async () => {
       try {
         if (domain.egressUnknown) return false
@@ -599,6 +707,13 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
         return false
       }
     })()
+    // An attached terminal is itself pending until its container exits. Remove first, not after waiting.
+    const initialRemoval = await Promise.all([...domain.ids].map(id => this.remove(domain, id)))
+    if (initialRemoval.some(ok => !ok)) {
+      await domain.egressClosed
+      return false
+    }
+    await Promise.allSettled([...domain.pending])
     const removed = await Promise.all([...domain.ids].map(id => this.remove(domain, id)))
     if (removed.some(x => !x) || (await this.residual(domain.key)) || !(await domain.egressClosed))
       return false

@@ -318,3 +318,8 @@ export {
   nativeProviderEgress,
   type ApprovedProviderHosts,
 } from './personal-subscriptions/native-provider-egress.js'
+export {
+  memberOwnedPersonalDeployment,
+  type MemberOwnedDeploymentConfig,
+} from './personal-subscriptions/member-owned-deployment.js'
+export { type LocalMemberIdentity } from './personal-subscriptions/member-local-terminal.js'

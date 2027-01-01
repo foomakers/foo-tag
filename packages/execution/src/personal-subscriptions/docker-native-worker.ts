@@ -6,7 +6,7 @@ const { createInterface } = require('node:readline');
 const { createServer, connect } = require('node:net');
 const { once } = require('node:events');
 const { join } = require('node:path');
-const [provider, binary, bridge, dev, ino] = process.argv.slice(1);
+const [provider, binary, bridge, dev, ino, mode] = process.argv.slice(1);
 const home = process.cwd();
 const abort = () => { process.exitCode = 1; process.stdin.destroy(); };
 async function verify() {
@@ -39,19 +39,36 @@ function validMessage(input) {
     (input.prompt === undefined || (typeof input.prompt === 'string' && input.prompt.length <= 1048576)) &&
     (input.codexToken === undefined || (provider === 'codex' && typeof input.codexToken === 'string' && input.codexToken.length <= 131072));
 }
+function nativeEnvironment(egress) {
+  const env = { HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'C.UTF-8' };
+  if (provider === 'codex') env.CODEX_HOME = home;
+  else if (provider === 'claude-code') { env.CLAUDE_CONFIG_DIR = home; env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'; env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'; }
+  else throw Error('provider refused');
+  if (egress) { env.HTTP_PROXY = egress.url; env.HTTPS_PROXY = egress.url; }
+  return env;
+}
+async function terminalLogin() {
+  if (provider !== 'claude-code' || !process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY)
+    throw Error('private terminal refused');
+  const egress = await proxy();
+  const env = { ...nativeEnvironment(egress), TERM: 'xterm-256color' };
+  // Stdio goes directly to the native PTY; no input parser, output capture or transcript.
+  const child = spawn(binary, ['auth', 'login'], { cwd: home, env, shell: false, stdio: 'inherit' });
+  child.on('error', () => { process.exitCode = 1; egress?.close(); });
+  child.on('close', code => { process.exitCode = code ?? 1; egress?.close(); });
+}
 async function main() {
   await verify();
+  if (mode === 'member-login') return terminalLogin();
+  if (mode !== undefined) throw Error('native mode refused');
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const stream = lines[Symbol.asyncIterator]();
   const first = await stream.next();
   if (first.done || first.value.length > 2097152) throw Error('native request refused');
   const req = JSON.parse(first.value); if (!validMessage(req)) throw Error('native request refused');
   const egress = await proxy();
-  const env = { HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'C.UTF-8' };
-  if (provider === 'codex') { env.CODEX_HOME = home; if (req.codexToken) env.ACCESS_TOKEN = req.codexToken; }
-  else if (provider === 'claude-code') { env.CLAUDE_CONFIG_DIR = home; env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false'; env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'; }
-  else throw Error('provider refused');
-  if (egress) { env.HTTP_PROXY = egress.url; env.HTTPS_PROXY = egress.url; }
+  const env = nativeEnvironment(egress);
+  if (req.codexToken) env.ACCESS_TOKEN = req.codexToken;
   const child = spawn(binary, req.args, { cwd: home, env, shell: false, stdio: ['pipe','pipe','pipe'] });
   child.stderr.resume(); child.stdin.on('error', () => {}); child.stdout.pipe(process.stdout, { end: false });
   child.on('error', () => { abort(); egress?.close(); });
