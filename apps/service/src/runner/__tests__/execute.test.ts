@@ -51,7 +51,15 @@ describe('executeRequest', () => {
   it('refuses a legacy queued conversation in an exclusive personal channel', async () => {
     const run = vi.fn()
     const converse = vi.fn(async () => {})
-    const { deps, publisher } = setup({ run })
+    const { deps, publisher, session } = setup({ run })
+    await session.putThreadRun({
+      teamId: '',
+      channelId: 'C1',
+      threadTs: '1.1',
+      id: 'old-request',
+      state: 'queued',
+      at: new Date().toISOString(),
+    })
     await executeRequest(
       { ...deps, converse, personalOnly: (team, channel) => team === '' && channel === 'C1' },
       {
@@ -63,6 +71,7 @@ describe('executeRequest', () => {
     expect(run).not.toHaveBeenCalled()
     expect(converse).not.toHaveBeenCalled()
     expect(publisher.replies[0]?.text).toContain('No paid fallback.')
+    expect(await session.threadRuns()).toEqual({ available: true, value: [] })
   })
 
   it('carries only a patch reference through the queue', async () => {

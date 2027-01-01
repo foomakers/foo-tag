@@ -141,11 +141,11 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
   const { channelId } = invocation ?? conversation
   const thread = { teamId, channelId, threadTs }
   const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
-  if (deps.personalOnly?.(teamId, channelId))
-    return post('This channel requires an explicit personal provider. No paid fallback.')
   const records = threadRunRecorder(deps.runs, deps.logger)
-  await records.put({ ...thread, id, state: 'running' })
   try {
+    if (deps.personalOnly?.(teamId, channelId))
+      return await post('This channel requires an explicit personal provider. No paid fallback.')
+    await records.put({ ...thread, id, state: 'running' })
     const refusal = await startRefusal(deps, thread, invocation ?? conversation, snapshot)
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
