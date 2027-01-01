@@ -19,7 +19,7 @@ const owner: PersonalRunOwner = {
 }
 const signal = () => new AbortController().signal
 
-async function fixture(logout = true) {
+async function fixture(logout = true, statusHome?: string) {
   const dir = await realpath(await mkdtemp('/tmp/ft-deploy-'))
   const root = join(dir, 'private'),
     workspaceDir = join(dir, 'repo'),
@@ -36,7 +36,7 @@ async function fixture(logout = true) {
   const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false })
   await writeFile(
     binary,
-    `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.join(' ')==='--version') console.log('2.1.358 (Claude Code)'); else if(a.join(' ')==='auth status') console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty'})); else if(a.join(' ')==='auth logout') { if (!${logout}) process.exit(1); } else if(a[0]==='-p') { process.stdin.resume(); process.stdin.on('end',()=>{ console.log(${JSON.stringify(initialized)}); console.log(${JSON.stringify(result)}); }); } else process.exit(1);`,
+    `#!${process.execPath}\nconst a=process.argv.slice(2); if(a.join(' ')==='--version') console.log('2.1.358 (Claude Code)'); else if(a.join(' ')==='auth status') console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',configDirectory:${statusHome === undefined ? 'process.env.CLAUDE_CONFIG_DIR' : JSON.stringify(statusHome)}})); else if(a.join(' ')==='auth logout') { if (!${logout}) process.exit(1); } else if(a[0]==='-p') { process.stdin.resume(); process.stdin.on('end',()=>{ console.log(${JSON.stringify(initialized)}); console.log(${JSON.stringify(result)}); }); } else process.exit(1);`,
     { mode: 0o700 },
   )
   const calls: string[] = []
@@ -123,6 +123,18 @@ it('refuses unavailable provider or approval before any workspace or native sign
     f.revoke()
     expect(await openDeployedPersonalRun(f.deployment, owner, signal())).toBeUndefined()
     expect(f.calls).toEqual([])
+  } finally {
+    await rm(f.dir, { recursive: true, force: true })
+  }
+})
+
+it('refuses native Claude status from a configuration directory outside the private lease', async () => {
+  const f = await fixture(true, '/different-session')
+  try {
+    expect(await openDeployedPersonalRun(f.deployment, owner, signal())).toBeUndefined()
+    expect(f.calls).toEqual(['prepare', 'login', 'stop'])
+    expect(f.runtime.created).toEqual([])
+    await expect(lstat(f.home())).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     await rm(f.dir, { recursive: true, force: true })
   }

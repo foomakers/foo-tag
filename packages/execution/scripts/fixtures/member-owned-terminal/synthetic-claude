@@ -15,7 +15,7 @@ else if(args.join(" ")==="auth login") {
       lines.close();
     });
   }
-} else if(args.join(" ")==="auth status") console.log(JSON.stringify({loggedIn:fs.existsSync(file),authMethod:"claude.ai",apiProvider:"firstParty"}));
+} else if(args.join(" ")==="auth status") console.log(JSON.stringify({loggedIn:fs.existsSync(file),authMethod:"claude.ai",apiProvider:"firstParty",configDirectory:process.env.CLAUDE_CONFIG_DIR}));
 else if(args.join(" ")==="auth logout") { if(fs.existsSync(file))fs.unlinkSync(file); }
 else if(args[0]==="-p" && fs.existsSync(file)){
   process.stdin.resume(); process.stdin.on("end",()=>{

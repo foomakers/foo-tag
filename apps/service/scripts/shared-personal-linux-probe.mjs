@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { writeFile, readFile, readdir, unlink } from 'node:fs/promises'
+import { link, writeFile, readFile, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -295,12 +295,46 @@ async function durableStop({ submit, executeOne, queue, replies, revocations }) 
   assert.deepEqual(await readdir(homes), [])
   console.log('PASS: durable stop seal before queue receipt refuses old turn; new shared-thread turn continues')
 }
+async function workspaceEntries({ submit, executeOne, queue, replies }) {
+  const externalLink = join(workspace, 'external-link')
+  const socketPath = join(workspace, 'host.sock')
+  const hostSocket = createServer()
+  await link(canary, externalLink)
+  try {
+    assert.equal(await submit('alice', 'personal claude-code WRITE-A', 10), 'queued')
+    await executeOne((await queue.receive(1))[0])
+    assert.match(replies.at(-1).text, /unavailable/)
+  } finally {
+    await unlink(externalLink)
+  }
+  hostSocket.listen(socketPath)
+  await once(hostSocket, 'listening')
+  try {
+    assert.equal(await submit('bob', 'personal codex CONTINUE-B', 11), 'queued')
+    await executeOne((await queue.receive(1))[0])
+    assert.match(replies.at(-1).text, /unavailable/)
+  } finally {
+    await new Promise((resolve, reject) =>
+      hostSocket.close(error => (error ? reject(error) : resolve())),
+    )
+  }
+  assert.equal(await outputIds(), '')
+  assert.deepEqual(await readdir(homes), [])
+  assert.equal(await submit('alice', 'personal claude-code WRITE-A', 12), 'queued')
+  await executeOne((await queue.receive(1))[0])
+  assert.equal(replies.at(-1).text, 'Alice wrote the shared file.')
+  assert.equal(await submit('bob', 'personal codex CONTINUE-B', 13), 'queued')
+  await executeOne((await queue.receive(1))[0])
+  assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
+  console.log('PASS: workspace hard link and host socket refused, both private homes cleaned, clean workspace readmitted')
+}
 async function control() {
   const setup = setupControl()
   await initialTurns(setup)
   await revokeTurns(setup)
   await stopTurns(setup)
   await durableStop(setup)
+  await workspaceEntries(setup)
 }
 async function aliasProbe() {
   const config = {

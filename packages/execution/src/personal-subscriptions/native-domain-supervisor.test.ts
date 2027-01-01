@@ -154,7 +154,7 @@ it('drives real private status and logout commands without exposing native accou
   const binary = join(parent, 'synthetic-claude')
   await writeFile(
     binary,
-    `#!${process.execPath}\nconst fs=require('node:fs'); const args=process.argv.slice(2); if(args.join(' ')==='--version') console.log('2.1.358 (Claude Code)'); else if(args.join(' ')==='auth status') console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',privateEmail:'synthetic-sentinel'})); else if(args.join(' ')==='auth logout') fs.writeFileSync(process.env.HOME+'/logged-out','ok'); else process.exit(1);`,
+    `#!${process.execPath}\nconst fs=require('node:fs'); const args=process.argv.slice(2); if(args.join(' ')==='--version') console.log('2.1.358 (Claude Code)'); else if(args.join(' ')==='auth status') console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',configDirectory:process.env.CLAUDE_CONFIG_DIR,privateEmail:'synthetic-sentinel'})); else if(args.join(' ')==='auth logout') fs.writeFileSync(process.env.HOME+'/logged-out','ok'); else process.exit(1);`,
     { mode: 0o700 },
   )
   let logins = 0

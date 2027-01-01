@@ -220,7 +220,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
     if (!(await hostCheck('database', stat(database))).isFile())
       throw new Error('database probe target must be a file')
     const workspace = await hostCheck('workspace', realpath(spec.workspaceDir))
-    const trustedHome = await this.verifyPersonalWorkspacePaths(spec, workspace)
+    const personalTargets = await this.verifyPersonalWorkspacePaths(spec, workspace)
     const databaseRelative = relative(workspace, database)
     if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
       throw new Error('database is inside the mounted workspace')
@@ -243,14 +243,14 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       database,
       workspace: sibling,
       egress: egressPath(spec),
-      trustedHome,
+      ...personalTargets,
     })
   }
 
   private async verifyPersonalWorkspacePaths(
     spec: ContainerSpec,
     workspace: string,
-  ): Promise<string | undefined> {
+  ): Promise<Pick<ProbeTargets, 'trustedHome' | 'personalWorkspace'> | undefined> {
     if (spec.purpose !== 'personal-workspace') return undefined
     const trustedHome = await realpath(spec.trustedHome)
     if (
@@ -259,7 +259,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       !(await stat(trustedHome)).isDirectory()
     )
       throw new Error('personal workspace and provider home must be separate canonical directories')
-    return trustedHome
+    return { trustedHome, personalWorkspace: ISOLATION_PROFILE.workspaceMount }
   }
 
   private async probeAndCleanUp(id: string, targets: ProbeTargets): Promise<void> {

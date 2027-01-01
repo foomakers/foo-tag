@@ -42,7 +42,7 @@ async function nativeCommand(
   }
 }
 
-function authenticationStatus(text: string) {
+function authenticationStatus(text: string, home: string) {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -50,7 +50,8 @@ function authenticationStatus(text: string) {
     return undefined
   }
   if (!value || typeof value !== 'object') return undefined
-  const { loggedIn, authMethod, apiProvider } = value as Record<string, unknown>
+  const { configDirectory, loggedIn, authMethod, apiProvider } = value as Record<string, unknown>
+  if (configDirectory !== home) return undefined
   // Only the authentication method is relevant. Never return account/profile material.
   return { loggedIn, authMethod, apiProvider }
 }
@@ -93,7 +94,7 @@ export function supervisedClaudeTerminal(
         if (!exactArgs(args, ['auth', 'status'])) return undefined
         const result = await nativeCommand(lease, binary, args, signal)
         if (result.status !== 0) return undefined
-        return authenticationStatus(result.text)
+        return authenticationStatus(result.text, lease.home)
       },
       async logout(args) {
         check()
