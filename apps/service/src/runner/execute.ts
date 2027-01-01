@@ -55,6 +55,7 @@ export interface ExecuteDeps {
   logger?: Logger
   /** Only an independently approved deployment registers this broker. */
   personal?: PersonalControllerPort
+  personalOnly?: (teamId: string, channelId: string) => boolean
 }
 
 async function sandboxLockRefusal(
@@ -140,6 +141,8 @@ export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Pr
   const { channelId } = invocation ?? conversation
   const thread = { teamId, channelId, threadTs }
   const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
+  if (deps.personalOnly?.(teamId, channelId))
+    return post('This channel requires an explicit personal provider. No paid fallback.')
   const records = threadRunRecorder(deps.runs, deps.logger)
   await records.put({ ...thread, id, state: 'running' })
   try {

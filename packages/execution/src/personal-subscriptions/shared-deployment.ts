@@ -30,7 +30,7 @@ interface ApprovedRoute {
 }
 interface ClaudeRoute extends ApprovedRoute {
   /** The approved native terminal transport must bind the exact member and home, with no auth material mediated by chat. */
-  terminal(binding: BoundMember): Promise<MemberNativeTerminal>
+  terminal?(binding: BoundMember): Promise<MemberNativeTerminal>
 }
 interface CodexRoute extends ApprovedRoute {
   readonly appVersion: string
@@ -71,10 +71,16 @@ async function channelBindings(config: SharedProviderConfig) {
   }
   return { channels, custody, journal }
 }
-function bindClaude(route: ClaudeRoute, owner: PersonalRunOwner) {
+function bindClaude(route: ClaudeRoute, owner: PersonalRunOwner, boundary: DockerNativeBoundary) {
   return async (binding: BoundMember) => {
     if (!samePersonalRun(binding.owner, owner)) throw Error('Member terminal refused')
-    return route.terminal(binding)
+    return (
+      route.terminal?.(binding) ?? {
+        ...binding,
+        binary: route.binary,
+        login: (signal: AbortSignal) => boundary.loginSharedClaude(owner, binding.home, signal),
+      }
+    )
   }
 }
 function bindCodex(route: CodexRoute, owner: PersonalRunOwner) {
@@ -111,12 +117,14 @@ function sharedWorkspace({
 interface SharedPrepare {
   readonly workspace: ReturnType<typeof sharedWorkspace>
   readonly approved: (owner: PersonalRunOwner) => Promise<boolean>
+  readonly boundary: DockerNativeBoundary
   readonly claude?: ClaudeRoute
   readonly codex?: CodexRoute
 }
 function prepareShared({
   workspace,
   approved,
+  boundary,
   claude,
   codex,
 }: SharedPrepare): PersonalProviderDeployment['prepare'] {
@@ -136,7 +144,7 @@ function prepareShared({
         provider: 'claude-code',
         binary: claude.binary,
         model: claude.model,
-        terminal: bindClaude(claude, owner),
+        terminal: bindClaude(claude, owner, boundary),
       }
     if (owner.provider === 'codex' && codex)
       return {
@@ -150,12 +158,21 @@ function prepareShared({
     return undefined
   }
 }
-function sharedRoutes(config: SharedProviderConfig) {
-  const claude = config.claude && Object.freeze({ ...config.claude })
-  const codex = config.codex && Object.freeze({ ...config.codex })
+function verifyRoutes(
+  claude: ClaudeRoute | undefined,
+  codex: CodexRoute | undefined,
+  terminal: DockerNativeBoundaryConfig['sharedClaudeTerminal'],
+) {
   for (const provider of [claude, codex])
     if (provider && !provider.approvalReference.trim())
       throw Error('Shared provider approval missing')
+  if (claude && !claude.terminal && !terminal) throw Error('Shared native Claude terminal missing')
+}
+
+function sharedRoutes(config: SharedProviderConfig) {
+  const claude = config.claude && Object.freeze({ ...config.claude })
+  const codex = config.codex && Object.freeze({ ...config.codex })
+  verifyRoutes(claude, codex, config.boundary.sharedClaudeTerminal)
   const approvedProviders = Object.freeze([
     ...(claude ? ['claude-code' as const] : []),
     ...(codex ? ['codex' as const] : []),
@@ -187,6 +204,7 @@ export async function sharedPersonalDeployment(config: SharedProviderConfig) {
     prepare: prepareShared({
       workspace,
       approved,
+      boundary,
       ...(claude && { claude }),
       ...(codex && { codex }),
     }),

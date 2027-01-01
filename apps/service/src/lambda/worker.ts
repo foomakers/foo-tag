@@ -50,7 +50,12 @@ import {
   handoffExecutor,
   handoffPersonal,
 } from '../runner/handoff.js'
+import {
+  personalChannelPolicy,
+  personalChannelsSetting,
+} from '../runner/personal-channel-policy.js'
 import { personalRevocationsFromEnv } from '../runner/personal-revocations.js'
+import type { PersonalProvider } from '../runner/personal-request.js'
 import type { BuildRequest } from '../runner/request.js'
 import { ec2Starter, sqsRunQueue } from './runner-aws.js'
 import { dynamoStopStoreFromEnv, type StopStore } from '../runner/stop.js'
@@ -272,13 +277,21 @@ export function createWorker(core: WorkerCore) {
 let memo: Promise<ReturnType<typeof createWorker>> | undefined
 
 /** Docker runs and agent builds go to the on-demand runner, when the stack provides one. */
-function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
+function runnerWiring({ ports: { session: runs }, logger, env = {} }: WorkerHost) {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
+  const personal = personalChannelPolicy(env[personalChannelsSetting])
   if (!queueUrl || !instanceId)
     return {
       dispatchBuild: async () => {
         throw new Error('Runner is not configured')
+      },
+      personalControl: {
+        approved: async () => false,
+        channelEnabled: async (teamId: string, channelId: string) =>
+          personal.exclusive(teamId, channelId),
+        enqueue: async () => false,
+        revocations: personalRevocationsFromEnv(process.env),
       },
     }
   const deps = {
@@ -297,10 +310,10 @@ function runnerWiring(runs: StoragePorts['session'], logger: Logger) {
     },
     stops,
     personalControl: {
-      // Provider eligibility and deployed private login transport are not certified for the shared runner.
-      // This is an explicit deny, not an environment flag or paid fallback.
-      approved: async () => false,
-      channelEnabled: async () => false,
+      approved: async (provider: PersonalProvider, teamId: string, channelId: string) =>
+        personal.approved(provider, teamId, channelId),
+      channelEnabled: async (teamId: string, channelId: string) =>
+        personal.exclusive(teamId, channelId),
       enqueue: handoffPersonal(deps),
       revocations: personalRevocationsFromEnv(process.env),
     },
@@ -342,9 +355,10 @@ const snapshotWith = (source: ReturnType<typeof consoleGitHub>) => async (repo: 
 const maxRunMs = () => (Number(process.env['MAX_RUN_MINUTES']) || DEFAULT_MAX_RUN_MINUTES) * 60_000
 
 /** Lambda: no `git`, no tunnel — skills come from the GitHub API, long runs continue via SQS. */
-async function buildWorker({ config, ports, env, logger, queueUrl, keys }: WorkerHost) {
+async function buildWorker(host: WorkerHost) {
+  const { config, ports, env, logger, queueUrl, keys } = host
   const { routed, chat } = chatClients(config, ports, logger)
-  const { handoff, stops, dispatchBuild, personalControl } = runnerWiring(ports.session, logger)
+  const { handoff, stops, dispatchBuild, personalControl } = runnerWiring(host)
   const queue = sqsQueue(queueUrl)
   const control = new RunControl({ checkpoints: ports.execution.runCheckpoints })
   const secrets = keys && cachedSecrets(keys)

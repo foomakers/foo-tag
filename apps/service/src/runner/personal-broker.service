@@ -1,0 +1,17 @@
+[Unit]
+Description=FooTag isolated personal subscription broker
+Requires=docker.service personal-broker.socket
+After=docker.service
+
+[Service]
+User=footag-personal
+Group=footag-personal
+SupplementaryGroups=docker
+WorkingDirectory=/opt/foo-tag/app
+ExecStart=/usr/bin/node /opt/foo-tag/app/apps/service/dist/runner/personal-broker-main.js
+NoNewPrivileges=yes
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+UMask=0077
+TimeoutStopSec=90s

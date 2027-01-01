@@ -48,6 +48,23 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
 }
 
 describe('executeRequest', () => {
+  it('refuses a legacy queued conversation in an exclusive personal channel', async () => {
+    const run = vi.fn()
+    const converse = vi.fn(async () => {})
+    const { deps, publisher } = setup({ run })
+    await executeRequest(
+      { ...deps, converse, personalOnly: (team, channel) => team === '' && channel === 'C1' },
+      {
+        id: 'old-request',
+        threadTs: '1.1',
+        conversation: { channelId: 'C1', repo: 'o/r', prompt: 'go' },
+      },
+    )
+    expect(run).not.toHaveBeenCalled()
+    expect(converse).not.toHaveBeenCalled()
+    expect(publisher.replies[0]?.text).toContain('No paid fallback.')
+  })
+
   it('carries only a patch reference through the queue', async () => {
     const { deps, session } = setup({ run: async () => ({ status: 'stopped', output: '' }) })
     const queue = new InMemoryRunQueue()

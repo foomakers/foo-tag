@@ -135,3 +135,14 @@ it('durable thread stop invalidates queued turns before runner receipt but not l
   )
   expect(await admitPersonalRequest(admission, f.requests[2]!)).toBe(true)
 })
+
+it('passes verified channel coordinates to the provider policy', async () => {
+  const f = fixture()
+  f.deps.approved = async (provider, teamId, channelId) =>
+    provider === 'codex' && teamId === 'team' && channelId === 'channel'
+  const command = { type: 'run', provider: 'codex', prompt: 'hello' } as const
+  expect(await dispatchPersonal(f.deps, { ...event, channelId: 'other' }, command)).toBe(
+    'unavailable',
+  )
+  expect(await dispatchPersonal(f.deps, event, command)).toBe('queued')
+})

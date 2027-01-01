@@ -172,7 +172,7 @@ async function trustedDirectory(directory: string) {
     if (current === '/') return
   }
 }
-async function readTrustedPolicyFile(file: string) {
+async function readPolicyFile(file: string) {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const info = await handle.stat()
@@ -194,10 +194,14 @@ async function readTrustedPolicyFile(file: string) {
     await handle.close()
   }
 }
+export async function readTrustedPolicyFile(file: string) {
+  if (!path(file)) throw Error('Member policy refused')
+  await trustedDirectory(dirname(file))
+  return readPolicyFile(file)
+}
 /** Root-installed short-lived policy only. Never trust a member-editable JSON file or ENV setting. */
 export async function readMemberPolicy(file: string) {
   if (!path(file) || !file.startsWith('/etc/footag/')) throw Error('Member policy refused')
-  await trustedDirectory(dirname(file))
   const raw = await readTrustedPolicyFile(file)
   return {
     policy: parseMemberPolicy(JSON.parse(raw)),

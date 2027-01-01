@@ -1,0 +1,64 @@
+import { createServer } from 'node:net'
+import { once } from 'node:events'
+import { memberLocalDockerLifecycle, nativeProviderEgress } from '@learnn/execution'
+import { readTrustedPolicyFile } from '../member-session-policy.js'
+import { composeSharedPersonalBroker } from './personal-broker.js'
+import { personalBrokerPolicyFile, personalBrokerSocket } from './personal-broker-paths.js'
+import { parsePersonalBrokerPolicy } from './personal-broker-policy.js'
+import { sharedMemberTerminal } from './personal-member-terminal.js'
+
+async function serve() {
+  const fd = 3
+  if (
+    process.env['LISTEN_PID'] !== String(process.pid) ||
+    process.env['LISTEN_FDS'] !== '1' ||
+    process.env['LISTEN_FDNAMES'] !== 'controller'
+  )
+    throw Error('Personal broker socket unavailable')
+  const raw = await readTrustedPolicyFile(personalBrokerPolicyFile)
+  const policy = parsePersonalBrokerPolicy(JSON.parse(raw))
+  const server = createServer()
+  const { claude } = policy
+  const broker = await composeSharedPersonalBroker(
+    {
+      privateRoot: policy.privateRoot,
+      channelStateRoot: policy.channelStateRoot,
+      channels: policy.channels,
+      boundary: {
+        image: policy.nativeImage,
+        egress: claude ? 'unix-egress' : 'none',
+        ...(claude && {
+          sharedClaudeTerminal: sharedMemberTerminal(claude.members),
+          openEgress: nativeProviderEgress({ 'claude-code': claude.hosts }),
+        }),
+      },
+      lifecycle: await memberLocalDockerLifecycle(personalBrokerPolicyFile),
+      ...(claude && {
+        claude: {
+          binary: claude.binary,
+          model: claude.model,
+          approvalReference: claude.approvalReference,
+        },
+      }),
+    },
+    server,
+    { inherited: { path: personalBrokerSocket, fd } },
+    async () =>
+      (await readTrustedPolicyFile(personalBrokerPolicyFile).catch(() => undefined)) === raw,
+  )
+  const shutdown = () => {
+    server.close()
+    void broker.shutdown().catch(() => {
+      process.exitCode = 1
+    })
+  }
+  process.once('SIGTERM', shutdown)
+  process.once('SIGINT', shutdown)
+  server.listen({ fd })
+  await once(server, 'listening')
+}
+
+serve().catch(() => {
+  console.error('Personal broker startup refused.')
+  process.exitCode = 1
+})

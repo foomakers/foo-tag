@@ -10,6 +10,17 @@ async function directDenied(){return new Promise(resolve=>{const s=net.connect({
 async function run(){
  if(!confined())process.exit(99);
  if(args.join(' ')==='--version'){console.log('2.1.358 (Claude Code)');return}
+ if(args.join(' ')==='auth login'){
+  if(!process.stdin.isTTY||!process.stdout.isTTY)process.exit(96);
+  console.log('Synthetic native terminal ready');
+  const input=readline.createInterface({input:process.stdin});
+  try{
+   const first=(await input[Symbol.asyncIterator]().next()).value;
+   if(first!=='fixture-only')process.exit(95);
+   fs.writeFileSync(grant,'synthetic-only',{mode:0o600});
+  }finally{input.close();process.stdin.destroy()}
+  return;
+ }
  if(args.join(' ')==='auth status'){console.log(JSON.stringify({loggedIn:fs.existsSync(grant),authMethod:'claude.ai',apiProvider:'firstParty'}));return}
  if(args.join(' ')==='auth logout'){if(fs.existsSync(grant))fs.unlinkSync(grant);return}
  if(args[0]!=='-p'||!fs.existsSync(grant)||!await directDenied())process.exit(98);

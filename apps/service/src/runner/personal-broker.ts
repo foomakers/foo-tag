@@ -11,19 +11,20 @@ export async function composeSharedPersonalBroker(
   config: Omit<SharedProviderConfig, 'approved'>,
   server: Server,
   socketOptions: { uid?: number; inherited?: { path: string; fd: number } } = {},
+  currentPolicy: () => Promise<boolean> = async () => true,
 ) {
   if (process.platform !== 'linux' || !process.getuid?.())
     throw Error('Shared native broker requires non-root Linux')
   const authority = new PersonalBrokerAuthority()
   const { deployment, workspace } = await sharedPersonalDeployment({
     ...config,
-    approved: owner => authority.approveOwner(owner),
+    approved: async owner => (await currentPolicy()) && authority.approveOwner(owner),
   })
   const runner = new SharedPersonalRunner({
     sessions: composePersonalSubscriptions(authority.stores, deployment),
     journal: new FilePersonalChannelJournal(config.channelStateRoot),
     workspace,
-    admit: request => authority.admit(request),
+    admit: async request => (await currentPolicy()) && authority.admit(request),
   })
   servePersonalBroker(server, authority, runner, socketOptions)
   return { shutdown: () => runner.shutdown() }

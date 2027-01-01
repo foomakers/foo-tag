@@ -49,7 +49,20 @@ export function personalRevocations(table: Table): PersonalRevocations {
     },
   }
 }
-export function personalRevocationsFromEnv(env: Record<string, string | undefined>) {
+export function personalRevocationsFromEnv(
+  env: Record<string, string | undefined>,
+): PersonalRevocations {
+  if (!env['DYNAMODB_TABLE']) {
+    const unavailable = async () => {
+      throw Error('Personal revocation store unavailable')
+    }
+    return {
+      epoch: unavailable,
+      threadEpoch: unavailable,
+      revoke: unavailable,
+      stopThread: unavailable,
+    }
+  }
   const config = configFromEnv(env)
   return personalRevocations(new Table(createDocClient(config), config.table))
 }

@@ -127,7 +127,7 @@ export interface PersonalIngressDeps {
   repositories: ChannelRepositoriesReader
   revocations: PersonalRevocations
   /** Trusted service configuration, never the user-selected model or presence of API keys. */
-  approved(provider: PersonalProvider): Promise<boolean>
+  approved(provider: PersonalProvider, teamId: string, channelId: string): Promise<boolean>
   enqueue(request: PersonalRequest): Promise<boolean>
   now?: () => number
 }
@@ -178,7 +178,8 @@ async function dispatchLinked(
     await deps.revocations.revoke({ ...linked.member, provider: command.provider })
     return 'revoked'
   }
-  if (!threadEpoch || !(await deps.approved(command.provider))) return 'unavailable'
+  if (!threadEpoch || !(await deps.approved(command.provider, event.teamId, event.channelId)))
+    return 'unavailable'
   return enqueue(deps, event, command, { ...linked, threadEpoch })
 }
 async function enqueue(

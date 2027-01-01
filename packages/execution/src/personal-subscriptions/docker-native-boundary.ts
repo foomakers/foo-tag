@@ -42,6 +42,15 @@ export interface DockerNativeBoundaryConfig {
   readonly dockerBinary?: string
   /** Only a dedicated member-owned Linux host may enable direct attached native login. */
   readonly localMember?: LocalMemberIdentity
+  /** The shared transport proves the member before lending a native terminal descriptor. */
+  readonly sharedClaudeTerminal?: (owner: PersonalRunOwner, id: string) => ReturnType<typeof spawn>
+}
+interface NativeLogin {
+  readonly ready: () => boolean
+  readonly start: (id: string) => ReturnType<typeof spawn>
+}
+function validTerminalConfig(config: DockerNativeBoundaryConfig, docker: string) {
+  return !config.sharedClaudeTerminal || (!config.localMember && docker === '/usr/bin/docker')
 }
 interface HomeIdentity {
   readonly dev: string
@@ -328,6 +337,7 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
     this.docker = config.dockerBinary ?? '/usr/bin/docker'
     if (
       !digest.test(config.image) ||
+      !validTerminalConfig(config, this.docker) ||
       !safePath(this.docker) ||
       (config.egress === 'unix-egress' && !config.openEgress) ||
       Object.values(config.binaries).some(b => !b || !safePath(b))
@@ -474,34 +484,47 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
       domain.pending.delete(pending)
     }
   }
-  private canUseLocalLogin(member: LocalMemberIdentity, domain: Domain, owner: PersonalRunOwner) {
-    return (
-      owner.provider === 'claude-code' &&
-      localMemberMatches(member, owner) &&
-      ownedLocalTerminal(member) &&
-      samePersonalRun(domain.owner, owner)
-    )
-  }
   /** Native login takes place on the owner's dedicated machine through a local terminal. */
   async loginMemberClaude(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
     const member = this.config.localMember
+    if (!member || !localMemberMatches(member, owner) || !ownedLocalTerminal(member)) return false
+    return this.loginClaude(owner, home, signal, {
+      ready: () => ownedLocalTerminal(member),
+      start: id =>
+        spawn(this.docker, [...daemon, 'start', '-ai', id], {
+          env: commandEnvironment,
+          stdio: 'inherit',
+        }),
+    })
+  }
+  async loginSharedClaude(owner: PersonalRunOwner, home: string, signal: AbortSignal) {
+    const terminal = this.config.sharedClaudeTerminal
+    if (!terminal) return false
+    return this.loginClaude(owner, home, signal, {
+      ready: () => true,
+      start: id => terminal(owner, id),
+    })
+  }
+  private async loginClaude(
+    owner: PersonalRunOwner,
+    home: string,
+    signal: AbortSignal,
+    terminal: NativeLogin,
+  ) {
     const domain = this.domains.get(home)
     const binary = this.config.binaries['claude-code']
     if (
-      !member ||
+      owner.provider !== 'claude-code' ||
       !binary ||
       !domain ||
-      !this.canUseLocalLogin(member, domain, owner) ||
       !(await this.verify(owner, home, signal)) ||
-      domain.sealed ||
-      domain.loginStarted ||
-      signal.aborted ||
-      !ownedLocalTerminal(member)
+      !this.activeDomain(domain, owner, signal) ||
+      domain.loginStarted
     )
       return false
     domain.loginStarted = true
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)])
-    const pending = this.createLogin(domain, binary, member, bounded)
+    const pending = this.createLogin(domain, binary, bounded, terminal)
     domain.pending.add(pending)
     try {
       return await pending
@@ -512,8 +535,8 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
   private async createLogin(
     domain: Domain,
     binary: string,
-    member: LocalMemberIdentity,
     signal: AbortSignal,
+    terminal: NativeLogin,
   ) {
     const p = this.profile(domain, binary, true)
     const id = await this.command(createArgs(p))
@@ -525,10 +548,10 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
         !(await this.trustedDocker()) ||
         domain.sealed ||
         signal.aborted ||
-        !ownedLocalTerminal(member)
+        !terminal.ready()
       )
         return false
-      return await this.attachLogin(domain, id, signal)
+      return await this.attachLogin(domain, id, signal, terminal.start)
     } finally {
       await this.confirmRemovedLogin(domain, id)
     }
@@ -536,11 +559,13 @@ export class DockerNativeBoundary implements PrivateDomainBoundary {
   private async confirmRemovedLogin(domain: Domain, id: string) {
     if (!(await this.remove(domain, id))) throw Error('Private native terminal cleanup unconfirmed')
   }
-  private async attachLogin(domain: Domain, id: string, signal: AbortSignal) {
-    const child = spawn(this.docker, [...daemon, 'start', '-ai', id], {
-      env: commandEnvironment,
-      stdio: 'inherit',
-    })
+  private async attachLogin(
+    domain: Domain,
+    id: string,
+    signal: AbortSignal,
+    start: (id: string) => ReturnType<typeof spawn>,
+  ) {
+    const child = start(id)
     const wait = new Promise<number>(resolve => {
       child.once('error', () => resolve(1))
       child.once('close', code => resolve(code ?? 1))
