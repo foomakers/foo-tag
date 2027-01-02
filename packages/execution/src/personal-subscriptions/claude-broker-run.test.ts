@@ -157,6 +157,44 @@ it('checks provider eligibility again before any workspace or inference starts',
   }
 })
 
+it('refuses to start a workspace when the grant expires during the eligibility check', async () => {
+  const f = await fixture()
+  const checking = Promise.withResolvers<void>()
+  const eligibility = Promise.withResolvers<boolean>()
+  let now = f.options.now()
+  let rechecking = false
+  try {
+    const grant = await openClaudeBrokeredRun({
+      ...f.options,
+      now: () => now,
+      providerApproved: async () => {
+        if (!rechecking) return true
+        checking.resolve()
+        return eligibility.promise
+      },
+    })
+    rechecking = true
+    const run = grant!.run('offline prompt', new AbortController().signal)
+    await checking.promise
+    now = f.options.expiresAt
+    eligibility.resolve(true)
+    const result = await run
+    await expect(grant!.disconnect()).resolves.toBe(true)
+    expect(result).toBe(false)
+    expect(f.runtime.created).toEqual([])
+    expect(f.calls).toEqual([
+      ['version'],
+      ['auth', 'login'],
+      ['auth', 'status'],
+      ['auth', 'logout'],
+      ['dispose'],
+    ])
+  } finally {
+    eligibility.resolve(false)
+    await f.close()
+  }
+})
+
 it('refuses the wrong owner or provider home before touching the native terminal', async () => {
   const f = await fixture()
   try {

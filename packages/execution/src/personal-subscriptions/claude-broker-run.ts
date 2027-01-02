@@ -244,7 +244,7 @@ export async function openClaudeBrokeredRun(request: ClaudeRunOptions) {
         !(await options.providerApproved(options.owner))
       )
         return false
-      if (active.aborted) return false
+      if (active.aborted || now() >= options.expiresAt) return false
       return runBrokeredWorkspace(options, prompt, active, { tracker, ...(answer && { answer }) })
     },
     disconnect() {
