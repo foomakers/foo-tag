@@ -10,6 +10,7 @@ import {
 import {
   dispatchPersonal,
   parsePersonalCommand,
+  personalRunId,
   type PersonalIngressDeps,
 } from './runner/personal-request.js'
 export type PersonalControl = Pick<PersonalIngressDeps, 'approved' | 'enqueue' | 'revocations'> & {
@@ -58,7 +59,10 @@ export async function routePersonalMessage(
       await deps.publisher.publishInThread({
         channelId: event.channelId,
         threadTs: replyThreadTs(event),
-        text: messages[result],
+        text:
+          result === 'queued' && command.type === 'run' && command.provider === 'claude-code'
+            ? `Personal turn queued. Open your private runner terminal with \`claude ${event.teamId} ${event.channelId} ${personalRunId(event)}\`.`
+            : messages[result],
       })
     },
   )

@@ -107,6 +107,7 @@ async function broker() {
     },
     server,
     { uid: 0, inherited: { path: socket, fd: 3 } },
+    { memberAllowed: owner => owner.userId === (owner.provider === 'codex' ? 'bob' : 'alice') },
   )
   server.listen({ fd: 3 })
   await once(server, 'listening')
@@ -330,6 +331,20 @@ async function workspaceEntries({ submit, executeOne, queue, replies }) {
 }
 async function control() {
   const setup = setupControl()
+  for (const [member, provider, seq] of [
+    ['bob', 'claude-code', 91],
+    ['alice', 'codex', 92],
+  ]) {
+    assert.equal(await setup.submit(member, 'personal ' + provider + ' WRITE-A', seq), 'queued')
+    await setup.executeOne((await setup.queue.receive(1))[0])
+    assert.match(setup.replies.at(-1).text, /unavailable/)
+    assert.deepEqual(await readdir(state), [])
+    assert.deepEqual(await readdir(homes), [])
+  }
+  console.log(
+    'PASS: provider policy rejects unassigned members before acquiring workspace or custody',
+  )
+  setup.replies.length = 0
   await initialTurns(setup)
   await revokeTurns(setup)
   await stopTurns(setup)

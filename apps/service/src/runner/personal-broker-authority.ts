@@ -7,7 +7,7 @@ interface Entry {
   readonly request: PersonalRequest
   readonly check: Check
 }
-function ownerOf(request: PersonalRequest): PersonalRunOwner {
+export function ownerOf(request: PersonalRequest): PersonalRunOwner {
   const scope = scopeOf(request)
   return {
     teamId: scope.user.teamId,

@@ -2,6 +2,7 @@ import { openTestDb, sqlitePorts } from '@learnn/storage-sqlite'
 import { expect, it, vi } from 'vitest'
 import { routePersonalMessage } from './personal-chat.js'
 import { MemoryPersonalRevocations } from './runner/personal-revocations.js'
+import type { PersonalRequest } from './runner/personal-request.js'
 const event = {
   teamId: 'T',
   channelId: 'C',
@@ -31,7 +32,7 @@ it('consumes disabled personal commands and protects exclusive personal channels
       'U',
       1,
     )
-    const enqueue = vi.fn(async () => true),
+    const enqueue = vi.fn(async (_request: PersonalRequest) => true),
       revocations = new MemoryPersonalRevocations()
     let enabled = false
     const deps = {
@@ -63,6 +64,16 @@ it('consumes disabled personal commands and protects exclusive personal channels
     expect(await revocations.epoch({ user: { teamId: 'T', userId: 'U' }, provider: 'codex' })).toBe(
       epoch,
     )
+    const claude = { ...event, eventId: 'E6', text: 'personal claude-code test' }
+    await routePersonalMessage(deps, claude, ack)
+    const runId = enqueue.mock.lastCall?.[0].id
+    expect(runId).toMatch(/^[a-f0-9]{64}$/)
+    expect(publisher.publishInThread.mock.lastCall?.[0]).toMatchObject({
+      text: expect.stringContaining(`claude T C ${runId}`),
+    })
+    expect(publisher.publishInThread.mock.lastCall?.[0]).toMatchObject({
+      text: expect.stringContaining('private runner terminal'),
+    })
   } finally {
     db.close()
   }

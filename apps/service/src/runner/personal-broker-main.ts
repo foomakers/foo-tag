@@ -5,20 +5,25 @@ import { readTrustedPolicyFile } from '../member-session-policy.js'
 import { composeSharedPersonalBroker } from './personal-broker.js'
 import { personalBrokerPolicyFile, personalBrokerSocket } from './personal-broker-paths.js'
 import { parsePersonalBrokerPolicy } from './personal-broker-policy.js'
-import { sharedMemberTerminal } from './personal-member-terminal.js'
+import { memberTerminalIdentity, sharedMemberTerminal } from './personal-member-terminal.js'
 
-async function serve() {
-  const fd = 3
+function inheritedControllerFd() {
   if (
     process.env['LISTEN_PID'] !== String(process.pid) ||
     process.env['LISTEN_FDS'] !== '1' ||
     process.env['LISTEN_FDNAMES'] !== 'controller'
   )
     throw Error('Personal broker socket unavailable')
+  return 3
+}
+
+async function serve() {
+  const fd = inheritedControllerFd()
   const raw = await readTrustedPolicyFile(personalBrokerPolicyFile)
   const policy = parsePersonalBrokerPolicy(JSON.parse(raw))
   const server = createServer()
   const { claude } = policy
+  const uidFor = memberTerminalIdentity(claude?.members ?? [])
   const broker = await composeSharedPersonalBroker(
     {
       privateRoot: policy.privateRoot,
@@ -28,7 +33,7 @@ async function serve() {
         image: policy.nativeImage,
         egress: claude ? 'unix-egress' : 'none',
         ...(claude && {
-          sharedClaudeTerminal: sharedMemberTerminal(claude.members),
+          sharedClaudeTerminal: sharedMemberTerminal(uidFor),
           openEgress: nativeProviderEgress({ 'claude-code': claude.hosts }),
         }),
       },
@@ -43,8 +48,11 @@ async function serve() {
     },
     server,
     { inherited: { path: personalBrokerSocket, fd } },
-    async () =>
-      (await readTrustedPolicyFile(personalBrokerPolicyFile).catch(() => undefined)) === raw,
+    {
+      memberAllowed: owner => uidFor(owner) !== undefined,
+      currentPolicy: async () =>
+        (await readTrustedPolicyFile(personalBrokerPolicyFile).catch(() => undefined)) === raw,
+    },
   )
   const shutdown = () => {
     server.close()

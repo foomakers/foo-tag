@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 ROOT = Path("/run/foo-tag-personal/members")
-COORDINATES = r"[A-Za-z0-9_.:-]{1,128} [A-Za-z0-9_.:-]{1,128}"
+COORDINATES = r"[A-Za-z0-9_.:-]{1,128} [A-Za-z0-9_.:-]{1,128} [a-f0-9]{64}"
 
 
 def identity(connection, uid):
@@ -52,6 +52,11 @@ def directory(uid, gid):
     return path
 
 
+def login_socket(uid, gid, coordinates):
+    # Use a short pathname and verify the full coordinates in the descriptor offer.
+    return directory(uid, gid) / ("login-" + coordinates.rsplit(" ", 1)[1][:40])
+
+
 def member(broker_uid):
     uid = os.getuid()
     if uid == 0 or broker_uid == uid:
@@ -62,8 +67,8 @@ def member(broker_uid):
     terminal(0, uid, make_private=True)
     if len({terminal(fd, uid) for fd in (0, 1, 2)}) != 1:
         raise ValueError("private terminal refused")
-    path = ROOT / str(uid) / "login.sock"
-    directory(uid, path.parent.lstat().st_gid)
+    coordinates = command.removeprefix("claude ")
+    path = login_socket(uid, (ROOT / str(uid)).lstat().st_gid, coordinates)
     expires = time.monotonic() + 300
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
         os.umask(0o077)
@@ -76,7 +81,7 @@ def member(broker_uid):
             connection, _ = listener.accept()
             with connection:
                 identity(connection, broker_uid)
-                connection.sendmsg([command[7:].encode("ascii")], [
+                connection.sendmsg([coordinates.encode("ascii")], [
                     (socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [0]))
                 ])
                 connection.settimeout(max(1, expires - time.monotonic()))
@@ -86,8 +91,8 @@ def member(broker_uid):
             path.unlink(missing_ok=True)
 
 
-def connect_member(connection, uid, gid):
-    path = directory(uid, gid) / "login.sock"
+def connect_member(connection, uid, gid, coordinates):
+    path = login_socket(uid, gid, coordinates)
     end = time.monotonic() + 300
     while time.monotonic() < end:
         try:
@@ -102,7 +107,9 @@ def connect_member(connection, uid, gid):
 def receive_terminal(connection, uid, coordinates):
     connection.settimeout(5)
     size = array.array("i").itemsize
-    data, ancillary, flags, _ = connection.recvmsg(257, socket.CMSG_SPACE(size), socket.MSG_CMSG_CLOEXEC)
+    data, ancillary, flags, _ = connection.recvmsg(
+        len(coordinates), socket.CMSG_SPACE(size), socket.MSG_CMSG_CLOEXEC
+    )
     descriptors = array.array("i")
     for level, kind, payload in ancillary:
         if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
@@ -136,15 +143,15 @@ def attach(connection, fd, container):
                 child.kill()
 
 
-def broker(container, uid, gid, team, channel):
-    coordinates = team + " " + channel
+def broker(container, uid, gid, team, channel, run):
+    coordinates = " ".join((team, channel, run))
     if (
         not os.getuid() or os.getuid() == uid or gid != os.getgid() or
         not re.fullmatch("[a-f0-9]{64}", container) or not re.fullmatch(COORDINATES, coordinates)
     ):
         raise ValueError("private login refused")
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
-        connect_member(connection, uid, gid)
+        connect_member(connection, uid, gid, coordinates)
         fd = receive_terminal(connection, uid, coordinates.encode("ascii"))
         try:
             return attach(connection, fd, container)
@@ -162,8 +169,8 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "member":
             member(int(sys.argv[2]))
-        elif len(sys.argv) == 7 and sys.argv[1] == "broker":
-            sys.exit(broker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5], sys.argv[6]))
+        elif len(sys.argv) == 8 and sys.argv[1] == "broker":
+            sys.exit(broker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), *sys.argv[5:]))
         else:
             sys.exit(2)
     except (OSError, ValueError):

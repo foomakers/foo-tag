@@ -23,4 +23,5 @@ it('selects a terminal UID only for the exact linked member and provider', () =>
   expect(select({ ...owner, provider: 'codex' })).toBeUndefined()
   expect(() => memberTerminalIdentity([...members, { ...members[1]!, uid: 1002 }])).toThrow()
   expect(() => memberTerminalIdentity([...members, { ...members[1]!, uid: 2002 }])).toThrow()
+  expect(() => memberTerminalIdentity([{ ...members[0]!, uid: process.getuid!() }])).toThrow()
 })

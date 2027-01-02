@@ -50,6 +50,11 @@ export function memberProviderKey({ user, provider }: PersonalScope) {
     .update(JSON.stringify([user.teamId, user.userId, provider]))
     .digest('hex')
 }
+export function personalRunId({ teamId, channelId, eventId }: ChannelMessage) {
+  return createHash('sha256')
+    .update(JSON.stringify(['personal', teamId, channelId, eventId]))
+    .digest('hex')
+}
 function validBody(value: unknown): value is PersonalRequest['personal'] {
   if (
     !record(value) ||
@@ -192,9 +197,7 @@ async function enqueue(
   if (!defaultRepo || !allowed.includes(defaultRepo)) return 'unavailable'
   const grantEpoch = await deps.revocations.epoch({ ...linked.member, provider: command.provider })
   const request: PersonalRequest = {
-    id: createHash('sha256')
-      .update(JSON.stringify(['personal', event.teamId, event.channelId, event.eventId]))
-      .digest('hex'),
+    id: personalRunId(event),
     teamId: event.teamId,
     threadTs: replyThreadTs(event),
     personal: {
