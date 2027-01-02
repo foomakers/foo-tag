@@ -44,6 +44,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Run Linux private terminal regression
+        run: python3 -I apps/service/src/runner/personal-terminal.test.py
+
       - name: Run quality gate
         run: pnpm quality-gate
 

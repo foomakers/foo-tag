@@ -1,5 +1,7 @@
 # ADR-030 — Shared channel personal-provider execution
 
+<!-- website: omit -->
+
 ## Status
 
 Proposed architecture. The owner selected one existing shared EC2 and one conversation per Slack channel on #217. The [owner's delivery direction](https://github.com/foomakers/foo-tag/issues/217#issuecomment-8294570790) calls for both provider implementations and offline verification of enabled and disabled behavior. Each provider requires its supported authorization flow and verified isolation before activation. Live Slack acceptance is deferred until after development. Extends ADR-029.
@@ -16,7 +18,7 @@ On the existing EC2, keep the AWS/Slack-capable controller separate from a trust
 
 Each private provider domain requires a verified owner-bound terminal/authorization grant, pinned image, approved egress and teardown before releasing the durable channel journal lease. The broker refuses unregistered providers and members before opening the journal or allocating a native home. The root gate and broker policy are mandatory. Provider auth must never be collected or forwarded by Slack or an unapproved intermediary. The separate local member-owned CLI remains available for its independently supported private topology; it is not the remote hosted solution.
 
-Personal subscription execution defaults to disabled. The worker checks `PERSONAL_SUBSCRIPTIONS_ENABLED=true` before queue admission and the root runner rechecks it before dispatch and on broker authorization challenges. The broker independently requires Boolean `enabled: true` in its root-installed policy. The separate member-owned CLI requires Boolean `enabled: true` in its own trusted policy. Enablement leaves provider and member authorization, channel exclusivity, private terminal binding, isolation checks and teardown requirements in force. Disablement preserves exclusive channel reservations and allows authorized revocation and stop.
+Personal subscription execution defaults to disabled. The worker, runner, broker and dedicated member CLI enforce enablement at their respective admission boundaries. Provider and member authorization, channel exclusivity, private terminal binding, isolation checks and teardown remain mandatory. Disablement preserves exclusive channel reservations and allows authorized revocation and stop.
 
 Both providers verify the mounted workspace before tools attach. The isolated workspace admits normal files, symlinks and hard links whose names are all inside its checkout. A special file or a hard link with another name outside the checkout causes refusal. The broker owns the workspace for the duration of the turn. For Claude Code, native status must report the configuration directory of the exact member's private lease before inference.
 
@@ -28,7 +30,6 @@ Anthropic's standard hosting route requires acceptance of the Commercial Terms, 
 
 The offline Linux shared-personal probe exercises actual product handoff, queue decoder and runner dispatch, protected inherited Unix socket, nonroot broker, Docker native domains and hardened workspace relay. Two different synthetic provider grants share one channel file/history in serial order despite simultaneous submissions; Alice's revocation terminates her active workspace process and Bob continues. Homes and labeled containers are removed. The fixture never performs real provider login/inference, real Slack or AWS writes, or billing. It is evidence of the shared execution topology, not provider eligibility or the live acceptance requirement. Do not enable or close #217 on this evidence alone.
 
-See [rollout and rollback](../../../../docs/personal-subscriptions.md#shared-runner-rollout) for the policy and host setup.
 
 ### Admission and stop hardening
 

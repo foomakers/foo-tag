@@ -677,8 +677,6 @@ Needs the console of §7.2 and an org admin (§7.4). Exercised: API handler, bot
 
 [ADR-028](../.pair/adoption/tech/adr/adr-028-environment-subscriptions.md) limits the design to a Go or Go Plus workspace service account for the organization's own work. Exclude Go Teams service accounts. The operator must verify the plan, terms and **Use balance** off separately. The key check cannot establish them. FooTag refuses Claude Free, Pro and Max, Claude subscription tokens, Codex via ChatGPT and unlisted providers.
 
-Claude Code and Codex personal subscriptions are disabled by default. See the [shared runner rollout and rollback](./personal-subscriptions.md#shared-runner-rollout) for the host controls, eligibility and provider gates.
-
 `GET /api/providers` includes the subscription ID. The editable `subscription` view is absent by default. The console checks the org-admin role and the request origin before accepting `POST /api/subscriptions`. A valid Go save without a transport returns `503` without probing or writing anything.
 
 The following walkthrough uses synthetic data in an offline fixture.

@@ -23,6 +23,14 @@ describe('CI runs the website gates', () => {
     expect(ci.slice(0, ci.indexOf('\n  website:'))).not.toContain('playwright')
   })
 
+  it('runs the private terminal regression in the Linux quality gate', () => {
+    const qualityGate = ci.slice(ci.indexOf('\n  quality-gate:'), ci.indexOf('\n  website:'))
+    expect(qualityGate).toContain('runs-on: ubuntu-latest')
+    expect(runs(qualityGate)).toContain(
+      'python3 -I apps/service/src/runner/personal-terminal.test.py',
+    )
+  })
+
   it('a separate Website job runs ct, e2e, docs-staleness and translations', () => {
     expect(website).toContain('name: Website')
     for (const c of [

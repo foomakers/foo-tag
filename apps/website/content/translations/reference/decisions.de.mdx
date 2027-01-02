@@ -1,7 +1,7 @@
 ---
 title: 'Architekturentscheidungen'
 description: 'Zusammenfassung der akzeptierten ADRs hinter FooTag.'
-sourceRevision: dbb883b170d0
+sourceRevision: dc258b1d18e5
 ---
 
 | ADR     | Entscheidung                                                                                                                                                                                                                                                                                                                     |
@@ -34,7 +34,5 @@ sourceRevision: dbb883b170d0
 | ADR-026 | **Netzwerkregeln der Sandboxes**: Jede Umgebung erlaubt kein Ziel, die aufgeführten Domains oder jedes öffentliche Ziel; pi kommt nur über einen Egress-Proxy auf einem dritten Socket pro Container nach außen, der Ablehnungen protokolliert, Managed Agents über eine vom Dienst angelegte Cloud-Umgebung (ändert ADR-003). |
 | ADR-027 | **Benannte Patches** sichern Änderungen, wenn der Dienst die Sandbox beendet. Docker verwendet isoliertes Git, Managed Agents nutzt Sitzungsdateien. Berechtigte Mitglieder können den Patch im selben Kanal auf dem ursprünglichen Commit wiederherstellen, standardmäßig 30 Tage lang. |
 | ADR-028 | **Abonnements pro Umgebung (Vorschlag)** — OpenCode Go nur für pi, deaktiviert. Der Host verwahrt den Schlüssel und erfasst den Verbrauch zum Nulltarif. Nur offline geprüft. Ändert ADR-005. |
-| ADR-029 | **Persönliche Abonnements offline** — Claude Code und Codex bleiben deaktiviert. Tests verwenden eine simulierte Anmeldung. Die Aktivierung erfordert die Zustimmung des Anbieters, geprüfte Isolation und eine gesonderte Freigabe für Live-Tests. |
-| ADR-030 | **Broker für persönliche Anbieter pro Kanal (Vorschlag)** — Eine Unterhaltung und ein Arbeitsbereich pro Kanal, separate Berechtigungen je Mitglied; gehostete Autorisierung und Live-Abnahme bleiben erforderlich. |
 
 Die Website selbst ist ein statischer Export auf Cloudflare Pages, festgehalten als Eintrag im Decision Log.
