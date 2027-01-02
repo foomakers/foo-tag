@@ -48,6 +48,32 @@ function setup(executor: SkillExecutor, publishSkill?: ExecuteDeps['runtimeFor']
 }
 
 describe('executeRequest', () => {
+  it('refuses a legacy queued conversation in an exclusive personal channel', async () => {
+    const run = vi.fn()
+    const converse = vi.fn(async () => {})
+    const { deps, publisher, session } = setup({ run })
+    await session.putThreadRun({
+      teamId: '',
+      channelId: 'C1',
+      threadTs: '1.1',
+      id: 'old-request',
+      state: 'queued',
+      at: new Date().toISOString(),
+    })
+    await executeRequest(
+      { ...deps, converse, personalOnly: (team, channel) => team === '' && channel === 'C1' },
+      {
+        id: 'old-request',
+        threadTs: '1.1',
+        conversation: { channelId: 'C1', repo: 'o/r', prompt: 'go' },
+      },
+    )
+    expect(run).not.toHaveBeenCalled()
+    expect(converse).not.toHaveBeenCalled()
+    expect(publisher.replies[0]?.text).toContain('No paid fallback.')
+    expect(await session.threadRuns()).toEqual({ available: true, value: [] })
+  })
+
   it('carries only a patch reference through the queue', async () => {
     const { deps, session } = setup({ run: async () => ({ status: 'stopped', output: '' }) })
     const queue = new InMemoryRunQueue()
@@ -213,6 +239,14 @@ describe('executeRequest', () => {
     expect(stop).toHaveBeenCalledWith('job-1', 'C1')
     await stopRun(deps, { ...target, threadTs: '2.2' })
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a pending ordinary stop scoped to the ordinary container', async () => {
+    const { deps, stop } = setup({ run: vi.fn() })
+    const personal = { reserve: vi.fn(), execute: vi.fn(), stop: vi.fn() }
+    await stopRun({ ...deps, personal }, target)
+    expect(stop).toHaveBeenCalledWith('job-1', 'C1')
+    expect(personal.stop).not.toHaveBeenCalled()
   })
 
   it('stops the idle conversation after a skill took the job slot, leaving other threads alone', async () => {

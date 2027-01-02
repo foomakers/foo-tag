@@ -186,3 +186,11 @@ export {
   type RecoverOnStartupDeps,
   type RecoveryResult,
 } from './recovery/recover.js'
+export {
+  PersonalSubscriptionSessions,
+  type PersonalSubscriptionDriver,
+  type PersonalSubscriptionLogin,
+  type PersonalSubscriptionScope,
+} from './personal-subscription.js'
+export { bindPersonalProviderDriver } from './personal-provider-driver.js'
+export { composePersonalSubscriptions } from './personal-provider-composition.js'

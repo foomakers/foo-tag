@@ -1,0 +1,33 @@
+#!/usr/local/bin/node
+// Offline synthetic app-server protocol fixture (not a provider login).
+const fs=require('node:fs'),readline=require('node:readline'),{spawn}=require('node:child_process');
+const args=process.argv.slice(2),home=process.env.HOME;
+function send(value){console.log(JSON.stringify(value))}
+function confined(){return process.getuid()!==0&&fs.readdirSync('/sys/class/net').join()==='lo'&&!fs.existsSync('/workspace')&&!fs.existsSync('/var/run/docker.sock')&&!process.env.AMBIENT_SECRET}
+async function readShared(){
+ const config=fs.readFileSync(home+'/environments.toml','utf8');if(!config.includes('include_local = false'))throw Error('local enabled');
+ const args=JSON.parse(config.match(/^args = (.+)$/m)[1]),program=JSON.parse(config.match(/^program = (.+)$/m)[1]);const relay=spawn(program,args,{stdio:['pipe','pipe','ignore']});
+ const lines=readline.createInterface({input:relay.stdout})[Symbol.asyncIterator]();
+ relay.stdin.write(JSON.stringify({id:1,method:'synthetic/read-shared'})+'\n');const data=JSON.parse((await lines.next()).value);relay.stdin.end();relay.kill();
+ if(data.result!=='alice-wrote')throw Error('shared workspace absent');
+ return data.result;
+}
+async function run(){
+ if(!confined())process.exit(99);
+ if(args[0]==='--version'){console.log('codex-cli 0.180.0');return}
+ const access=JSON.parse(Buffer.from(process.env.ACCESS_TOKEN?.split('.')[1]??'','base64url'));
+ if(access.sub!=='synthetic-bob'||access.iss!=='https://auth.openai.com'||!args.includes('model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"'))process.exit(98);
+ const lines=readline.createInterface({input:process.stdin});
+ for await(const raw of lines){
+  const q=JSON.parse(raw);if(q.id===0)send({id:0,result:{}});
+  if(q.id===1)send({id:1,error:{code:-32600,message:'unknown environment id `local`'}});
+  if(q.id===2)send({id:2,result:{cwd:'file:///workspace'}});
+  if(q.id===3)send({id:3,result:{thread:{id:'synthetic-private-thread-bob',modelProvider:'openai_chatgpt_plan',ephemeral:true,environments:[{environmentId:'workspace',cwd:'/workspace',runtimeWorkspaceRoots:['/workspace']}]}}});
+  if(q.id===4){const p=q.params.input[0].text;if(!p.includes('Alice wrote the shared file.'))process.exit(96);await readShared();
+   send({id:4,result:{turn:{id:'synthetic-turn-bob'}}});
+   send({method:'item/completed',params:{threadId:'synthetic-private-thread-bob',turnId:'synthetic-turn-bob',item:{type:'agentMessage',text:'Bob read Alice’s shared file.'}}});
+   send({method:'turn/completed',params:{threadId:'synthetic-private-thread-bob',turn:{id:'synthetic-turn-bob',status:'completed'}}});lines.close();process.stdin.destroy();return;
+  }
+ }
+}
+run().catch(()=>process.exit(1))

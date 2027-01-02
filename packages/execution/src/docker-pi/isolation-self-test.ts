@@ -5,6 +5,8 @@ export interface ProbeTargets {
   readonly workspace: string
   /** Path of the egress socket in the container, when it has one. */
   readonly egress?: string | undefined
+  readonly trustedHome?: string | undefined
+  readonly personalWorkspace?: string | undefined
 }
 
 // Executed by Node in the job container before pi receives any input.
@@ -27,6 +29,37 @@ const pathProbe = `
   } catch (error) {
     if (error.code !== 'ENOENT' && error.code !== 'EACCES') throw error
     console.log('denied')
+  }
+`
+
+// A bind can expose an external hard link or host socket even without recursive mounts or networking.
+const workspaceEntriesProbe = `
+  const { lstatSync, readdirSync } = require('node:fs')
+  const { join } = require('node:path')
+  const directories = [process.argv[2]]
+  const links = new Map()
+  try {
+    while (directories.length > 0) {
+      const path = directories.pop()
+      for (const name of readdirSync(path)) {
+        const entry = join(path, name)
+        const info = lstatSync(entry, { bigint: true })
+        if (info.isDirectory()) directories.push(entry)
+        else if (!info.isFile() && !info.isSymbolicLink()) throw Error('special entry')
+        else if (info.nlink > 1n) {
+          const key = info.dev + ':' + info.ino
+          const count = links.get(key) ?? { seen: 0n, total: info.nlink }
+          if (info.nlink !== count.total) throw Error('link count changed')
+          count.seen++
+          links.set(key, count)
+        }
+      }
+    }
+    for (const { seen, total } of links.values())
+      if (seen !== total) throw Error('link leaves workspace')
+    console.log('denied')
+  } catch {
+    process.exitCode = 1
   }
 `
 
@@ -53,6 +86,10 @@ export async function runIsolationSelfTest(
     ['network', networkProbe],
     ['database', pathProbe, targets.database],
     ['workspace', pathProbe, targets.workspace],
+    ...(targets.trustedHome ? [['provider-home', pathProbe, targets.trustedHome] as const] : []),
+    ...(targets.personalWorkspace
+      ? [['workspace-entries', workspaceEntriesProbe, targets.personalWorkspace] as const]
+      : []),
     ...(targets.egress ? [['egress', egressProbe, targets.egress] as const] : []),
   ] as const
   for (const [check, script, ...paths] of probes) {

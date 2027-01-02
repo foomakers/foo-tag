@@ -266,6 +266,9 @@ catalogs:
     fumadocs-ui:
       specifier: 14.7.7
       version: 14.7.7
+    jose:
+      specifier: 6.3.1
+      version: 6.3.1
     jsdom:
       specifier: 25.0.1
       version: 25.0.1
@@ -761,6 +764,9 @@ importers:
       '@learnn/shared':
         specifier: workspace:*
         version: link:../shared
+      jose:
+        specifier: 'catalog:'
+        version: 6.3.1
     devDependencies:
       '@learnn/eslint-config':
         specifier: workspace:*
@@ -4315,6 +4321,9 @@ packages:
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
+
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -9219,6 +9228,8 @@ snapshots:
   jiti@1.21.7: {}
 
   jiti@2.7.0: {}
+
+  jose@6.3.1: {}
 
   js-tokens@4.0.0: {}
 

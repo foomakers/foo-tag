@@ -1,0 +1,11 @@
+[Unit]
+Description=FooTag personal runner controller socket
+
+[Socket]
+ListenStream=/run/foo-tag-personal/controller.sock
+SocketMode=0600
+DirectoryMode=0755
+FileDescriptorName=controller
+
+[Install]
+WantedBy=sockets.target

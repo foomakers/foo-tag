@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FakeConversationPublisher, makeChannelMessage } from '@learnn/shared/test-utils'
 import type { RunCheckpoint, RunCheckpointRepository } from '@learnn/shared'
 import { FakeManagedAgentsSdk } from '@learnn/execution/test-utils'
@@ -17,6 +17,9 @@ class MemoryCheckpoints implements RunCheckpointRepository {
   }
   async delete(conversation: string, runId: string) {
     this.items.delete(`${conversation}#${runId}`)
+  }
+  async forConversation(conversation: string) {
+    return [...this.items.values()].filter(checkpoint => checkpoint.conversation === conversation)
   }
 }
 
@@ -77,6 +80,46 @@ function setup(over: Partial<WorkerCore> = {}, sendFails = false, finish = false
 }
 
 describe('worker deadline with a managed-agents run', () => {
+  it.each(['stop', 'continuation'])(
+    'ends an ordinary run after exclusive cutover via %s',
+    async trigger => {
+      let exclusive = false
+      const resume = vi.fn(async () => ({ status: 'completed' as const, answeredToolIds: [] }))
+      const interrupt = vi.fn(async () => {})
+      const { worker, checkpoints, sent, dispatched } = setup({
+        canStop: async () => true,
+        personal: {
+          channelEnabled: async () => exclusive,
+          stop: async () => {},
+        },
+        resume: {
+          maxRunMs: 60_000,
+          now: () => 1000,
+          resume: { resume, interrupt, proposeMemory: () => undefined },
+        },
+      })
+      const context = { getRemainingTimeInMillis: () => 150 }
+      await worker(event(queued), context)
+      const continuation = sent[0]!.message
+      expect(checkpoints.items.size).toBe(1)
+
+      exclusive = true
+      if (trigger === 'stop') {
+        await worker(
+          event({ ...queued, message: { ...message, text: 'stop', eventId: 'Ev2' } }),
+          context,
+        )
+        expect(interrupt).toHaveBeenCalledWith(message.channelId, dispatched[0])
+        expect(checkpoints.items.size).toBe(0)
+      }
+      await worker(event(continuation), context)
+
+      expect(resume).not.toHaveBeenCalled()
+      expect(interrupt).toHaveBeenCalledExactlyOnceWith(message.channelId, dispatched[0])
+      expect(checkpoints.items.size).toBe(0)
+    },
+  )
+
   it('checkpoints the run and enqueues exactly one continuation in the conversation group (AC1)', async () => {
     const { worker, checkpoints, publisher, sent, dispatched } = setup()
     await worker(event(queued), { getRemainingTimeInMillis: () => 150 })

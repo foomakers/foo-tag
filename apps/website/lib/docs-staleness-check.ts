@@ -1,7 +1,7 @@
 /**
  * Docs staleness check (file-based, no git history): fails when the docs drift from the sources.
  * - every runbook docs/runbook-<name>.md has a page content/docs/operations/<name>.mdx
- * - every ADR .pair/adoption/tech/adr/adr-<NNN>-*.md is summarized in reference/decisions.mdx
+ * - every ADR is summarized in reference/decisions.mdx unless marked <!-- website: omit -->
  * Usage: tsx lib/docs-staleness-check.ts  (DOCS_STALENESS_ROOT overrides the repo root)
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -12,16 +12,23 @@ export interface Sources {
   runbooks: string[]
   operations: string[]
   adrs: string[]
+  omittedAdrs: string[]
   decisions: string
 }
+
+const hasDecision = (decisions: string, number: string) =>
+  new RegExp(`\\bADR-${number}\\b`).test(decisions)
 
 export const findDrift = (s: Sources): string[] => [
   ...s.runbooks
     .filter(r => !s.operations.includes(r))
     .map(r => `runbook docs/runbook-${r}.md has no page operations/${r}.mdx`),
   ...s.adrs
-    .filter(n => !new RegExp(`\\bADR-${n}\\b`).test(s.decisions))
+    .filter(n => !hasDecision(s.decisions, n))
     .map(n => `ADR-${n} missing from reference/decisions.mdx`),
+  ...s.omittedAdrs
+    .filter(n => hasDecision(s.decisions, n))
+    .map(n => `ADR-${n} should be omitted from reference/decisions.mdx`),
 ]
 
 const names = (dir: string, re: RegExp): string[] =>
@@ -34,10 +41,19 @@ const names = (dir: string, re: RegExp): string[] =>
 
 export const readSources = (root: string): Sources => {
   const docs = join(root, 'apps', 'website', 'content', 'docs')
+  const adrDir = join(root, '.pair', 'adoption', 'tech', 'adr')
+  const adrs: string[] = []
+  const omittedAdrs: string[] = []
+  for (const file of names(adrDir, /^(adr-\d{3}-.+\.md)$/)) {
+    const markdown = readFileSync(join(adrDir, file), 'utf8')
+    const target = /^<!-- website: omit -->\s*$/m.test(markdown) ? omittedAdrs : adrs
+    target.push(file.slice(4, 7))
+  }
   return {
     runbooks: names(join(root, 'docs'), /^runbook-(.+)\.md$/),
     operations: names(join(docs, 'operations'), /^(.+)\.mdx$/),
-    adrs: names(join(root, '.pair', 'adoption', 'tech', 'adr'), /^adr-(\d{3})-.+\.md$/),
+    adrs,
+    omittedAdrs,
     decisions: readFileSync(join(docs, 'reference', 'decisions.mdx'), 'utf8'),
   }
 }

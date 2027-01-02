@@ -27,6 +27,11 @@ const nodeDockerExec: DockerExec = (args, input) =>
     if (input !== undefined) child.stdin?.on('error', reject).end(input)
   })
 
+function attachDocker(args: readonly string[]) {
+  return spawn('docker', args, { stdio: ['pipe', 'pipe', 'ignore'] })
+}
+export type DockerAttach = typeof attachDocker
+
 /** Split a byte stream into records on LF only (CR stripped), per the pi RPC framing. */
 export async function* splitLines(chunks: AsyncIterable<Buffer | string>): AsyncGenerator<string> {
   let rest = ''
@@ -176,6 +181,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
   constructor(
     private readonly exec: DockerExec = nodeDockerExec,
     private readonly dbPath = process.env['DB_PATH'],
+    private readonly spawnDocker: DockerAttach = attachDocker,
   ) {}
 
   async ping(): Promise<void> {
@@ -214,6 +220,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
     if (!(await hostCheck('database', stat(database))).isFile())
       throw new Error('database probe target must be a file')
     const workspace = await hostCheck('workspace', realpath(spec.workspaceDir))
+    const personalTargets = await this.verifyPersonalWorkspacePaths(spec, workspace)
     const databaseRelative = relative(workspace, database)
     if (!(databaseRelative === '..' || databaseRelative.startsWith('..' + sep))) {
       throw new Error('database is inside the mounted workspace')
@@ -232,7 +239,27 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       throw new Error('proxies must use distinct sockets')
     }
     const sibling = await hostCheck('workspace', mkdtemp(join(dirname(workspace), '.isolation-')))
-    await this.probeAndCleanUp(id, { database, workspace: sibling, egress: egressPath(spec) })
+    await this.probeAndCleanUp(id, {
+      database,
+      workspace: sibling,
+      egress: egressPath(spec),
+      ...personalTargets,
+    })
+  }
+
+  private async verifyPersonalWorkspacePaths(
+    spec: ContainerSpec,
+    workspace: string,
+  ): Promise<Pick<ProbeTargets, 'trustedHome' | 'personalWorkspace'> | undefined> {
+    if (spec.purpose !== 'personal-workspace') return undefined
+    const trustedHome = await realpath(spec.trustedHome)
+    if (
+      workspace !== spec.workspaceDir ||
+      trustedHome !== spec.trustedHome ||
+      !(await stat(trustedHome)).isDirectory()
+    )
+      throw new Error('personal workspace and provider home must be separate canonical directories')
+    return { trustedHome, personalWorkspace: ISOLATION_PROFILE.workspaceMount }
   }
 
   private async probeAndCleanUp(id: string, targets: ProbeTargets): Promise<void> {
@@ -269,9 +296,7 @@ export class NodeDockerRuntime implements DockerRuntime, DockerBuildRuntime {
       child.once('close', code => { process.exitCode = code ?? 1 })
     `
     const args = ['exec', '-i', id, 'node', '-e', launch, '--', startup, ...command]
-    const child = spawn('docker', args, {
-      stdio: ['pipe', 'pipe', 'ignore'],
-    })
+    const child = this.spawnDocker(args)
     const lines = splitLines(child.stdout)
     const started = new Promise<void>((success, fail) => {
       child.once('error', fail)

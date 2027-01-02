@@ -316,3 +316,8 @@ export {
   type LinkConfirmationDeps,
   type LinkPage,
 } from './link-confirmation.js'
+export {
+  verifiedPersonalMember,
+  type PersonalMember,
+  type PersonalMemberStores,
+} from './personal-member.js'

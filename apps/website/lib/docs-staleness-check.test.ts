@@ -10,6 +10,7 @@ const clean: Sources = {
   runbooks: ['deploy', 'onboarding'],
   operations: ['budgets', 'deploy', 'onboarding'],
   adrs: ['001', '002'],
+  omittedAdrs: [],
   decisions: '| ADR-001 | monolith |\n| ADR-002 | infra |',
 }
 
@@ -65,6 +66,17 @@ describe('readSources', () => {
     expect(s.runbooks).toEqual(['deploy'])
     expect(s.operations).toEqual(['deploy'])
     expect(s.adrs).toEqual(['001'])
+  })
+
+  it('requires website summaries for unmarked ADRs and rejects summaries of omitted ADRs', () => {
+    const root = fixture()
+    put(root, '.pair/adoption/tech/adr/adr-002-unlisted.md', '# ADR-002\n\n<!-- website: omit -->')
+    put(root, '.pair/adoption/tech/adr/adr-003-published.md', '# ADR-003')
+    const sources = readSources(root)
+    expect(findDrift(sources)).toEqual(['ADR-003 missing from reference/decisions.mdx'])
+    expect(findDrift({ ...sources, decisions: '| ADR-001 | ADR-002 | ADR-003 |' })).toEqual([
+      'ADR-002 should be omitted from reference/decisions.mdx',
+    ])
   })
 
   it('finds no drift in this repository', () => {

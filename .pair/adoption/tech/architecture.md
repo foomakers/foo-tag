@@ -52,6 +52,8 @@ See [boundedcontext/](./boundedcontext/README.md). The scaffold packages created
 
 ## Sandbox Providers
 
+Personal subscriptions for Claude Code and Codex are disabled. [ADR-029](./adr/adr-029-personal-subscriptions-offline.md) defines the disabled provider adapters, one-use member binding and separate workspace profile. Driver registration requires review of the full provider boundary.
+
 The `execution` context exposes one sandbox-provider interface (start job, send input, events, stop, result) with two implementations ([ADR-004](./adr/adr-004-sandbox-provider-abstraction.md)):
 
 - `managed-agents` — a Claude Managed Agents session in an Anthropic cloud environment, repository mounted, skills from the repository. First provider released.

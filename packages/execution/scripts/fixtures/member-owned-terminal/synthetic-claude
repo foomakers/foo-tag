@@ -1,0 +1,25 @@
+#!/usr/local/bin/node
+const fs=require("node:fs"), args=process.argv.slice(2), file=process.env.HOME+"/synthetic-grant";
+const status=fs.readFileSync("/proc/self/status","utf8");
+if(process.getuid()===0 || fs.readdirSync("/sys/class/net").join()!=="lo" || !/NoNewPrivs:\s*1/.test(status) || fs.existsSync("/var/run/docker.sock") || fs.existsSync("/workspace") || process.env.AMBIENT_SECRET) process.exit(99);
+if(args.join(" ")==="--version") console.log("2.1.358 (Claude Code)");
+else if(args.join(" ")==="auth login") {
+  if(!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) process.exit(98);
+  if(process.argv[1].endsWith("-pending")) {
+    console.log("synthetic-native-pending"); setInterval(()=>{},1000);
+  } else {
+    const lines=require("node:readline").createInterface({input:process.stdin,output:process.stdout,terminal:true});
+    lines.question("synthetic-native-consent? ",answer=>{
+      if(answer!=="offline-consent") process.exitCode=97;
+      else fs.writeFileSync(file,"local login canary",{mode:0o600});
+      lines.close();
+    });
+  }
+} else if(args.join(" ")==="auth status") console.log(JSON.stringify({loggedIn:fs.existsSync(file),authMethod:"claude.ai",apiProvider:"firstParty",configDirectory:process.env.CLAUDE_CONFIG_DIR}));
+else if(args.join(" ")==="auth logout") { if(fs.existsSync(file))fs.unlinkSync(file); }
+else if(args[0]==="-p" && fs.existsSync(file)){
+  process.stdin.resume(); process.stdin.on("end",()=>{
+    console.log(JSON.stringify({type:"system",subtype:"init",tools:["mcp__footag_broker__workspace_exec"],permissionMode:"default",mcp_servers:[{name:"footag_broker",status:"connected"}]}));
+    console.log(JSON.stringify({type:"result",subtype:"success",is_error:false}));
+  });
+} else process.exit(1);

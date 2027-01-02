@@ -24,7 +24,7 @@ import { UnknownJobError } from '../sandbox-provider.js'
 import {
   FailClosedError,
   ISOLATION_PROFILE,
-  type ContainerSpec,
+  type AgentContainerSpec,
   type DockerLifecycle,
   type RpcStdio,
 } from './docker-lifecycle.js'
@@ -77,7 +77,7 @@ type Lease = ReturnType<typeof bindSockets>
 interface Box {
   readonly id: string
   readonly keep: KeepSandbox | undefined
-  readonly spec: Omit<ContainerSpec, 'command'>
+  readonly spec: Omit<AgentContainerSpec, 'command'>
   readonly ownSkills: readonly string[]
   readonly reservedSkillNames: SessionMount['reservedSkillNames']
   readonly snapshot: StartJobRequest['snapshot']

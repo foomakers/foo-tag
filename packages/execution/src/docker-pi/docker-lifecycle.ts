@@ -73,19 +73,33 @@ export interface SocketMount {
   readonly containerPath: string
 }
 
-export interface ContainerSpec {
+interface ContainerBase {
   readonly image: string
   /** Host dir with the repository clone; the ONLY writable path. */
   readonly workspaceDir: string
-  /** Host dir with the plugin skills, mounted read-only (ADR-023). */
-  readonly pluginsDir?: string | undefined
-  /** Proxy Unix sockets (credential/model, egress under network rules) — the only other mounts. */
-  readonly sockets: readonly SocketMount[]
   /** Command run in the container (e.g. `pi --mode rpc …`). */
   readonly command: readonly string[]
   /** A launcher confirms the job over IPC. Direct executables are ready on spawn. */
   readonly startup?: 'spawn' | 'ipc'
 }
+
+export type AgentContainerSpec = ContainerBase & {
+  readonly purpose?: 'agent'
+  /** Host dir with the plugin skills, mounted read-only (ADR-023). */
+  readonly pluginsDir?: string | undefined
+  /** Scoped credential/model/egress proxy Unix sockets. */
+  readonly sockets: readonly SocketMount[]
+}
+
+type PersonalWorkspaceSpec = ContainerBase & {
+  readonly purpose: 'personal-workspace'
+  /** The separate, existing provider home, used only as a denied probe target. */
+  readonly trustedHome: string
+  readonly pluginsDir?: never
+  readonly sockets: readonly []
+}
+
+export type ContainerSpec = AgentContainerSpec | PersonalWorkspaceSpec
 
 /** Isolation could not be established; no container is left running (ADR-003). */
 export class FailClosedError extends Error {
@@ -119,17 +133,23 @@ function expectedBinds(spec: ContainerSpec): string[] {
   ]
 }
 
-function validateSpec(spec: ContainerSpec): void {
-  const sources = [spec.workspaceDir, ...pluginsOf(spec), ...spec.sockets.map(s => s.hostPath)]
-  const invalidPath = sources.some(
-    path =>
-      !posix.isAbsolute(path) ||
-      path === '/' ||
-      posix.normalize(path) !== path ||
-      /[:,"]/.test(path) ||
-      [...path].some(ch => ch.charCodeAt(0) < 32) ||
-      DOCKER_SOCKET.test(path),
+function unsafePath(path: string): boolean {
+  return (
+    !posix.isAbsolute(path) ||
+    path === '/' ||
+    posix.normalize(path) !== path ||
+    /[:,"]/.test(path) ||
+    [...path].some(ch => ch.charCodeAt(0) < 32) ||
+    DOCKER_SOCKET.test(path)
   )
+}
+
+function validateSpec(spec: ContainerSpec): void {
+  if (spec.purpose === 'personal-workspace') {
+    validatePersonalWorkspace(spec)
+    return
+  }
+  const sources = [spec.workspaceDir, ...pluginsOf(spec), ...spec.sockets.map(s => s.hostPath)]
   const roles = spec.sockets.map(s => s.containerPath)
   const credential = roles.filter(path =>
     ['/run/cred.sock', '/run/credential-proxy.sock'].includes(path),
@@ -137,7 +157,7 @@ function validateSpec(spec: ContainerSpec): void {
   const model = roles.filter(path => ['/run/model.sock', '/run/model-proxy.sock'].includes(path))
   const egress = roles.filter(path => path === egressSocketPath)
   if (
-    invalidPath ||
+    sources.some(unsafePath) ||
     new Set(sources).size !== sources.length ||
     egress.length > 1 ||
     roles.length !== 2 + egress.length ||
@@ -151,6 +171,26 @@ function validateSpec(spec: ContainerSpec): void {
       'expected a job directory, image and distinct credential/model/egress proxy sockets',
     )
   }
+}
+
+function overlappingDirectories(first: string, second: string) {
+  return first === second || first.startsWith(second + '/') || second.startsWith(first + '/')
+}
+
+function validatePersonalWorkspace(spec: PersonalWorkspaceSpec) {
+  const { image, workspaceDir, trustedHome } = spec
+  const invalidDirectory = [workspaceDir, trustedHome].some(
+    path => unsafePath(path) || path.endsWith('/'),
+  )
+  if (
+    invalidDirectory ||
+    overlappingDirectories(workspaceDir, trustedHome) ||
+    spec.sockets.length ||
+    spec.pluginsDir ||
+    !/^(?:[\w./:-]+@)?sha256:[a-f0-9]{64}$/.test(image) ||
+    image.startsWith('-')
+  )
+    throw new FailClosedError('unsafe-spec', 'expected a pinned workspace with no provider mounts')
 }
 
 /** Shared by job containers and the installation version check. */
@@ -186,6 +226,7 @@ export function buildCreateArgs(spec: ContainerSpec): string[] {
   const p = ISOLATION_PROFILE
   return [
     'create',
+    ...(spec.purpose === 'personal-workspace' ? ['--pull=never'] : []),
     ...isolationArgs(),
     '-i',
     '--workdir',
@@ -282,6 +323,10 @@ export class DockerLifecycle {
     spec: ContainerSpec,
     beforeAttach?: (id: string) => void,
   ): Promise<StartedContainer> {
+    if (spec.purpose === 'personal-workspace')
+      return Promise.reject(
+        new FailClosedError('unsafe-spec', 'personal jobs require a fresh workspace'),
+      )
     return this.launch(id, spec, beforeAttach)
   }
 
@@ -319,7 +364,11 @@ export class DockerLifecycle {
 
   private async checkProfile(id: string, spec: ContainerSpec): Promise<void> {
     const violations = profileViolations(spec, await this.runtime.inspect(id))
-    if (violations.length) throw new Error(violations.join(', '))
+    if (violations.length) {
+      if (spec.purpose === 'personal-workspace')
+        throw new Error('personal workspace isolation profile mismatch')
+      throw new Error(violations.join(', '))
+    }
   }
 
   /** A daemon outage leaves the container counted until removal is confirmed. */

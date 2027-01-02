@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { link, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -33,6 +34,51 @@ describe('running-container isolation checks', () => {
       await expect(runIsolationSelfTest(exec, 'job-id', targets)).rejects.toThrow(check)
     },
   )
+})
+
+describe('the personal workspace mount check', () => {
+  const probe = async (personalWorkspace: string) => {
+    const exec = vi.fn(async (args: readonly string[]) => {
+      if (!args.includes('workspace-entries')) return 'denied'
+      const [, ...script] = args.slice(args.indexOf('node'))
+      return (await promisify(execFile)(process.execPath, script)).stdout
+    })
+    await runIsolationSelfTest(exec, 'job-id', { ...targets, personalWorkspace })
+    expect(exec.mock.calls.some(([args]) => args.includes('workspace-entries'))).toBe(true)
+  }
+
+  async function workspace() {
+    const root = await temporaryRoot()
+    const path = join(root, 'repo')
+    await mkdir(path)
+    return { root, path }
+  }
+
+  it('permits normal files, symlinks and hard links contained within the checkout', async () => {
+    const { path } = await workspace()
+    const file = join(path, 'file')
+    await writeFile(file, 'fixture')
+    await mkdir(join(path, 'nested'))
+    await link(file, join(path, 'nested', 'copy'))
+    await symlink('../file', join(path, 'nested', 'relative'))
+    await probe(path)
+  })
+
+  it('refuses a workspace sharing a file inode with another host directory', async () => {
+    const { path, root } = await workspace()
+    const file = join(root, 'outside')
+    await writeFile(file, 'fixture')
+    await link(file, join(path, 'copy'))
+    await expect(probe(path)).rejects.toThrow('workspace-entries isolation check failed')
+  })
+
+  it('refuses a host socket inside the checkout', async () => {
+    const { path } = await workspace()
+    const server = createServer()
+    await new Promise<void>(ready => server.listen(join(path, 's'), ready))
+    onTestFinished(() => void server.close())
+    await expect(probe(path)).rejects.toThrow('workspace-entries isolation check failed')
+  })
 })
 
 describe('the egress socket check', () => {

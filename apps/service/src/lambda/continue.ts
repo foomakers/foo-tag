@@ -268,6 +268,11 @@ async function finishPosted(d: ContinueDeps, message: ChannelMessage, cp: RunChe
   await d.control.checkpoints.delete(cp.conversation, cp.runId)
 }
 
+function stopReason(cancel: boolean, elapsedMs: number, maxRunMs: number) {
+  if (cancel) return 'stopped'
+  return elapsedMs > maxRunMs ? 'capped' : undefined
+}
+
 /**
  * A continuation invocation: resumes the run's session from the checkpoint, then yields again,
  * posts the result once, or reports the failure. No checkpoint (finished, stopped) is a no-op, as
@@ -277,6 +282,7 @@ export async function continueRun(
   d: ContinueDeps,
   q: Continue,
   remainingMs: number,
+  cancel = false,
 ): Promise<void> {
   const { message } = q
   const cp = await d.control.checkpoints.get(conversationGroup(message), q.runId)
@@ -284,9 +290,10 @@ export async function continueRun(
   if (cp.posted) return finishPosted(d, message, cp)
   if (cp.captured) return finishRun(d, message, cp, cp.captured)
   const now = (d.now ?? Date.now)()
-  if (now - cp.startedAt > d.maxRunMs) {
-    await interrupt(d, message, cp, 'capped')
-    return finishRun(d, message, cp, 'capped')
+  const reason = stopReason(cancel, now - cp.startedAt, d.maxRunMs)
+  if (reason) {
+    await interrupt(d, message, cp, reason)
+    return finishRun(d, message, cp, reason)
   }
   d.control.begin({
     message,

@@ -270,3 +270,74 @@ export {
   settleWorkspace,
   type WorkspaceSettlement,
 } from './repository-workspace/settle-workspace.js'
+export {
+  claudeSubscriptionLogin,
+  type PrivateClaudeTerminal,
+} from './personal-subscriptions/claude-sign-in.js'
+export {
+  codexLoopbackAuthorize,
+  codexLoopbackSignIn,
+} from './personal-subscriptions/codex-loopback.js'
+export {
+  codexHostId,
+  beginCodexRunExchange,
+  type CodexRegistration,
+  type LaunchCodexPlan,
+} from './personal-subscriptions/codex-sign-in.js'
+export { runPersonalWorkspace } from './personal-subscriptions/workspace.js'
+export {
+  openClaudeBrokeredRun,
+  pinnedClaudeCodeVersion,
+  type BrokeredClaudeTerminal,
+} from './personal-subscriptions/claude-broker-run.js'
+export {
+  openCodexBrokeredRun,
+  pinnedCodexVersion,
+  type BrokeredCodexHost,
+} from './personal-subscriptions/codex-broker-run.js'
+export {
+  nativeClaudeTerminal,
+  nativeCodexHost,
+} from './personal-subscriptions/native-provider-host.js'
+export {
+  samePersonalRun,
+  type PersonalRunOwner,
+} from './personal-subscriptions/workspace-broker.js'
+export {
+  NativeDomainSupervisor,
+  type PrivateDomainBoundary,
+  type PrivateNativeDomainLease,
+} from './personal-subscriptions/native-domain-supervisor.js'
+export { type MemberNativeTerminal } from './personal-subscriptions/native-claude-terminal.js'
+export {
+  openDeployedPersonalRun,
+  type PersonalProviderDeployment,
+} from './personal-subscriptions/provider-deployment.js'
+
+export {
+  type NativeProcessOptions,
+  type NativeProcessLauncher,
+} from './personal-subscriptions/private-child.js'
+export {
+  DockerNativeBoundary,
+  type DockerNativeBoundaryConfig,
+} from './personal-subscriptions/docker-native-boundary.js'
+export {
+  nativeProviderEgress,
+  type ApprovedProviderHosts,
+} from './personal-subscriptions/native-provider-egress.js'
+export {
+  memberOwnedPersonalDeployment,
+  type MemberOwnedDeploymentConfig,
+} from './personal-subscriptions/member-owned-deployment.js'
+export {
+  localMemberMatches,
+  ownedLocalTerminal,
+  type LocalMemberIdentity,
+} from './personal-subscriptions/member-local-terminal.js'
+export { memberLocalDockerLifecycle } from './personal-subscriptions/member-local-runtime.js'
+export {
+  sharedPersonalDeployment,
+  type SharedProviderConfig,
+  type SharedChannelWorkspace,
+} from './personal-subscriptions/shared-deployment.js'

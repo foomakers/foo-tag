@@ -1,3 +1,5 @@
+import { routePersonalMessage, type PersonalControl } from './personal-chat.js'
+import { parsePersonalCommand } from './runner/personal-request.js'
 import { readUncertainOperationList } from '@learnn/integrity'
 import {
   type AppConfig,
@@ -64,6 +66,7 @@ import {
 } from '@learnn/execution'
 import {
   createBudget,
+  composePersonalSubscriptions,
   endCrashedSandboxes,
   handleMention,
   handleMessageChange,
@@ -1017,6 +1020,8 @@ export interface ComposeOptions extends SandboxOptions {
    * the serverless bundle never imports the SQLite adapter.
    */
   storage: () => Selected | Promise<Selected>
+  /** Trusted personal-provider admission, absent by default. */
+  personalControl?: PersonalControl
   /** Whether a run of the thread goes on in another invocation (serverless). */
   sandboxBusy?: ThreadSandboxes['busy']
   /** Connector recovery timer: a long-lived host only. Default true. */
@@ -1050,16 +1055,28 @@ function resumeCore(
   }
 }
 
+async function personalPassive(event: ChannelMessage, personal?: PersonalControl) {
+  return (
+    !!parsePersonalCommand(event.text) ||
+    (await personal?.channelEnabled(event.teamId, event.channelId).catch(() => true))
+  )
+}
+
+function routeOptions(chat: Chat, o: ComposeOptions) {
+  return { publisher: chat.publisher, ...(o.personalControl && { personal: o.personalControl }) }
+}
+
 function withSlackRouting(
   normal: Dispatch,
   { coordinator, mentionDeps }: Pick<Parts, 'coordinator' | 'mentionDeps'>,
   routeSlackMessage: ClientHooks['routeSlackMessage'],
-  publisher: ConversationPublisher,
+  { publisher, personal }: { publisher: ConversationPublisher; personal?: PersonalControl },
 ): Dispatch {
   return async (event, acknowledge, routed) => {
     const route =
       routed ?? (event.addressed === undefined ? undefined : await routeSlackMessage(event))
     if (route?.kind === 'ignore') return
+    if (route?.kind === 'passive' && (await personalPassive(event, personal))) return
     if (route?.kind !== 'passive') return normal(event, acknowledge)
     const { anthropic, answerModel } = coordinator(event, replyThreadTs(event))
     return handlePassiveReply(
@@ -1118,12 +1135,31 @@ const threadControls = (parts: Parts, chat: Chat) => ({
   converse: converseWith(parts, chat),
   providerOf: parts.jobControl.providerOf,
   sandboxes: parts.mentionDeps.sandboxes,
+  // No approved personal provider deployment is configured for the shared runner.
+  personalSubscriptions: composePersonalSubscriptions(parts.stores.ports.collaboration),
 })
 
 /**
  * The shared wiring of host and worker: the pipeline over whichever chat clients `chat` routes to,
  * booted (recovery of external writes, skill commands) before it returns.
  */
+function personalRouteFor(parts: Parts, chat: Chat, config: AppConfig, control?: PersonalControl) {
+  const { ports } = parts.stores
+  const personal = control && {
+    ...control,
+    stores: ports.collaboration,
+    repositories: repositoriesReader(config, ports.config),
+  }
+  const deps = {
+    ...(personal && { personal }),
+    integrity: ports.integrity,
+    publisher: chat.publisher,
+    known: parts.mentionDeps.channels.isKnown,
+  }
+  return (event: ChannelMessage, acknowledge: () => Promise<void> | void) =>
+    routePersonalMessage(deps, event, acknowledge)
+}
+
 export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: ComposeOptions) {
   const githubTokens = o.githubTokens ?? githubTokensFor(config)
   const parts = await pipelineParts(config, logger, chat, { ...o, githubTokens })
@@ -1131,7 +1167,9 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   const { backlogDeps, pilot, mentionDeps, connectorTools, trackerOf } = parts
   const ask: RepositoryDeps['ask'] = async q => void (await hooks.questionActions.raise(q))
   const { promise: ready, resolve: resolveReady } = deferred<Started>()
+  const personalRoute = personalRouteFor(parts, chat, config, o.personalControl)
   const normal: Dispatch = async (event, acknowledge) => {
+    if (await personalRoute(event, acknowledge)) return
     const scope = runScope(coordinator, wiring.sandbox, () => chat.progress)
     const started = await ready
     return handleMention(
@@ -1156,7 +1194,7 @@ export async function compose(config: AppConfig, logger: Logger, chat: Chat, o: 
   const rerun = o.rerun ?? runHere(() => dispatch, logger)
   const clicks = { ...jobControl, rerun, awaitClose: o.continuation !== undefined }
   const hooks = slackHooks(stores, mentionDeps, clicks, () => chat.publisher)
-  const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, chat.publisher)
+  const dispatch = withSlackRouting(normal, parts, hooks.routeSlackMessage, routeOptions(chat, o))
   const { ports } = stores
   const lifecycle = lifecycleDeps(ports.integrity, () => hooks.questionActions, jobControl.provider)
   // Clients attach before the memory store is built and boot awaits storage: the host's start order.

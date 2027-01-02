@@ -30,6 +30,7 @@ This document defines the **validated technology stack decisions** for the proje
 - `@anthropic-ai/sdk` v1.3 is adopted for coordinator calls and for the Claude Managed Agents API (pinned beta header `managed-agents-2026-04-01`, ADR-004). The pi model proxy routes each run to its selected provider, Anthropic, OpenAI or OpenRouter ([ADR-021](./adr/adr-021-sandbox-start-from-environment.md)).
 - The OpenCode Go subscription path for pi uses the existing Messages validator and an injected Fetch-compatible transport ([ADR-028](./adr/adr-028-environment-subscriptions.md)). Only offline fixtures supply it. Production remains disabled and live verification is deferred.
 - OpenAI and OpenRouter, each with an API key, support chat answers and pi through native `fetch` over the Responses API ([ADR-017](./adr/adr-017-multi-provider-model-access.md), [ADR-021](./adr/adr-021-sandbox-start-from-environment.md)).
+- `jose` 6.3.1 verifies Sign in with ChatGPT ID tokens in the disabled personal provider adapter (ADR-029).
 - `zod` v4.6 is adopted for configuration and input validation.
 - `commander` v15.0 is adopted for the admin CLI.
 - `pino` v10.4 is adopted for structured JSON logging with secret redaction.

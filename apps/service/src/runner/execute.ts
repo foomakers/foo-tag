@@ -27,6 +27,7 @@ import {
 import type { ChannelRepositoriesReader } from '../repositories.js'
 import type { SkillRuntime } from '../skills.js'
 import type { ConversationRequest, RunRequest, SkillRequest } from './request.js'
+import type { PersonalControllerPort } from './personal-execute.js'
 import type { StopTarget } from './stop.js'
 
 type RunScope = Pick<SkillCommandContext, 'jobs' | 'pending' | 'execution'>
@@ -52,6 +53,9 @@ export interface ExecuteDeps {
   /** Shows the thread as running until the request ends. */
   runs: ThreadRunWrites
   logger?: Logger
+  /** Only an independently approved deployment registers this broker. */
+  personal?: PersonalControllerPort
+  personalOnly?: (teamId: string, channelId: string) => boolean
 }
 
 async function sandboxLockRefusal(
@@ -132,17 +136,47 @@ function conversationRun(
  */
 export async function executeRequest(deps: ExecuteDeps, request: RunRequest): Promise<void> {
   if ('build' in request) return deps.buildAgent(request.id)
+  if ('personal' in request) return executePersonal(deps, request)
   const { id, teamId = '', threadTs, invocation, conversation, snapshot } = request
   const { channelId } = invocation ?? conversation
   const thread = { teamId, channelId, threadTs }
   const post = (text: string) => deps.publisher.publishInThread({ channelId, threadTs, text })
   const records = threadRunRecorder(deps.runs, deps.logger)
-  await records.put({ ...thread, id, state: 'running' })
   try {
+    if (deps.personalOnly?.(teamId, channelId))
+      return await post('This channel requires an explicit personal provider. No paid fallback.')
+    await records.put({ ...thread, id, state: 'running' })
     const refusal = await startRefusal(deps, thread, invocation ?? conversation, snapshot)
     if (refusal) return await post(refusal)
     if (invocation) await runSkill(deps, request)
     else await deps.converse(conversationRun(thread, request))
+  } finally {
+    await records.end(id)
+  }
+}
+
+async function executePersonal(
+  deps: ExecuteDeps,
+  request: import('./personal-request.js').PersonalRequest,
+) {
+  const {
+    id,
+    teamId,
+    threadTs,
+    personal: { channelId },
+  } = request
+  const records = threadRunRecorder(deps.runs, deps.logger)
+  deps.personal?.reserve(request)
+  await records.put({ id, teamId, channelId, threadTs, state: 'running' })
+  try {
+    const text = deps.personal
+      ? await deps.personal
+          .execute(request)
+          .catch(
+            () => 'Personal broker disconnected; verify workspace and cleanup before retrying.',
+          )
+      : 'Personal subscription unavailable. No paid fallback.'
+    await deps.publisher.publishInThread({ channelId, threadTs, text })
   } finally {
     await records.end(id)
   }
@@ -192,7 +226,7 @@ const failure = ({ notice, reason }: SkillRunResult, botName: string): string =>
   return notice ?? (reason === 'open_failed' ? unopened : presentError(botName))
 }
 
-/** Stops the container serving the thread; a thread with no run here is a no-op. */
+/** Stops the ordinary container. Personal stops are scoped by the thread epoch. */
 export async function stopRun(deps: ExecuteDeps, target: StopTarget) {
   const key = jobKey(target)
   const { jobId, activeRunId } = deps.scope.jobs.get(key) ?? {}
