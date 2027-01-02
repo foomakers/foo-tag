@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Managed Agents'
 description: 'Führe jeden Job in einer von Anthropic verwalteten Cloud-Sitzung aus, ohne Sandbox-Infrastruktur auf deiner Seite.'
-sourceRevision: 0114d49a3f03
+sourceRevision: f3a9e4c4e317
 ---
 
 Eine Sandbox läuft hier, wenn die [Umgebung](/docs/operations/configuration#umgebungen) ihres Threads den Agenten **Managed Agents** hat. Jede Sandbox nutzt eine Claude-Managed-Agents-Sitzung (Beta, Header `managed-agents-2026-04-01`) in einer Anthropic-Cloud-Umgebung, mit dem Repository bei einem festen Commit eingebunden. Der **Dienst selbst läuft weiterhin auf deinem Host** als gewöhnlicher Node-Prozess: Es gibt weder ein Dockerfile noch ein Image dafür, und du brauchst kein Docker.
@@ -84,6 +84,8 @@ Stattdessen startet eine neue Sitzung, wenn:
 - jemand `stop`, `close` oder `redo` gesendet hat oder der letzte Lauf fehlgeschlagen ist.
 
 Sie öffnet beim aktuellen Commit des Repositorys und erhält die früheren Anfragen und Ergebnisse des Threads. Die Fortschrittsnachricht beginnt mit `New sandbox at commit …`: Frühere nicht gespeicherte Änderungen sind nicht enthalten.
+
+Wenn FooTag eine gespeicherte Patch-Datei meldet, kannst du [den benannten Patch in Slack wiederherstellen](/docs/getting-started/slack#änderungen-in-der-sandbox-wiederherstellen) und so die Änderungen in einer neuen Sandbox zurückholen.
 
 Erreicht die Anfrage Anthropic nicht, meldet der Thread, dass die Sandbox nicht verfügbar ist. Sende sie erneut: Die Sitzung ist noch da. `run <skill>` öffnet immer eine eigene Sitzung.
 

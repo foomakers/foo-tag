@@ -87,6 +87,8 @@ A new session starts instead when:
 
 It opens at the repository's current commit and is told the thread's earlier requests and results. The progress message starts with `New sandbox at commit …`: earlier unsaved changes are not in it.
 
+If FooTag reports a saved patch, [restore the named patch in Slack](/docs/getting-started/slack#restore-sandbox-changes) to recover the changes in a new sandbox.
+
 If the request cannot reach Anthropic, the thread says that the sandbox is unavailable. Send it again: the session is still there. `run <skill>` always opens a session of its own.
 
 ## Company tools
