@@ -1,7 +1,7 @@
 ---
 title: 'Sandbox Docker'
 description: Ejecuta pi o Claude Code en un contenedor Docker aislado.
-sourceRevision: ac192c168523
+sourceRevision: 65412c9d26fe
 ---
 
 El [entorno](/docs/operations/configuration#entornos) del hilo determina si se usa **pi** o **Claude Code**. Cada sandbox empieza con un clon del repositorio en un commit fijo. El servicio se ejecuta en el host como un proceso Node. Estos pasos preparan el agente predeterminado, `pi --mode rpc`.
@@ -130,6 +130,8 @@ Tras una ejecución, el contenedor y sus archivos esperan la siguiente petición
 | --- | --- |
 | Dentro de los minutos | El mismo contenedor, con los cambios sin guardar. pi se reinicia y recibe las peticiones y los resultados anteriores del hilo |
 | Más tarde, o tras `stop`, `close`, `redo` o una caída | Un contenedor nuevo en el commit actual del repositorio, con la misma información. El mensaje de progreso empieza por `New sandbox at commit …`. Los cambios anteriores sin guardar no están |
+
+Si FooTag avisa de que ha guardado un parche, [restaura el parche con nombre en Slack](/docs/getting-started/slack#recuperar-los-cambios-del-sandbox) para recuperar los cambios en un sandbox nuevo.
 
 - Mientras espera, el contenedor no ejecuta ningún agente. Ambos sockets rechazan peticiones. Cada ejecución recibe credenciales nuevas y las skills actuales de los plugins.
 - Existen como máximo 4 contenedores, incluidos los que esperan. En el límite, un nuevo arranque detiene el que lleva más tiempo inactivo.

@@ -130,6 +130,8 @@ After a run, the container and its files wait for the thread's next request that
 | Within the minutes | The same container, unsaved changes included. pi restarts and is told the thread's earlier requests and results |
 | Later, or after `stop`, `close`, `redo` or a crash | A new container at the repository's current commit, told the same. The progress message starts with `New sandbox at commit …`. Earlier unsaved changes are not in it |
 
+If FooTag reports a saved patch, [restore the named patch in Slack](/docs/getting-started/slack#restore-sandbox-changes) to recover the changes in a new sandbox.
+
 - While it waits, the container runs no agent. Both sockets refuse requests. Each run gets fresh credentials and the current plugin skills.
 - At most 4 containers exist, waiting ones included. At the limit, a new start stops the one idle for longest.
 - `run <skill>` always gets a container of its own, which ends with the run.
