@@ -76,6 +76,41 @@ function workspaceCommand(root, home, kind) {
   return ['/bin/sh', '-ec', guard + ' && { ' + work + '; }', 'probe', root, home]
 }
 
+function claudeBlock(lastMessage, root, home) {
+  const result = lastMessage.find(item => item.type === 'tool_result')
+  if (result) {
+    const interrupted = result.tool_use_id === 'toolu_offline_pending'
+    if (!interrupted) {
+      assert.equal(result.is_error ?? false, false)
+      assert.match(JSON.stringify(result.content), /alice-wrote/)
+    }
+    return {
+      content: { type: 'text', text: '' },
+      delta: {
+        type: 'text_delta',
+        text: interrupted ? 'Synthetic interrupted turn' : 'Alice wrote the shared file.',
+      },
+      stopReason: 'end_turn',
+    }
+  }
+  const pending = lastMessage.some(item => item.text?.trimEnd().endsWith('PENDING-A'))
+  return {
+    content: {
+      type: 'tool_use',
+      id: pending ? 'toolu_offline_pending' : 'toolu_offline',
+      name: tool,
+      input: {},
+    },
+    delta: {
+      type: 'input_json_delta',
+      partial_json: JSON.stringify({
+        argv: workspaceCommand(root, home, pending ? 'pending' : 'write'),
+      }),
+    },
+    stopReason: 'tool_use',
+  }
+}
+
 function claudeEvents(body, root, home) {
   assert.deepEqual(
     body.tools.map(item => item.name),
@@ -83,34 +118,7 @@ function claudeEvents(body, root, home) {
   )
   const lastMessage = body.messages.at(-1).content
   assert.ok(Array.isArray(lastMessage))
-  const result = lastMessage.find(item => item.type === 'tool_result')
-  const finished = !!result
-  const pending = lastMessage.some(item => item.text?.trimEnd().endsWith('PENDING-A'))
-  const interrupted = result?.tool_use_id === 'toolu_offline_pending'
-  if (result && !interrupted) {
-    assert.equal(result.is_error ?? false, false)
-    assert.match(JSON.stringify(result.content), /alice-wrote/)
-  }
-  const content = finished
-    ? {
-        type: 'text',
-        text: interrupted ? 'Synthetic interrupted turn' : 'Alice wrote the shared file.',
-      }
-    : {
-        type: 'tool_use',
-        id: pending ? 'toolu_offline_pending' : 'toolu_offline',
-        name: tool,
-        input: {},
-      }
-  const delta = finished
-    ? { type: 'text_delta', text: content.text }
-    : {
-        type: 'input_json_delta',
-        partial_json: JSON.stringify({
-          argv: workspaceCommand(root, home, pending ? 'pending' : 'write'),
-        }),
-      }
-  if (finished) content.text = ''
+  const { content, delta, stopReason } = claudeBlock(lastMessage, root, home)
   const usage = { input_tokens: 10, output_tokens: 5 }
   return [
     {
@@ -129,7 +137,7 @@ function claudeEvents(body, root, home) {
     { type: 'content_block_stop', index: 0 },
     {
       type: 'message_delta',
-      delta: { stop_reason: finished ? 'end_turn' : 'tool_use', stop_sequence: null },
+      delta: { stop_reason: stopReason, stop_sequence: null },
       usage,
     },
     { type: 'message_stop' },
@@ -176,9 +184,9 @@ function codexEvents(body, root, home, previousHome) {
   ]
 }
 
-async function serveModel(req, res, owner, root, home, token) {
+async function serveModel(req, res, { provider, root, home, token }) {
   const url = new URL(req.url, 'https://' + req.headers.host)
-  const isClaude = owner.provider === 'claude-code'
+  const isClaude = provider === 'claude-code'
   if (req.method !== 'POST' || url.pathname !== (isClaude ? '/v1/messages' : '/v1/responses')) {
     res.writeHead(404, { 'content-type': 'application/json' }).end('{}')
     return
@@ -211,28 +219,33 @@ async function recordClaudeLogout(root, home) {
   await appendFile(join(root, 'claude-logouts'), 'logout\n', { mode: 0o600 })
 }
 
+async function startModelServer(fixture) {
+  const server = createServer(
+    {
+      key: await readFile(join(fixture.root, 'fixture.key')),
+      cert: await readFile(join(fixture.root, 'fixture.crt')),
+    },
+    (req, res) => {
+      void serveModel(req, res, fixture).catch(error => {
+        console.error(
+          'Offline model fixture refused:',
+          error.stack?.split('\n').find(line => line.startsWith('    at ')),
+        )
+        res.writeHead(400, { 'content-type': 'application/json' }).end('{}')
+      })
+    },
+  )
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return server
+}
+
 export function pinnedProviderEgress(root, token) {
   return async (owner, home, signal) => {
     assert.equal(process.platform, 'linux')
     assert.equal(signal.aborted, false)
     const host = owner.provider === 'claude-code' ? 'api.anthropic.com' : 'api.openai.com'
-    const server = createServer(
-      {
-        key: await readFile(join(root, 'fixture.key')),
-        cert: await readFile(join(root, 'fixture.crt')),
-      },
-      (req, res) => {
-        void serveModel(req, res, owner, root, home, token).catch(error => {
-          console.error(
-            'Offline model fixture refused:',
-            error.stack?.split('\n').find(line => line.startsWith('    at ')),
-          )
-          res.writeHead(400, { 'content-type': 'application/json' }).end('{}')
-        })
-      },
-    )
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
+    const server = await startModelServer({ provider: owner.provider, root, home, token })
     const socket = join(home, 'provider-egress.sock')
     const port = server.address().port
     const stopModel = () =>

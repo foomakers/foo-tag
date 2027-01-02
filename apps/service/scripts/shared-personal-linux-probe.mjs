@@ -109,13 +109,9 @@ function codexFixture(enabled, member, { binary, model, appVersion, approvalRefe
       ),
   }
 }
-async function broker(enabled) {
-  assert.equal(process.platform, 'linux')
-  assert.ok(process.getuid() > 0)
-  assert.equal(process.env.AWS_ACCESS_KEY_ID, undefined)
+function brokerPolicy(enabled, claude) {
   const approvalReference = 'offline-synthetic-only'
-  const claude = claudeFixture()
-  const policy = parsePersonalBrokerPolicy({
+  return parsePersonalBrokerPolicy({
     version: 1,
     ...(enabled && { enabled }),
     nativeImage,
@@ -155,6 +151,13 @@ async function broker(enabled) {
       ],
     },
   })
+}
+async function broker(enabled) {
+  assert.equal(process.platform, 'linux')
+  assert.ok(process.getuid() > 0)
+  assert.equal(process.env.AWS_ACCESS_KEY_ID, undefined)
+  const claude = claudeFixture()
+  const policy = brokerPolicy(enabled, claude)
   assert.equal(policy.enabled, enabled)
   const claudeMember = memberTerminalIdentity(policy.claude.members)
   const codexMember = registeredPersonalMember(policy.codex.members, 'codex')
