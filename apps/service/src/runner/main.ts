@@ -13,11 +13,10 @@ import { repositoriesReader } from '../repositories.js'
 import { claimRun } from './claim.js'
 import { dynamoDrainMarkerFromEnv } from './drain.js'
 import { personalBrokerClient } from './personal-broker-wire.js'
-import { personalChannelPolicy, personalChannelsSetting } from './personal-channel-policy.js'
+import { personalChannelPolicy } from './personal-channel-policy.js'
 import { admitPersonalRequest } from './personal-request.js'
 import { personalRevocationsFromEnv } from './personal-revocations.js'
 import { personalBrokerSocket } from './personal-broker-paths.js'
-import type { PersonalControllerPort } from './personal-execute.js'
 import { executeRequest, stopRun, type ExecuteDeps } from './execute.js'
 import { IdleStop, idleStopMs } from './idle.js'
 import { runLoop } from './loop.js'
@@ -96,15 +95,12 @@ function controllerPort(
  * Runner entry (ADR-012): the single-process core over DynamoDB, serving docker-pi runs that the
  * worker queued. Secrets come from SSM at start; nothing listens for inbound traffic.
  */
-export async function main(
-  env: Record<string, string | undefined> = process.env,
-  personal?: PersonalControllerPort,
-): Promise<void> {
+export async function main(env: Record<string, string | undefined> = process.env): Promise<void> {
   const queueUrl = env['RUNNER_QUEUE_URL']
   if (!queueUrl) throw new Error('RUNNER_QUEUE_URL is not set')
   const logger = createLogger()
   const { config, ports, settings, secrets, chat } = await connect(env, logger)
-  const policy = personalChannelPolicy(settings[personalChannelsSetting])
+  const policy = personalChannelPolicy(settings)
   // The isolation self-test proves that a container cannot reach this file: storage is DynamoDB.
   if (settings['DB_PATH']) await writeFile(settings['DB_PATH'], '', { flag: 'a' })
   const { jobControl, runtimeFor, converse } = await compose(config, logger, chat, {
@@ -130,7 +126,7 @@ export async function main(
     botName: config.channel.botName,
     runs: ports.session,
     logger,
-    personal: personal ?? controllerPort(ports.collaboration, policy, repositories, env),
+    personal: controllerPort(ports.collaboration, policy, repositories, env),
     personalOnly: policy.exclusive,
   }
   await runLoop({

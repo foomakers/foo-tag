@@ -57,10 +57,7 @@ import {
   handoffExecutor,
   handoffPersonal,
 } from '../runner/handoff.js'
-import {
-  personalChannelPolicy,
-  personalChannelsSetting,
-} from '../runner/personal-channel-policy.js'
+import { personalChannelPolicy } from '../runner/personal-channel-policy.js'
 import { personalRevocationsFromEnv } from '../runner/personal-revocations.js'
 import type { PersonalProvider } from '../runner/personal-request.js'
 import type { BuildRequest } from '../runner/request.js'
@@ -307,7 +304,7 @@ let memo: Promise<ReturnType<typeof createWorker>> | undefined
 function runnerWiring({ ports: { session: runs }, logger, env = {} }: WorkerHost) {
   const queueUrl = process.env['RUNNER_QUEUE_URL']
   const instanceId = process.env['RUNNER_INSTANCE_ID']
-  const personal = personalChannelPolicy(env[personalChannelsSetting])
+  const personal = personalChannelPolicy(env)
   if (!queueUrl || !instanceId)
     return {
       dispatchBuild: async () => {

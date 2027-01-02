@@ -16,9 +16,11 @@ export async function composeSharedPersonalBroker(
   server: Server,
   socketOptions: { uid?: number; inherited?: { path: string; fd: number } },
   {
+    enabled = false,
     currentPolicy = async () => true,
     memberAllowed,
   }: {
+    enabled?: boolean
     currentPolicy?: () => Promise<boolean>
     memberAllowed: (owner: PersonalRunOwner) => boolean
   },
@@ -27,7 +29,9 @@ export async function composeSharedPersonalBroker(
     throw Error('Shared native broker requires non-root Linux')
   const authority = new PersonalBrokerAuthority()
   const configuredMember = (owner: PersonalRunOwner) =>
-    !!(owner.provider === 'claude-code' ? config.claude : config.codex) && memberAllowed(owner)
+    enabled === true &&
+    !!(owner.provider === 'claude-code' ? config.claude : config.codex) &&
+    memberAllowed(owner)
   const { deployment, workspace } = await sharedPersonalDeployment({
     ...config,
     approved: async owner =>

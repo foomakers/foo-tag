@@ -124,7 +124,7 @@ function policyHeader(value: unknown): asserts value is Record<string, unknown> 
     !record(value) ||
     !exact(value, keys) ||
     value['version'] !== 1 ||
-    typeof value['enabled'] !== 'boolean' ||
+    (Object.hasOwn(value, 'enabled') && typeof value['enabled'] !== 'boolean') ||
     value['topology'] !== 'member-owned-local'
   )
     throw Error('Member policy refused')
@@ -156,7 +156,7 @@ export function parseMemberPolicy(value: unknown, now = Date.now()): MemberSessi
   policyHeader(value)
   policyExpiry(value, now)
   policyPaths(value)
-  return value as unknown as MemberSessionPolicy
+  return { ...value, enabled: value['enabled'] === true } as unknown as MemberSessionPolicy
 }
 
 async function trustedDirectory(directory: string) {
@@ -214,20 +214,21 @@ export function policyMemberStores(
   current: () => Promise<boolean>,
 ): PersonalMemberStores {
   const { identity: member } = policy
+  const enabled = () => policy.enabled && current()
   return {
     allowlist: {
       isAllowed: async (channelId, userId) =>
-        (await current()) && channelId === member.channelId && userId === member.userId,
+        (await enabled()) && channelId === member.channelId && userId === member.userId,
     },
     identityLinks: {
       findByChatUser: async user => ({
         generation: member.generation,
-        ...((await current()) &&
+        ...((await enabled()) &&
           user.teamId === member.teamId &&
           user.userId === member.userId && { account: { id: member.accountId, email: '' } }),
       }),
       findByAccount: async (teamId, id) =>
-        (await current()) && teamId === member.teamId && id === member.accountId
+        (await enabled()) && teamId === member.teamId && id === member.accountId
           ? { teamId, userId: member.userId }
           : undefined,
     },

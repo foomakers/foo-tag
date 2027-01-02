@@ -82,7 +82,7 @@ function codexFixture() {
     },
   }
 }
-async function broker() {
+async function broker(enabled) {
   assert.equal(process.platform, 'linux')
   assert.ok(process.getuid() > 0)
   assert.equal(process.env.AWS_ACCESS_KEY_ID, undefined)
@@ -107,7 +107,10 @@ async function broker() {
     },
     server,
     { uid: 0, inherited: { path: socket, fd: 3 } },
-    { memberAllowed: owner => owner.userId === (owner.provider === 'codex' ? 'bob' : 'alice') },
+    {
+      ...(enabled && { enabled: true }),
+      memberAllowed: owner => owner.userId === (owner.provider === 'codex' ? 'bob' : 'alice'),
+    },
   )
   server.listen({ fd: 3 })
   await once(server, 'listening')
@@ -329,18 +332,29 @@ async function workspaceEntries({ submit, executeOne, queue, replies }) {
   assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
   console.log('PASS: workspace hard link and host socket refused, both private homes cleaned, clean workspace readmitted')
 }
-async function control() {
-  const setup = setupControl()
-  for (const [member, provider, seq] of [
-    ['bob', 'claude-code', 91],
-    ['alice', 'codex', 92],
-  ]) {
+async function verifyRefusedRuns(setup, requests) {
+  for (const [member, provider, seq] of requests) {
     assert.equal(await setup.submit(member, 'personal ' + provider + ' WRITE-A', seq), 'queued')
     await setup.executeOne((await setup.queue.receive(1))[0])
     assert.match(setup.replies.at(-1).text, /unavailable/)
     assert.deepEqual(await readdir(state), [])
     assert.deepEqual(await readdir(homes), [])
   }
+}
+async function disabledControl() {
+  await verifyRefusedRuns(setupControl(), [
+    ['alice', 'claude-code', 93],
+    ['bob', 'codex', 94],
+  ])
+  assert.equal(await outputIds(), '')
+  console.log('PASS: default-off broker refused both configured providers before custody or work')
+}
+async function control() {
+  const setup = setupControl()
+  await verifyRefusedRuns(setup, [
+    ['bob', 'claude-code', 91],
+    ['alice', 'codex', 92],
+  ])
   console.log(
     'PASS: provider policy rejects unassigned members before acquiring workspace or custody',
   )
@@ -366,7 +380,8 @@ async function aliasProbe() {
   await assert.rejects(sharedPersonalDeployment(config), /overlap/)
   console.log('PASS: real mounted shared-directory alias refused')
 }
-if (mode === 'broker') await broker()
+if (mode === 'broker' || mode === 'disabled-broker') await broker(mode === 'broker')
 else if (mode === 'control') await control()
+else if (mode === 'disabled-control') await disabledControl()
 else if (mode === 'alias') await aliasProbe()
 else throw Error('offline modes only')

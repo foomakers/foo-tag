@@ -11,6 +11,7 @@ interface ClaudePolicy {
 }
 interface BrokerPolicy {
   readonly version: 1
+  readonly enabled: boolean
   readonly privateRoot: string
   readonly channelStateRoot: string
   readonly nativeImage: string
@@ -70,13 +71,25 @@ function claude(value: unknown): value is ClaudePolicy {
   )
 }
 
+function enabledFlag(value: Json) {
+  const enabled = Object.hasOwn(value, 'enabled') ? value['enabled'] : false
+  if (typeof enabled !== 'boolean') throw refused()
+  return enabled
+}
+
 export function parsePersonalBrokerPolicy(value: unknown): BrokerPolicy {
   if (
     !record(value) ||
     !Object.keys(value).every(key =>
-      ['version', 'privateRoot', 'channelStateRoot', 'nativeImage', 'channels', 'claude'].includes(
-        key,
-      ),
+      [
+        'version',
+        'enabled',
+        'privateRoot',
+        'channelStateRoot',
+        'nativeImage',
+        'channels',
+        'claude',
+      ].includes(key),
     ) ||
     value['version'] !== 1 ||
     !path(value['privateRoot']) ||
@@ -86,5 +99,5 @@ export function parsePersonalBrokerPolicy(value: unknown): BrokerPolicy {
   )
     throw refused()
   if (Object.hasOwn(value, 'claude') && !claude(value['claude'])) throw refused()
-  return value as unknown as BrokerPolicy
+  return { ...value, enabled: enabledFlag(value) } as unknown as BrokerPolicy
 }

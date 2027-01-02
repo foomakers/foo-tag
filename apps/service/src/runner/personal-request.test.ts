@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { personalChannelPolicy } from './personal-channel-policy.js'
 import {
   admitPersonalRequest,
   decodePersonalRequest,
@@ -116,6 +117,42 @@ it('refuses unapproved or unauthorized work before enqueue, and never invokes a 
   f.deny()
   expect(await dispatchPersonal(f.deps, event, command)).toBe('unauthorized')
   expect(f.requests).toEqual([])
+})
+
+it('refuses new and queued personal work after disablement and still authorizes revocation', async () => {
+  const { deps, requests } = fixture()
+  const settings = {
+    PERSONAL_SUBSCRIPTION_CHANNELS: JSON.stringify([
+      { teamId: 'team', channelId: 'channel', providers: ['claude-code', 'codex'] },
+    ]),
+    PERSONAL_SUBSCRIPTIONS_ENABLED: 'true',
+  }
+  const claude = { type: 'run', provider: 'claude-code', prompt: 'hello' } as const
+  const codex = { ...claude, provider: 'codex' } as const
+  const enabled: PersonalIngressDeps = {
+    ...deps,
+    approved: async (...args) => personalChannelPolicy(settings).approved(...args),
+  }
+  expect(await dispatchPersonal(enabled, event, claude)).toBe('queued')
+  expect(await dispatchPersonal(enabled, event, codex)).toBe('unavailable')
+  const [request] = requests
+  settings.PERSONAL_SUBSCRIPTIONS_ENABLED = 'false'
+  expect(await dispatchPersonal(enabled, event, claude)).toBe('unavailable')
+  expect(await dispatchPersonal(enabled, event, codex)).toBe('unavailable')
+  expect(
+    await admitPersonalRequest(
+      {
+        ...deps,
+        approved: ({ teamId, personal }) =>
+          enabled.approved(personal.provider, teamId, personal.channelId),
+      },
+      request!,
+    ),
+  ).toBe(false)
+  expect(await dispatchPersonal(enabled, event, { type: 'revoke', provider: 'claude-code' })).toBe(
+    'revoked',
+  )
+  expect(requests).toHaveLength(1)
 })
 
 it('durable thread stop invalidates queued turns before runner receipt but not later or unrelated turns', async () => {

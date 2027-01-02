@@ -5,7 +5,8 @@ import socket
 import stat
 import sys
 
-node, script, root, path, native, workspace, uid_text, gid_text = sys.argv[1:]
+node, script, root, path, native, workspace, uid_text, gid_text, *options = sys.argv[1:]
+mode = {"enabled": "broker", "disabled": "disabled-broker"}[options[0] if options else "enabled"]
 uid, gid = int(uid_text), int(gid_text)
 assert os.getuid() == 0 and uid > 0 and gid > 0
 assert root.startswith('/tmp/ft-shared-broker.')
@@ -22,4 +23,4 @@ os.set_inheritable(3, True)
 os.setgroups([gid, grp.getgrnam('docker').gr_gid])
 os.setgid(gid)
 os.setuid(uid)
-os.execve(node,[node,script,'broker',root,path,native,workspace],{'PATH':'/usr/local/bin:/usr/bin:/bin','HOME':root,'LANG':'C.UTF-8'})
+os.execve(node,[node,script,mode,root,path,native,workspace],{'PATH':'/usr/local/bin:/usr/bin:/bin','HOME':root,'LANG':'C.UTF-8'})

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { memberTerminalIdentity } from './personal-member-terminal.js'
 
@@ -24,4 +26,9 @@ it('selects a terminal UID only for the exact linked member and provider', () =>
   expect(() => memberTerminalIdentity([...members, { ...members[1]!, uid: 1002 }])).toThrow()
   expect(() => memberTerminalIdentity([...members, { ...members[1]!, uid: 2002 }])).toThrow()
   expect(() => memberTerminalIdentity([{ ...members[0]!, uid: process.getuid!() }])).toThrow()
+})
+
+it.skipIf(process.platform !== 'linux')('accepts an SSH PTY only for the exact run', () => {
+  const probe = fileURLToPath(new URL('./personal-terminal.test.py', import.meta.url))
+  execFileSync('/usr/bin/python3', ['-I', probe], { timeout: 4000 })
 })

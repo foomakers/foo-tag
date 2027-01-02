@@ -1,6 +1,7 @@
 import { providerName, type PersonalProvider } from './personal-request.js'
 
 export const personalChannelsSetting = 'PERSONAL_SUBSCRIPTION_CHANNELS'
+export const personalSubscriptionsEnabledSetting = 'PERSONAL_SUBSCRIPTIONS_ENABLED'
 const id = /^[A-Za-z0-9_.:-]{1,128}$/
 
 const identifier = (value: unknown): value is string => typeof value === 'string' && id.test(value)
@@ -24,7 +25,9 @@ function parseEntry(value: unknown) {
 const key = (teamId: string, channelId: string) => JSON.stringify([teamId, channelId])
 
 /** Trusted deployment setting shared by the worker and root runner. Empty provider lists still seal the channel. */
-export function personalChannelPolicy(raw: string | undefined) {
+export function personalChannelPolicy(settings: NodeJS.ProcessEnv) {
+  const raw = settings[personalChannelsSetting]
+  const enabled = settings[personalSubscriptionsEnabledSetting] === 'true'
   const channels = new Map<string, Set<PersonalProvider>>()
   const channelIds = new Set<string>()
   if (raw !== undefined) {
@@ -48,6 +51,8 @@ export function personalChannelPolicy(raw: string | undefined) {
       teamId ? channels.has(key(teamId, channelId)) : channelIds.has(channelId),
     approved: (provider: PersonalProvider, teamId: string, channelId: string) =>
       // Hosted Codex requires the approved plan-usage contract before queue admission.
-      provider === 'claude-code' && channels.get(key(teamId, channelId))?.has(provider) === true,
+      enabled &&
+      provider === 'claude-code' &&
+      channels.get(key(teamId, channelId))?.has(provider) === true,
   }
 }

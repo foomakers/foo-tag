@@ -22,7 +22,7 @@ async function serve() {
   const raw = await readTrustedPolicyFile(personalBrokerPolicyFile)
   const policy = parsePersonalBrokerPolicy(JSON.parse(raw))
   const server = createServer()
-  const { claude } = policy
+  const claude = policy.enabled ? policy.claude : undefined
   const uidFor = memberTerminalIdentity(claude?.members ?? [])
   const broker = await composeSharedPersonalBroker(
     {
@@ -49,6 +49,7 @@ async function serve() {
     server,
     { inherited: { path: personalBrokerSocket, fd } },
     {
+      enabled: policy.enabled,
       memberAllowed: owner => uidFor(owner) !== undefined,
       currentPolicy: async () =>
         (await readTrustedPolicyFile(personalBrokerPolicyFile).catch(() => undefined)) === raw,

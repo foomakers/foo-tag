@@ -67,3 +67,14 @@ it('exports just the verified link scope and fails closed when the provisioned p
   current = false
   expect(await verifiedPersonalMember(stores, member)).toBeUndefined()
 })
+
+it.each([undefined, false])('defaults to disabled member access for %s', async enabled => {
+  const config: Partial<ReturnType<typeof fixture>> = fixture()
+  if (enabled === undefined) delete config.enabled
+  else config.enabled = enabled
+  const policy = parseMemberPolicy(config, now)
+  expect(policy.enabled).toBe(false)
+  const stores = policyMemberStores(policy, async () => true)
+  const member = { user: { teamId: 't', userId: 'u' }, channelId: 'c', accountId: 'a' }
+  expect(await verifiedPersonalMember(stores, member)).toBeUndefined()
+})

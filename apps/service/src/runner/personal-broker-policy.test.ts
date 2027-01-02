@@ -26,14 +26,18 @@ const policy = {
 }
 
 it('loads only explicit hosted Claude settings and channel workspace bindings', () => {
-  expect(parsePersonalBrokerPolicy(policy)).toEqual(policy)
+  expect(parsePersonalBrokerPolicy(policy).enabled).toBe(false)
+  expect(parsePersonalBrokerPolicy({ ...policy, enabled: false }).enabled).toBe(false)
+  const enabled = { ...policy, enabled: true }
+  expect(parsePersonalBrokerPolicy(enabled)).toEqual(enabled)
   const sealed: Partial<typeof policy> = { ...policy }
   delete sealed.claude
-  expect(parsePersonalBrokerPolicy(sealed)).toEqual(sealed)
+  expect(parsePersonalBrokerPolicy(sealed)).toEqual({ ...sealed, enabled: false })
 })
 
 it.each([
   { ...policy, codex: { approvalReference: 'unverified' } },
+  { ...policy, enabled: 'true' },
   { ...policy, nativeImage: 'latest' },
   { ...policy, privateRoot: '/workspace/../custody' },
   { ...policy, claude: { ...policy.claude, approvalReference: '' } },
