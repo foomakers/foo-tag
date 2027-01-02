@@ -1,20 +1,28 @@
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { beginCodexSignIn, type CodexRegistration } from './codex-sign-in.js'
+import {
+  beginCodexRunAuthorization,
+  beginCodexSignIn,
+  type CodexRegistration,
+} from './codex-sign-in.js'
 
 const host = '127.0.0.1'
 const callbackPath = '/auth/callback'
 const signInTimeoutMs = 5 * 60_000
-type Login = ReturnType<typeof beginCodexSignIn>
-type Grant = Awaited<ReturnType<Login['complete']>>
+type Login<Result> = {
+  authorizationUrl: URL
+  complete(callback: URL, signal: AbortSignal): Promise<Result | undefined>
+}
 
-interface LoopbackOptions {
-  readonly hostId: string
+interface BrowserOptions {
   readonly openBrowser: (authorizationUrl: URL) => Promise<void>
-  readonly fetch: typeof fetch
   readonly signal: AbortSignal
+}
+
+interface LoopbackOptions extends BrowserOptions {
+  readonly hostId: string
+  readonly fetch: typeof fetch
   readonly returning?: CodexRegistration
-  readonly nonce?: string
 }
 
 function reply(response: ServerResponse, success: boolean) {
@@ -27,7 +35,11 @@ function reply(response: ServerResponse, success: boolean) {
   response.end(success ? 'Sign-in complete. You can close this tab.' : 'Sign-in was refused.')
 }
 
-function callbackUrl(request: IncomingMessage, hostAndPort: string, login: Login): URL | undefined {
+function callbackUrl(
+  request: IncomingMessage,
+  hostAndPort: string,
+  login: Pick<Login<unknown>, 'authorizationUrl'>,
+): URL | undefined {
   if (
     request.method !== 'GET' ||
     request.headers.host !== hostAndPort ||
@@ -42,22 +54,14 @@ function callbackUrl(request: IncomingMessage, hostAndPort: string, login: Login
     : undefined
 }
 
-async function completeCallback(login: Login, callback: URL, signal: AbortSignal) {
-  const grant = await login.complete(callback, signal)
-  if (!signal.aborted) return grant
-  if (grant && (await grant.disconnect()) !== 'revoked')
-    throw new Error('ChatGPT sign-in cleanup unconfirmed')
-  return undefined
-}
-
-function privateListener(signal: AbortSignal) {
-  let finish!: (grant: Grant) => void
+function privateListener<Result>(signal: AbortSignal) {
+  let finish!: (result: Result | undefined) => void
   let reject!: (error: Error) => void
-  const completion = new Promise<Grant>((resolve, fail) => {
+  const completion = new Promise<Result | undefined>((resolve, fail) => {
     finish = resolve
     reject = fail
   })
-  let login: Login | undefined
+  let login: Login<Result> | undefined
   let address = ''
   let active = false
   const onAbort = () => {
@@ -69,13 +73,13 @@ function privateListener(signal: AbortSignal) {
     if (!callback) return reply(response, false)
 
     active = true
-    void completeCallback(login, callback, signal).then(
+    void login.complete(callback, signal).then(
       grant => {
         finish(grant)
         reply(response, grant !== undefined)
       },
-      () => {
-        reject(new Error('ChatGPT sign-in cleanup unconfirmed'))
+      error => {
+        reject(error)
         reply(response, false)
       },
     )
@@ -84,7 +88,7 @@ function privateListener(signal: AbortSignal) {
   return {
     server,
     completion,
-    configure(hostAndPort: string, attempt: Login) {
+    configure(hostAndPort: string, attempt: Login<Result>) {
       address = hostAndPort
       login = attempt
     },
@@ -96,19 +100,14 @@ function privateListener(signal: AbortSignal) {
   }
 }
 
-/** Runs on the verified member's machine with their own browser. */
-export async function codexLoopbackSignIn({
-  hostId,
-  openBrowser,
-  fetch: send,
-  signal: abort,
-  returning,
-  nonce,
-}: LoopbackOptions): Promise<Grant> {
+async function loopback<Result>(
+  { openBrowser, signal: abort }: BrowserOptions,
+  begin: (callbackUri: string) => Login<Result>,
+) {
   if (abort.aborted) return undefined
   const browser = new AbortController()
   const signal = AbortSignal.any([abort, browser.signal, AbortSignal.timeout(signInTimeoutMs)])
-  const listener = privateListener(signal)
+  const listener = privateListener<Result>(signal)
   try {
     listener.server.listen(0, host)
     await once(listener.server, 'listening')
@@ -116,17 +115,48 @@ export async function codexLoopbackSignIn({
     const bound = listener.server.address()
     if (!bound || typeof bound === 'string') throw new Error('ChatGPT loopback unavailable')
     const address = `${host}:${bound.port}`
-    const login = beginCodexSignIn({
-      callbackUri: 'http://' + address + callbackPath,
-      hostId,
-      fetch: send,
-      ...(returning ? { returning } : {}),
-      ...(nonce === undefined ? {} : { nonce }),
-    })
+    const login = begin('http://' + address + callbackPath)
     listener.configure(address, login)
     void openBrowser(new URL(login.authorizationUrl)).catch(() => browser.abort())
     return await listener.completion
   } finally {
     listener.close()
   }
+}
+
+/** Runs on the verified member's machine with their own browser. */
+export function codexLoopbackSignIn(options: LoopbackOptions) {
+  return loopback(options, callbackUri => {
+    const login = beginCodexSignIn({ ...options, callbackUri })
+    return {
+      authorizationUrl: login.authorizationUrl,
+      async complete(callback, signal) {
+        const grant = await login.complete(callback, signal)
+        if (!signal.aborted) return grant
+        if (grant && (await grant.disconnect()) !== 'revoked')
+          throw new Error('ChatGPT sign-in cleanup unconfirmed')
+        return undefined
+      },
+    }
+  })
+}
+
+/** Deliver the browser's code to the broker and report its decision on the callback page. */
+export async function codexLoopbackAuthorize(
+  options: BrowserOptions & Omit<Parameters<typeof beginCodexRunAuthorization>[0], 'callbackUri'>,
+  redeem: (payload: string, signal: AbortSignal) => Promise<boolean>,
+) {
+  return (
+    (await loopback(options, callbackUri => {
+      const login = beginCodexRunAuthorization({ ...options, callbackUri })
+      return {
+        authorizationUrl: login.authorizationUrl,
+        async complete(callback, signal) {
+          const code = await login.complete(callback, signal)
+          if (code && !signal.aborted && (await redeem(JSON.stringify(code), signal))) return true
+          return undefined
+        },
+      }
+    })) === true
+  )
 }

@@ -58,12 +58,12 @@ class RunBoundTerminalTest(unittest.TestCase):
 
 
 class RunBoundCodexTest(unittest.TestCase):
-    challenge = b"a" * 43 + b" urn:uuid:59f94532-51f3-4e0d-8956-e8bc7df2f0e7"
+    challenge = b"a" * 43 + b" " + b"b" * 43 + b" urn:uuid:59f94532-51f3-4e0d-8956-e8bc7df2f0e7"
 
-    def check_challenge(self, offered_run, uid):
+    def check_challenge(self, offered_run, uid, challenge=None):
         member, broker = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         with member, broker:
-            broker.sendall(f"T01 C01 {offered_run} ".encode("ascii") + self.challenge)
+            broker.sendall(f"T01 C01 {offered_run} ".encode("ascii") + (challenge or self.challenge))
             return codex_challenge(member, uid, f"T01 C01 {RUN}")
 
     @unittest.skipIf(os.getuid() == 0, "credential offer requires a nonroot broker peer")
@@ -71,6 +71,12 @@ class RunBoundCodexTest(unittest.TestCase):
         self.assertEqual(self.check_challenge(RUN, os.getuid()), self.challenge)
         with self.assertRaisesRegex(ValueError, "private transfer coordinates refused"):
             self.check_challenge(SAME_SOCKET_PREFIX, os.getuid())
+
+    @unittest.skipIf(os.getuid() == 0, "authorization code requires a nonroot broker peer")
+    def test_codex_challenge_requires_pkce(self):
+        nonce, _, host = self.challenge.split()
+        with self.assertRaisesRegex(ValueError, "private transfer coordinates refused"):
+            self.check_challenge(RUN, os.getuid(), nonce + b" " + host)
 
     def test_codex_challenge_rejects_wrong_peer_uid(self):
         with self.assertRaisesRegex(ValueError, "private peer refused"):

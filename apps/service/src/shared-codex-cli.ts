@@ -62,7 +62,7 @@ async function connect(args: string[], hostId: string, signal: AbortSignal) {
     if (
       !(await authorizeSharedCodex(
         { input: ssh.stdout, output: ssh.stdin, accepted },
-        { hostId, openBrowser, fetch, signal, returning: connection.returning },
+        { hostId, openBrowser, signal, returning: connection.returning },
       ))
     )
       throw Error('Private ChatGPT sign-in refused')

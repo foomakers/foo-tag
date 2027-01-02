@@ -1,10 +1,9 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import {
-  verifyCodexTransfer,
+  beginCodexRunExchange,
   type CodexRegistration,
   type LocalMemberIdentity,
   type PersonalRunOwner,
@@ -72,7 +71,7 @@ export function sharedMemberTerminal(uidFor: ReturnType<typeof memberTerminalIde
   }
 }
 
-/** Accept only an exact, authenticated SSH run's nonce-bound OSS credentials. */
+/** Accept only an exact, authenticated SSH run's one-use OAuth code. */
 export function sharedCodexSignIn(
   select: (
     owner: PersonalRunOwner,
@@ -83,10 +82,15 @@ export function sharedCodexSignIn(
   return async (owner: PersonalRunOwner, signal: AbortSignal) => {
     const member = select(owner)
     if (process.platform !== 'linux' || !member || signal.aborted) return undefined
-    const nonce = randomBytes(32).toString('base64url')
+    const exchange = beginCodexRunExchange({
+      hostId,
+      registration: member.registration,
+      fetch: send,
+    })
+    const challenge = [exchange.nonce, exchange.codeChallenge, hostId].join(' ')
     const child = spawn(
       '/usr/bin/python3',
-      memberHelper('broker-codex', nonce + ' ' + hostId, member.uid, owner),
+      memberHelper('broker-codex', challenge, member.uid, owner),
       { env, stdio: ['pipe', 'pipe', 'ignore'], signal },
     )
     child.stdin.on('error', () => undefined)
@@ -96,16 +100,10 @@ export function sharedCodexSignIn(
     )
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
     const input = lines[Symbol.asyncIterator]()
-    let grant: Awaited<ReturnType<typeof verifyCodexTransfer>>
+    let grant: Awaited<ReturnType<ReturnType<typeof beginCodexRunExchange>['complete']>>
     try {
       const result = await input.next()
-      if (!result.done)
-        grant = await verifyCodexTransfer(result.value, {
-          registration: member.registration,
-          nonce,
-          fetch: send,
-          signal,
-        })
+      if (!result.done) grant = await exchange.complete(result.value, signal)
       child.stdin.end(grant && !signal.aborted ? '1' : '0')
       return await settleTransfer(grant, closed, signal)
     } finally {
@@ -116,7 +114,7 @@ export function sharedCodexSignIn(
 }
 
 async function settleTransfer(
-  grant: Awaited<ReturnType<typeof verifyCodexTransfer>>,
+  grant: Awaited<ReturnType<ReturnType<typeof beginCodexRunExchange>['complete']>>,
   accepted: Promise<boolean>,
   signal: AbortSignal,
 ) {

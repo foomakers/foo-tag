@@ -274,10 +274,13 @@ export {
   claudeSubscriptionLogin,
   type PrivateClaudeTerminal,
 } from './personal-subscriptions/claude-sign-in.js'
-export { codexLoopbackSignIn } from './personal-subscriptions/codex-loopback.js'
+export {
+  codexLoopbackAuthorize,
+  codexLoopbackSignIn,
+} from './personal-subscriptions/codex-loopback.js'
 export {
   codexHostId,
-  verifyCodexTransfer,
+  beginCodexRunExchange,
   type CodexRegistration,
   type LaunchCodexPlan,
 } from './personal-subscriptions/codex-sign-in.js'

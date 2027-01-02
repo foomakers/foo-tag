@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Authenticate Unix peers for private Claude terminals and Codex credential handoffs."""
+"""Authenticate Unix peers for private Claude terminals and Codex authorization code handoffs."""
 import array
 import os
 import re
@@ -15,8 +15,7 @@ from pathlib import Path
 
 ROOT = Path("/run/foo-tag-personal/members")
 COORDINATES = r"[A-Za-z0-9_.:-]{1,128} [A-Za-z0-9_.:-]{1,128} [a-f0-9]{64}"
-NONCE = rb"[A-Za-z0-9_-]{43}"
-HOST_ID = rb"urn:uuid:[0-9a-fA-F-]{36}"
+CHALLENGE = rb"[A-Za-z0-9_-]{43} [A-Za-z0-9_-]{43} urn:uuid:[0-9a-fA-F-]{36}"
 MAX_TRANSFER = 65536
 
 
@@ -70,7 +69,7 @@ def codex_challenge(connection, broker_uid, coordinates):
     request = connection.recv(512)
     prefix = coordinates.encode("ascii") + b" "
     challenge = request[len(prefix):]
-    if not request.startswith(prefix) or not re.fullmatch(NONCE + b" " + HOST_ID, challenge):
+    if not request.startswith(prefix) or not re.fullmatch(CHALLENGE, challenge):
         raise ValueError("private transfer coordinates refused")
     return challenge
 
@@ -210,7 +209,7 @@ def broker_codex(challenge, uid, gid, team, channel, run):
     challenge = challenge.encode("ascii")
     if (
         not os.getuid() or os.getuid() == uid or gid != os.getgid() or
-        not re.fullmatch(NONCE + b" " + HOST_ID, challenge) or not re.fullmatch(COORDINATES, coordinates)
+        not re.fullmatch(CHALLENGE, challenge) or not re.fullmatch(COORDINATES, coordinates)
     ):
         raise ValueError("private transfer refused")
     signal.alarm(305)

@@ -1,19 +1,10 @@
 // Synthetic OAuth endpoint and browser for the isolated Linux integration probe.
 import assert from 'node:assert/strict'
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  generateKeyPairSync,
-  sign,
-} from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 
 const issuer = 'https://auth.openai.com'
 const resource = 'https://api.openai.com/v1'
 const scope = 'openid resource.invoke chatgpt.tokens.use.direct'
-const keyFile = root => join(root, 'synthetic-issuer.pem')
 export const memberRegistration = { clientId: 'oaiapp_synthetic', accountId: 'synthetic-bob' }
 export const memberUid = 27501
 export const vmHostId = 'urn:uuid:59f94532-51f3-4e0d-8956-e8bc7df2f0e7'
@@ -25,18 +16,17 @@ function syntheticJwt(key, claims) {
   return body + '.' + sign('sha256', Buffer.from(body), key).toString('base64url')
 }
 
-export async function syntheticIssuer(root) {
+export function syntheticIssuer() {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  await writeFile(keyFile(root), privateKey.export({ type: 'pkcs8', format: 'pem' }), {
-    mode: 0o600,
-    flag: 'wx',
-  })
+  const usedCodes = new Set()
   return async (url, init) => {
     switch (String(url)) {
       case issuer + '/.well-known/jwks.json':
         return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'offline' }] })
       case issuer + '/.well-known/openid-configuration':
         return Response.json({ revocation_endpoint: issuer + '/api/accounts/oauth/revoke' })
+      case issuer + '/api/accounts/oauth/token':
+        return exchangeSyntheticCode(init.body, privateKey, usedCodes)
       case issuer + '/api/accounts/oauth/revoke':
         assert.equal(new URLSearchParams(String(init.body)).get('token'), 'synthetic-renewable')
         return new Response(null)
@@ -46,11 +36,16 @@ export async function syntheticIssuer(root) {
   }
 }
 
-function exchangeSyntheticCode(body, authorization, key) {
+function exchangeSyntheticCode(body, key, usedCodes) {
   const args = new URLSearchParams(String(body))
   assert.equal(args.get('client_id'), memberRegistration.clientId)
   assert.equal(args.get('resource'), resource)
-  assert.equal(args.get('code'), 'synthetic-code')
+  const code = args.get('code')
+  assert.ok(code && !usedCodes.has(code))
+  usedCodes.add(code)
+  const authorization = new URLSearchParams(Buffer.from(code, 'base64url').toString())
+  assert.equal(args.get('grant_type'), 'authorization_code')
+  assert.equal(args.get('redirect_uri'), authorization.get('redirect_uri'))
   assert.equal(
     createHash('sha256').update(args.get('code_verifier')).digest('base64url'),
     authorization.get('code_challenge'),
@@ -76,10 +71,7 @@ function exchangeSyntheticCode(body, authorization, key) {
   })
 }
 
-export async function syntheticMemberLogin(root, signal) {
-  const key = createPrivateKey(await readFile(keyFile(root)))
-  const jwk = createPublicKey(key).export({ format: 'jwk' })
-  let authorization
+export function syntheticMemberLogin(signal) {
   return {
     hostId: localHostId,
     returning: memberRegistration,
@@ -87,21 +79,15 @@ export async function syntheticMemberLogin(root, signal) {
     async openBrowser(url) {
       assert.equal(url.origin, issuer)
       assert.equal(url.searchParams.get('ext_agent_host_id'), localHostId)
-      authorization = url.searchParams
-      const callback = new URL(authorization.get('redirect_uri'))
+      const callback = new URL(url.searchParams.get('redirect_uri'))
       assert.equal(callback.hostname, '127.0.0.1')
-      callback.searchParams.set('state', authorization.get('state'))
-      callback.searchParams.set('code', 'synthetic-code')
+      // The fixture carries provider-side authorization metadata in the synthetic code.
+      callback.searchParams.set('state', url.searchParams.get('state'))
+      callback.searchParams.set(
+        'code',
+        Buffer.from(url.searchParams.toString()).toString('base64url'),
+      )
       assert.equal((await fetch(callback, { signal })).status, 200)
-    },
-    async fetch(url, init) {
-      if (String(url) === issuer + '/.well-known/jwks.json')
-        return Response.json({ keys: [{ ...jwk, kid: 'offline' }] })
-      if (String(url) === issuer + '/.well-known/openid-configuration')
-        return Response.json({ revocation_endpoint: issuer + '/api/accounts/oauth/revoke' })
-      if (String(url) === issuer + '/api/accounts/oauth/revoke') return new Response(null)
-      assert.equal(String(url), issuer + '/api/accounts/oauth/token')
-      return exchangeSyntheticCode(init.body, authorization, key)
     },
   }
 }

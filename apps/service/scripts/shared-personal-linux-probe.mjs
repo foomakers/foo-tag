@@ -68,8 +68,8 @@ function claudeFixture() {
     }),
   }
 }
-async function codexFixture(enabled) {
-  const send = enabled && (await syntheticIssuer(root))
+function codexFixture(enabled) {
+  const send = enabled && syntheticIssuer()
   return {
     binary: '/usr/local/bin/synthetic-codex',
     model: 'synthetic',
@@ -110,7 +110,7 @@ async function broker(enabled) {
       boundary: { image: nativeImage, egress: 'none' },
       lifecycle: await memberLocalDockerLifecycle(canary),
       claude: claudeFixture(),
-      codex: await codexFixture(enabled),
+      codex: codexFixture(enabled),
     },
     server,
     { uid: 0, inherited: { path: socket, fd: 3 } },
@@ -157,7 +157,7 @@ function fixtureStores() {
 }
 async function connectCodex(request, signal) {
   const helper = fileURLToPath(new URL('../src/runner/personal-terminal.py', import.meta.url))
-  const options = await syntheticMemberLogin(root, signal)
+  const options = syntheticMemberLogin(signal)
   const { uid } = await stat(homes)
   const channel = spawn(
     '/usr/bin/setpriv',
