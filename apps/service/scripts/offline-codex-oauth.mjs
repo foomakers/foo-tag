@@ -16,7 +16,7 @@ function syntheticJwt(key, claims) {
   return body + '.' + sign('sha256', Buffer.from(body), key).toString('base64url')
 }
 
-export function syntheticIssuer() {
+export function syntheticIssuer(onGrant = () => {}, onRevoke = () => {}) {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const usedCodes = new Set()
   return async (url, init) => {
@@ -26,9 +26,10 @@ export function syntheticIssuer() {
       case issuer + '/.well-known/openid-configuration':
         return Response.json({ revocation_endpoint: issuer + '/api/accounts/oauth/revoke' })
       case issuer + '/api/accounts/oauth/token':
-        return exchangeSyntheticCode(init.body, privateKey, usedCodes)
+        return exchangeSyntheticCode(init.body, privateKey, usedCodes, onGrant)
       case issuer + '/api/accounts/oauth/revoke':
         assert.equal(new URLSearchParams(String(init.body)).get('token'), 'synthetic-renewable')
+        await onRevoke()
         return new Response(null)
       default:
         throw Error('Unexpected offline provider URL')
@@ -36,7 +37,7 @@ export function syntheticIssuer() {
   }
 }
 
-function exchangeSyntheticCode(body, key, usedCodes) {
+function exchangeSyntheticCode(body, key, usedCodes, onGrant) {
   const args = new URLSearchParams(String(body))
   assert.equal(args.get('client_id'), memberRegistration.clientId)
   assert.equal(args.get('resource'), resource)
@@ -52,6 +53,13 @@ function exchangeSyntheticCode(body, key, usedCodes) {
   )
   const iat = Math.floor(Date.now() / 1000)
   const claims = { iss: issuer, sub: memberRegistration.accountId, iat, exp: iat + 600 }
+  const accessToken = syntheticJwt(key, {
+    ...claims,
+    aud: resource,
+    scope,
+    client_id: memberRegistration.clientId,
+  })
+  onGrant(accessToken)
   return Response.json({
     token_type: 'Bearer',
     scope,
@@ -62,12 +70,7 @@ function exchangeSyntheticCode(body, key, usedCodes) {
       nonce: authorization.get('nonce'),
       aud: memberRegistration.clientId,
     }),
-    access_token: syntheticJwt(key, {
-      ...claims,
-      aud: resource,
-      scope,
-      client_id: memberRegistration.clientId,
-    }),
+    access_token: accessToken,
   })
 }
 

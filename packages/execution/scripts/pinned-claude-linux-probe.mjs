@@ -5,9 +5,11 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { DockerNativeBoundary } from '../dist/personal-subscriptions/docker-native-boundary.js'
+import { pinnedCodexVersion } from '../dist/personal-subscriptions/codex-broker-run.js'
 import { pinnedClaudeCodeVersion } from '../dist/personal-subscriptions/claude-broker-run.js'
 
-const image = process.argv[2]
+const [image, codex] = process.argv.slice(2)
+assert.ok(codex === undefined || codex === '--with-codex')
 assert.equal(process.platform, 'linux')
 assert.ok(process.getuid() > 0)
 assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/)
@@ -16,32 +18,32 @@ const signal = AbortSignal.timeout(25_000)
 const binary = '/usr/local/bin/claude'
 const boundary = new DockerNativeBoundary({
   image,
-  binaries: { 'claude-code': binary },
+  binaries: { 'claude-code': binary, ...(codex && { codex: '/usr/local/bin/codex' }) },
   egress: 'none',
 })
 const docker = promisify(execFile)
 const domains = await Promise.all(
-  ['alice', 'bob'].map(async userId => {
+  ['alice', 'bob', ...(codex ? ['carol'] : [])].map(async userId => {
     const owner = {
       userId,
       accountId: userId,
       teamId: 'test-team',
       channelId: 'test-channel',
-      provider: 'claude-code',
+      provider: userId === 'carol' ? 'codex' : 'claude-code',
       runId: userId,
     }
     const home = join(root, userId)
     await mkdir(home, { mode: 0o700 })
     await chmod(home, 0o700)
     await writeFile(join(home, 'member-canary'), userId, { mode: 0o600 })
-    return { home, owner }
+    return { home, owner, executable: owner.provider === 'codex' ? '/usr/local/bin/codex' : binary }
   }),
 )
 
-async function native({ owner, home }, args) {
+async function native({ owner, home, executable }, args) {
   const child = await boundary.launch(owner, {
     provider: owner.provider,
-    binary,
+    binary: executable,
     home,
     args,
     signal,
@@ -59,9 +61,15 @@ async function native({ owner, home }, args) {
 try {
   const canary = join(root, 'workspace-canary')
   await writeFile(canary, 'synthetic-workspace-only')
-  for (const [index, domain] of domains.entries()) {
+  for (const domain of domains)
     assert.equal(await boundary.verify(domain.owner, domain.home, signal), true)
-    assert.equal(await boundary.verify(domains[1 - index].owner, domain.home, signal), false)
+  for (const domain of domains) {
+    for (const peer of domains.filter(peer => peer !== domain))
+      assert.equal(await boundary.verify(peer.owner, domain.home, signal), false)
+    if (domain.owner.provider === 'codex') {
+      assert.deepEqual(await native(domain, ['--version']), { output: pinnedCodexVersion, code: 0 })
+      continue
+    }
     assert.deepEqual(await native(domain, ['--version']), {
       output: pinnedClaudeCodeVersion,
       code: 0,
@@ -76,30 +84,34 @@ try {
     assert.match(login.output, /--claudeai/)
     assert.match(login.output, /--console/)
   }
-  const handles = await Promise.all(
-    domains.map(({ owner, home }) =>
-      boundary.launch(owner, {
-        provider: owner.provider,
-        binary,
-        home,
-        args: [
-          '-p',
-          '--input-format',
-          'stream-json',
-          '--output-format',
-          'stream-json',
-          '--verbose',
-          '--tools',
-          '',
-          '--strict-mcp-config',
-          '--mcp-config',
-          '{"mcpServers":{}}',
-        ],
-        signal,
-      }),
-    ),
-  )
+  const handles = []
   try {
+    for (const { owner, home, executable } of domains) {
+      handles.push(
+        await boundary.launch(owner, {
+          provider: owner.provider,
+          binary: executable,
+          home,
+          args:
+            owner.provider === 'codex'
+              ? ['app-server', '--listen', 'stdio://']
+              : [
+                  '-p',
+                  '--input-format',
+                  'stream-json',
+                  '--output-format',
+                  'stream-json',
+                  '--verbose',
+                  '--tools',
+                  '',
+                  '--strict-mcp-config',
+                  '--mcp-config',
+                  '{"mcpServers":{}}',
+                ],
+          signal,
+        }),
+      )
+    }
     let containers = []
     for (let attempt = 0; attempt < 20 && containers.length !== domains.length; attempt++) {
       const { stdout } = await docker('/usr/bin/docker', [
@@ -116,18 +128,19 @@ try {
     for (const id of containers) {
       const [container] = JSON.parse((await docker('/usr/bin/docker', ['inspect', id])).stdout)
       const own = container.Config.WorkingDir
-      const other = domains.find(domain => domain.home !== own).home
+      const peers = domains.filter(domain => domain.home !== own).map(domain => domain.home)
+      assert.equal(peers.length, domains.length - 1)
       await docker('/usr/bin/docker', [
         'exec',
         id,
         '/bin/sh',
         '-ec',
         'test "$(ls /sys/class/net)" = lo; test -r "$1/member-canary"; ' +
-          'test ! -e "$2"; test ! -e "$3"; test ! -e /var/run/docker.sock',
+          'test ! -e /var/run/docker.sock; shift; for path; do test ! -e "$path"; done',
         'probe',
         own,
-        other,
         canary,
+        ...peers,
       ])
     }
   } finally {
@@ -145,9 +158,11 @@ try {
     ).stdout.trim(),
     '',
   )
-  assert.equal((await readdir(root)).length, 3)
+  assert.equal((await readdir(root)).length, domains.length + 1)
   console.log(
-    'Pinned Claude Linux probe passed: native auth status/options, private homes, network, mounts and teardown',
+    'Pinned native Linux probe passed: ' +
+      (codex ? 'Claude and Codex' : 'Claude') +
+      ' versions, Claude auth status/options, simultaneous private homes, network, mounts and teardown',
   )
 } finally {
   await Promise.allSettled(domains.map(({ owner, home }) => boundary.stop(owner, home)))

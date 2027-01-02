@@ -24,7 +24,8 @@ function object(value: unknown): Json | undefined {
 async function toolResult(params: Json | undefined, execute: (input: unknown) => Promise<unknown>) {
   if (
     params?.['name'] !== toolName ||
-    Object.keys(params).some(key => !['name', 'arguments'].includes(key))
+    Object.keys(params).some(key => !['name', 'arguments', '_meta'].includes(key)) ||
+    (Object.hasOwn(params, '_meta') && !object(params['_meta']))
   )
     throw new Error('Tool refused')
   const result = await execute(params['arguments'])

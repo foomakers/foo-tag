@@ -71,7 +71,23 @@ it('uses a private single-owner relay and exposes only argv-only workspace execu
         jsonrpc: '2.0',
         id: 4,
         method: 'tools/call',
-        params: { name: 'workspace_exec', arguments: { argv: ['echo', 'fixture'] } },
+        params: {
+          name: 'workspace_exec',
+          arguments: { argv: ['echo', 'fixture'] },
+          _meta: { 'claudecode/toolUseId': 'toolu_offline', progressToken: 1 },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: 'workspace_exec', arguments: { argv: ['false'] }, _meta: 'invalid' },
+      },
+      {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: { name: 'workspace_exec', arguments: { argv: ['false'] }, env: {} },
       },
     ]
     const replies = await childReplies(relay.config, requests)
@@ -79,6 +95,12 @@ it('uses a private single-owner relay and exposes only argv-only workspace execu
     expect(JSON.stringify(replies)).toContain('Workspace request refused')
     expect(JSON.stringify(replies)).toContain('Workspace call refused')
     expect(JSON.stringify(replies)).toContain('workspace fixture')
+    for (const id of [5, 6])
+      expect(replies).toContainEqual({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32603, message: 'Workspace request refused' },
+      })
     expect(calls).toEqual([{ id: 1, argv: ['echo', 'fixture'] }])
     await expect(childReplies(relay.config, requests)).resolves.toEqual([])
     await relay.close()

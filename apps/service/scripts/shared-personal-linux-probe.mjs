@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { link, writeFile, readFile, readdir, unlink, stat } from 'node:fs/promises'
+import { appendFile, link, writeFile, readFile, readdir, unlink, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -20,7 +20,12 @@ import { handoffPersonal } from '../dist/runner/handoff.js'
 import { InMemoryRunQueue } from '../dist/runner/queue.js'
 import { executeRequest } from '../dist/runner/execute.js'
 import { encodeRequest, decodeRequest } from '../dist/runner/request.js'
-import { sharedCodexSignIn } from '../dist/runner/personal-member-terminal.js'
+import {
+  memberTerminalIdentity,
+  registeredPersonalMember,
+  sharedCodexSignIn,
+} from '../dist/runner/personal-member-terminal.js'
+import { parsePersonalBrokerPolicy } from '../dist/runner/personal-broker-policy.js'
 import { personalChannelPolicy } from '../dist/runner/personal-channel-policy.js'
 import { authorizeSharedCodex } from '../dist/shared-codex-login.js'
 import {
@@ -30,7 +35,11 @@ import {
   syntheticIssuer,
   syntheticMemberLogin,
 } from './offline-codex-oauth.mjs'
-const [mode, root, socket, nativeImage, workspaceImage] = process.argv.slice(2)
+import { codexModel, pinnedClaude, pinnedProviderEgress } from './offline-pinned-providers.mjs'
+
+const [mode, root, socket, nativeImage, workspaceImage, runtime] = process.argv.slice(2)
+const pinned = runtime === 'pinned'
+let codexToken
 const workspace = join(root, 'repo'),
   state = join(root, 'state'),
   homes = join(root, 'homes'),
@@ -38,19 +47,23 @@ const workspace = join(root, 'repo'),
 const identities = { alice: 'a-account', bob: 'b-account' }
 const docker = promisify(execFile)
 async function outputIds() {
+  const args = ['--host', 'unix:///var/run/docker.sock', 'container', 'ls', '-aq']
+  const workspaceContainers = pinned
+    ? (await docker('/usr/bin/docker', [...args, '--filter', 'ancestor=' + workspaceImage])).stdout
+    : ''
   return (
-    await docker('/usr/bin/docker', [
-      '--host',
-      'unix:///var/run/docker.sock',
-      'container',
-      'ls',
-      '-aq',
-      '--filter',
-      'label=com.footag.private-native-domain',
-    ])
-  ).stdout.trim()
+    workspaceContainers +
+    (
+      await docker('/usr/bin/docker', [
+        ...args,
+        '--filter',
+        'label=com.footag.private-native-domain',
+      ])
+    ).stdout
+  ).trim()
 }
 function claudeFixture() {
+  if (pinned) return pinnedClaude(root)
   return {
     binary: '/usr/local/bin/synthetic-claude',
     model: 'synthetic',
@@ -68,19 +81,26 @@ function claudeFixture() {
     }),
   }
 }
-function codexFixture(enabled) {
-  const send = enabled && syntheticIssuer()
+function codexFixture(enabled, member, { binary, model, appVersion, approvalReference }) {
+  const send =
+    enabled &&
+    syntheticIssuer(
+      token => {
+        codexToken = token
+      },
+      async () => {
+        codexToken = undefined
+        if (pinned) await appendFile(join(root, 'codex-revocations'), 'revoke\n', { mode: 0o600 })
+      },
+    )
   return {
-    binary: '/usr/local/bin/synthetic-codex',
-    model: 'synthetic',
-    appVersion: '0.1.0',
-    approvalReference: 'offline-synthetic-only',
+    binary,
+    model,
+    appVersion,
+    approvalReference,
     signIn: () =>
       sharedCodexSignIn(
-        owner =>
-          owner.userId === 'bob'
-            ? { ...owner, uid: memberUid, registration: memberRegistration }
-            : undefined,
+        member,
         vmHostId,
         send ||
           (() => {
@@ -93,30 +113,74 @@ async function broker(enabled) {
   assert.equal(process.platform, 'linux')
   assert.ok(process.getuid() > 0)
   assert.equal(process.env.AWS_ACCESS_KEY_ID, undefined)
+  const approvalReference = 'offline-synthetic-only'
+  const claude = claudeFixture()
+  const policy = parsePersonalBrokerPolicy({
+    version: 1,
+    ...(enabled && { enabled }),
+    nativeImage,
+    privateRoot: homes,
+    channelStateRoot: state,
+    channels: [
+      {
+        teamId: 'team',
+        channelId: 'channel',
+        repo: 'org/repo',
+        workspaceDir: workspace,
+        workspaceImage,
+      },
+    ],
+    claude: {
+      binary: claude.binary,
+      model: claude.model,
+      approvalReference,
+      hosts: ['api.anthropic.com'],
+      members: [{ uid: 27502, teamId: 'team', userId: 'alice', accountId: identities.alice }],
+    },
+    codex: {
+      flow: 'siwc-open-source-vm',
+      binary: pinned ? '/usr/local/bin/codex' : '/usr/local/bin/synthetic-codex',
+      model: pinned ? codexModel : 'synthetic',
+      approvalReference,
+      hostId: vmHostId,
+      appVersion: '0.1.0',
+      members: [
+        {
+          uid: memberUid,
+          teamId: 'team',
+          userId: 'bob',
+          accountId: identities.bob,
+          registration: memberRegistration,
+        },
+      ],
+    },
+  })
+  assert.equal(policy.enabled, enabled)
+  const claudeMember = memberTerminalIdentity(policy.claude.members)
+  const codexMember = registeredPersonalMember(policy.codex.members, 'codex')
   const server = createServer()
   const controller = await composeSharedPersonalBroker(
     {
-      privateRoot: homes,
-      channelStateRoot: state,
-      channels: [
-        {
-          teamId: 'team',
-          channelId: 'channel',
-          repo: 'org/repo',
-          workspaceDir: workspace,
-          workspaceImage,
-        },
-      ],
-      boundary: { image: nativeImage, egress: 'none' },
+      privateRoot: policy.privateRoot,
+      channelStateRoot: policy.channelStateRoot,
+      channels: policy.channels,
+      boundary: pinned
+        ? {
+            image: policy.nativeImage,
+            egress: 'unix-egress',
+            openEgress: pinnedProviderEgress(root, () => codexToken),
+          }
+        : { image: policy.nativeImage, egress: 'none' },
       lifecycle: await memberLocalDockerLifecycle(canary),
-      claude: claudeFixture(),
-      codex: codexFixture(enabled),
+      claude,
+      codex: codexFixture(policy.enabled, codexMember, policy.codex),
     },
     server,
     { uid: 0, inherited: { path: socket, fd: 3 } },
     {
-      ...(enabled && { enabled: true }),
-      memberAllowed: owner => owner.userId === (owner.provider === 'codex' ? 'bob' : 'alice'),
+      enabled: policy.enabled,
+      memberAllowed: owner =>
+        Boolean(owner.provider === 'codex' ? codexMember(owner) : claudeMember(owner)),
     },
   )
   server.listen({ fd: 3 })
@@ -292,6 +356,7 @@ async function initialTurns({ submit, executeOne, queue, replies }) {
   await waitForLease()
   await Promise.all([alice, executeOne(first[1])])
   assert.equal(await readFile(join(workspace, 'shared.txt'), 'utf8'), 'alice-wrote')
+  if (pinned) assert.equal(await readFile(join(workspace, 'codex-proof.txt'), 'utf8'), 'bob-wrote')
   assert.ok(replies.some(r => r.text === 'Alice wrote the shared file.'))
   assert.ok(replies.some(r => r.text === 'Bob read Alice’s shared file.'))
   assert.equal(await outputIds(), '')
@@ -327,9 +392,11 @@ async function revokeTurns({ submit, executeOne, queue, replies, records }) {
   assert.equal(shared.turns[2].completed, false)
   assert.ok(
     !JSON.stringify(shared).includes('synthetic-renewable') &&
-      !JSON.stringify(shared).includes('synthetic-private-thread-bob'),
+      !JSON.stringify(shared).includes('synthetic-private-thread-bob') &&
+      !JSON.stringify(shared).includes('synthetic-claude-member-grant'),
   )
   assert.equal(records.size, 0)
+  assert.ok(replies.every(reply => reply.text !== 'Synthetic interrupted turn'))
   console.log(
     'PASS: same channel workspace + conversation, separate provider/member grants, two simultaneous submissions ordered, Alice revoke leaves Bob working, native homes/containers removed; no real provider calls',
   )
@@ -452,6 +519,15 @@ async function control() {
   await stopTurns(setup)
   await durableStop(setup)
   await workspaceEntries(setup)
+  if (pinned) {
+    assert.equal(await readFile(join(root, 'claude-logouts'), 'utf8'), 'logout\n'.repeat(5))
+    assert.equal(await readFile(join(root, 'codex-revocations'), 'utf8'), 'revoke\n'.repeat(6))
+    assert.deepEqual(await readdir(homes), [])
+    assert.equal(await outputIds(), '')
+    console.log(
+      'PASS: all five native Claude logouts and six Codex revocations confirmed before home and container cleanup',
+    )
+  }
 }
 async function aliasProbe() {
   const config = {
