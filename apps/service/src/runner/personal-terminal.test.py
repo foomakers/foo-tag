@@ -13,6 +13,7 @@ helper = runpy.run_path(sys.argv.pop(1) if len(sys.argv) > 1 else
                        str(Path(__file__).with_name("personal-terminal.py")))
 receive_terminal = helper["receive_terminal"]
 login_socket = helper["login_socket"]
+codex_challenge = helper["codex_challenge"]
 RUN = "a" * 64
 OTHER_RUN = "b" * 64
 SAME_SOCKET_PREFIX = "a" * 40 + "b" * 24
@@ -54,6 +55,26 @@ class RunBoundTerminalTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "private terminal offer refused"):
             fd = self.receive()
             os.close(fd)
+
+
+class RunBoundCodexTest(unittest.TestCase):
+    challenge = b"a" * 43 + b" urn:uuid:59f94532-51f3-4e0d-8956-e8bc7df2f0e7"
+
+    def check_challenge(self, offered_run, uid):
+        member, broker = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with member, broker:
+            broker.sendall(f"T01 C01 {offered_run} ".encode("ascii") + self.challenge)
+            return codex_challenge(member, uid, f"T01 C01 {RUN}")
+
+    @unittest.skipIf(os.getuid() == 0, "credential offer requires a nonroot broker peer")
+    def test_codex_challenge_requires_exact_run_and_authenticated_broker(self):
+        self.assertEqual(self.check_challenge(RUN, os.getuid()), self.challenge)
+        with self.assertRaisesRegex(ValueError, "private transfer coordinates refused"):
+            self.check_challenge(SAME_SOCKET_PREFIX, os.getuid())
+
+    def test_codex_challenge_rejects_wrong_peer_uid(self):
+        with self.assertRaisesRegex(ValueError, "private peer refused"):
+            self.check_challenge(RUN, os.getuid() + 1)
 
 
 if __name__ == "__main__":

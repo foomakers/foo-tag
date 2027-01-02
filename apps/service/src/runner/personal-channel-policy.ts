@@ -28,6 +28,7 @@ const key = (teamId: string, channelId: string) => JSON.stringify([teamId, chann
 export function personalChannelPolicy(settings: NodeJS.ProcessEnv) {
   const raw = settings[personalChannelsSetting]
   const enabled = settings[personalSubscriptionsEnabledSetting] === 'true'
+  const codexApproved = identifier(settings['PERSONAL_SUBSCRIPTION_CODEX_APPROVAL'])
   const channels = new Map<string, Set<PersonalProvider>>()
   const channelIds = new Set<string>()
   if (raw !== undefined) {
@@ -50,9 +51,8 @@ export function personalChannelPolicy(settings: NodeJS.ProcessEnv) {
     exclusive: (teamId: string, channelId: string) =>
       teamId ? channels.has(key(teamId, channelId)) : channelIds.has(channelId),
     approved: (provider: PersonalProvider, teamId: string, channelId: string) =>
-      // Hosted Codex requires the approved plan-usage contract before queue admission.
       enabled &&
-      provider === 'claude-code' &&
+      (provider === 'claude-code' || codexApproved) &&
       channels.get(key(teamId, channelId))?.has(provider) === true,
   }
 }

@@ -25,6 +25,21 @@ const policy = {
   },
 }
 
+const codex = {
+  flow: 'siwc-open-source-vm',
+  binary: '/usr/local/bin/codex',
+  model: 'synthetic',
+  hostId: 'urn:uuid:2d5302b3-8a79-4bf4-b3fe-a21a63598b7b',
+  appVersion: '0.1.0',
+  approvalReference: 'reviewed-open-source-vm',
+  members: [
+    {
+      ...policy.claude.members[0],
+      registration: { clientId: 'oaiapp_synthetic', accountId: 'synthetic-subject' },
+    },
+  ],
+}
+
 it('loads only explicit hosted Claude settings and channel workspace bindings', () => {
   expect(parsePersonalBrokerPolicy(policy).enabled).toBe(false)
   expect(parsePersonalBrokerPolicy({ ...policy, enabled: false }).enabled).toBe(false)
@@ -35,8 +50,18 @@ it('loads only explicit hosted Claude settings and channel workspace bindings', 
   expect(parsePersonalBrokerPolicy(sealed)).toEqual({ ...sealed, enabled: false })
 })
 
+it('requires a provider approval reference and a bound registration for the OSS VM route', () => {
+  expect(parsePersonalBrokerPolicy({ ...policy, codex }).enabled).toBe(false)
+  expect(parsePersonalBrokerPolicy({ ...policy, codex, enabled: true }).codex).toEqual(codex)
+})
+
 it.each([
   { ...policy, codex: { approvalReference: 'unverified' } },
+  { ...policy, codex: { ...codex, approvalReference: '' } },
+  { ...policy, codex: { ...codex, flow: 'device-code' } },
+  { ...policy, codex: { ...codex, hostId: 'shared-email' } },
+  { ...policy, codex: { ...codex, members: [{ ...codex.members[0], userId: 'another-user' }] } },
+  { ...policy, codex: { ...codex, members: [codex.members[0], codex.members[0]] } },
   { ...policy, enabled: 'true' },
   { ...policy, nativeImage: 'latest' },
   { ...policy, privateRoot: '/workspace/../custody' },

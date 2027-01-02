@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Authenticate both Unix peers and attach the native CLI to the member's SSH PTY."""
+"""Authenticate Unix peers for private Claude terminals and Codex credential handoffs."""
 import array
 import os
 import re
@@ -15,6 +15,9 @@ from pathlib import Path
 
 ROOT = Path("/run/foo-tag-personal/members")
 COORDINATES = r"[A-Za-z0-9_.:-]{1,128} [A-Za-z0-9_.:-]{1,128} [a-f0-9]{64}"
+NONCE = rb"[A-Za-z0-9_-]{43}"
+HOST_ID = rb"urn:uuid:[0-9a-fA-F-]{36}"
+MAX_TRANSFER = 65536
 
 
 def identity(connection, uid):
@@ -57,11 +60,55 @@ def login_socket(uid, gid, coordinates):
     return directory(uid, gid) / ("login-" + coordinates.rsplit(" ", 1)[1][:40])
 
 
+def codex_socket(uid, gid, coordinates):
+    return directory(uid, gid) / ("codex-" + coordinates.rsplit(" ", 1)[1][:40])
+
+
+def codex_challenge(connection, broker_uid, coordinates):
+    identity(connection, broker_uid)
+    connection.settimeout(300)
+    request = connection.recv(512)
+    prefix = coordinates.encode("ascii") + b" "
+    challenge = request[len(prefix):]
+    if not request.startswith(prefix) or not re.fullmatch(NONCE + b" " + HOST_ID, challenge):
+        raise ValueError("private transfer coordinates refused")
+    return challenge
+
+
+def member_codex(broker_uid, uid, coordinates):
+    if any(os.isatty(fd) for fd in (0, 1, 2)):
+        raise ValueError("private transfer requires SSH without a terminal")
+    signal.alarm(305)
+    path = codex_socket(uid, (ROOT / str(uid)).lstat().st_gid, coordinates)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        os.umask(0o077)
+        listener.bind(str(path))
+        try:
+            path.chmod(0o660)
+            listener.listen(1)
+            listener.settimeout(300)
+            connection, _ = listener.accept()
+            with connection:
+                challenge = codex_challenge(connection, broker_uid, coordinates)
+                sys.stdout.buffer.write(challenge + b"\n")
+                sys.stdout.buffer.flush()
+                data = sys.stdin.buffer.read(MAX_TRANSFER + 1)
+                if not data or len(data) > MAX_TRANSFER or b"\n" in data or b"\r" in data:
+                    raise ValueError("private transfer refused")
+                connection.sendall(data)
+                if connection.recv(2) != b"1":
+                    raise ValueError("private transfer refused")
+        finally:
+            path.unlink(missing_ok=True)
+
+
 def member(broker_uid):
     uid = os.getuid()
     if uid == 0 or broker_uid == uid:
         raise ValueError("private member refused")
     command = os.environ.get("SSH_ORIGINAL_COMMAND", "")
+    if re.fullmatch("codex " + COORDINATES, command):
+        return member_codex(broker_uid, uid, command.removeprefix("codex "))
     if not re.fullmatch("claude " + COORDINATES, command):
         raise ValueError("private member command refused")
     terminal(0, uid, make_private=True)
@@ -91,8 +138,7 @@ def member(broker_uid):
             path.unlink(missing_ok=True)
 
 
-def connect_member(connection, uid, gid, coordinates):
-    path = login_socket(uid, gid, coordinates)
+def connect_member(connection, uid, path):
     end = time.monotonic() + 300
     while time.monotonic() < end:
         try:
@@ -151,7 +197,7 @@ def broker(container, uid, gid, team, channel, run):
     ):
         raise ValueError("private login refused")
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
-        connect_member(connection, uid, gid, coordinates)
+        connect_member(connection, uid, login_socket(uid, gid, coordinates))
         fd = receive_terminal(connection, uid, coordinates.encode("ascii"))
         try:
             return attach(connection, fd, container)
@@ -159,18 +205,43 @@ def broker(container, uid, gid, team, channel, run):
             os.close(fd)
 
 
+def broker_codex(challenge, uid, gid, team, channel, run):
+    coordinates = " ".join((team, channel, run))
+    challenge = challenge.encode("ascii")
+    if (
+        not os.getuid() or os.getuid() == uid or gid != os.getgid() or
+        not re.fullmatch(NONCE + b" " + HOST_ID, challenge) or not re.fullmatch(COORDINATES, coordinates)
+    ):
+        raise ValueError("private transfer refused")
+    signal.alarm(305)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
+        connect_member(connection, uid, codex_socket(uid, gid, coordinates))
+        connection.settimeout(300)
+        connection.sendall(coordinates.encode("ascii") + b" " + challenge)
+        data = connection.recv(MAX_TRANSFER + 1)
+        if not data or len(data) > MAX_TRANSFER or b"\n" in data or b"\r" in data:
+            raise ValueError("private transfer refused")
+        sys.stdout.buffer.write(data + b"\n")
+        sys.stdout.buffer.flush()
+        if sys.stdin.buffer.read(2) != b"1":
+            raise ValueError("private transfer refused")
+        connection.sendall(b"1")
+
+
 def stop(_signal, _frame):
     raise InterruptedError("private terminal closed")
 
 
 if __name__ == "__main__":
-    for name in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    for name in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGALRM):
         signal.signal(name, stop)
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "member":
             member(int(sys.argv[2]))
         elif len(sys.argv) == 8 and sys.argv[1] == "broker":
             sys.exit(broker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), *sys.argv[5:]))
+        elif len(sys.argv) == 8 and sys.argv[1] == "broker-codex":
+            broker_codex(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), *sys.argv[5:])
         else:
             sys.exit(2)
     except (OSError, ValueError):

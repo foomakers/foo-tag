@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { setTimeout as pause } from 'node:timers/promises'
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from 'jose'
 
 const issuer = 'https://auth.openai.com'
 const resource = 'https://api.openai.com/v1'
 const registration = 'dynamic_agent_client'
 const scopes = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
+const planScopes = ['resource.invoke', 'chatgpt.tokens.use.direct']
 const timeoutMs = 10_000
 const authorizationLifetimeMs = 5 * 60_000
 
@@ -19,6 +21,7 @@ interface SignInOptions {
   readonly fetch: typeof fetch
   readonly now?: () => number
   readonly returning?: CodexRegistration
+  readonly nonce?: string
 }
 
 interface Tokens {
@@ -44,19 +47,32 @@ function once(params: URLSearchParams, name: string) {
   return values.length === 1 ? values[0] : undefined
 }
 
-function revoke(
+async function revoke(
   send: typeof fetch,
   clientId: string,
   refreshToken: string,
 ): Promise<RevocationResult> {
-  return request(send, '/api/accounts/oauth/revoke', {
-    token: refreshToken,
-    token_type_hint: 'refresh_token',
-    client_id: clientId,
-  }).then(
-    response => (response.status === 200 ? 'revoked' : 'revocation-unconfirmed'),
-    () => 'revocation-unconfirmed',
-  )
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await pause(250)
+    try {
+      const discovery = await request(send, '/.well-known/openid-configuration')
+      if (discovery.status >= 500) continue
+      if (!discovery.ok) break
+      const metadata = (await discovery.json()) as { revocation_endpoint?: string }
+      const endpoint = new URL(metadata.revocation_endpoint ?? '')
+      if (endpoint.href !== issuer + '/api/accounts/oauth/revoke') break
+      const response = await request(send, endpoint.pathname, {
+        token: refreshToken,
+        token_type_hint: 'refresh_token',
+        client_id: clientId,
+      })
+      if (response.status === 200) return 'revoked'
+      if (response.status < 500) break
+    } catch {
+      // Retry a transient transport failure before clearing custody.
+    }
+  }
+  return 'revocation-unconfirmed'
 }
 
 async function request(
@@ -79,6 +95,10 @@ const nonemptyString = (value: unknown): value is string =>
 const issuedClientId = (value: unknown): value is string =>
   typeof value === 'string' && /^oaiapp_[a-z0-9_-]+$/i.test(value)
 
+export const codexHostId = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+
 function validLifetime(seconds: unknown): seconds is number {
   return (
     typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 3600
@@ -99,9 +119,7 @@ function readPlanTokens(tokens: Tokens) {
     typeof type !== 'string' ||
     type.toLowerCase() !== 'bearer' ||
     !validLifetime(seconds) ||
-    !['openid', 'resource.invoke', 'chatgpt.tokens.use.direct'].every(scope =>
-      granted.includes(scope),
-    )
+    !['openid', ...planScopes].every(scope => granted.includes(scope))
   )
     throw new Error('Incomplete ChatGPT plan grant')
   return { accessToken, idToken, seconds }
@@ -133,25 +151,25 @@ function callbackGrant(params: URLSearchParams, knownClient: string | undefined)
   return { clientId, code }
 }
 
-async function verifyIdentity(
-  { send, nonce, knownAccount, now }: Exchange,
-  idToken: string,
-  clientId: string,
-  signal: AbortSignal,
-) {
+async function identityKeys(send: typeof fetch, signal: AbortSignal) {
   const keys = await request(send, '/.well-known/jwks.json', undefined, signal)
   if (!keys.ok) throw new Error('ChatGPT identity verification unavailable')
-  const { payload } = await jwtVerify(
-    idToken,
-    createLocalJWKSet((await keys.json()) as JSONWebKeySet),
-    {
-      issuer,
-      audience: clientId,
-      algorithms: ['RS256'],
-      requiredClaims: ['exp', 'sub', 'nonce'],
-      currentDate: new Date(now()),
-    },
-  )
+  return createLocalJWKSet((await keys.json()) as JSONWebKeySet)
+}
+
+async function verifyIdentity(
+  { nonce, knownAccount, now }: Pick<Exchange, 'nonce' | 'knownAccount' | 'now'>,
+  idToken: string,
+  clientId: string,
+  keys: Awaited<ReturnType<typeof identityKeys>>,
+) {
+  const { payload } = await jwtVerify(idToken, keys, {
+    issuer,
+    audience: clientId,
+    algorithms: ['RS256'],
+    requiredClaims: ['exp', 'sub', 'nonce'],
+    currentDate: new Date(now()),
+  })
   if (
     payload.aud !== clientId ||
     !nonemptyString(payload.sub) ||
@@ -182,15 +200,17 @@ const codexPlanArgs = Object.freeze([
   'model_providers.openai_chatgpt_plan.supports_websockets=false',
 ] as const)
 
+interface Transfer {
+  readonly idToken: string
+  readonly accessToken: string
+  readonly refreshToken: string
+}
+
 function codexGrant(
   send: typeof fetch,
   now: () => number,
   { clientId, accountId }: CodexRegistration,
-  {
-    expiresAt,
-    accessToken,
-    refreshToken,
-  }: { expiresAt: number; accessToken: string; refreshToken: string },
+  { expiresAt, accessToken, refreshToken, idToken }: Transfer & { expiresAt: number },
 ) {
   let token: string | undefined = accessToken
   let refresh: string | undefined = refreshToken
@@ -200,6 +220,16 @@ function codexGrant(
     accountId,
     registration: { clientId, accountId } satisfies CodexRegistration,
     expiresAt,
+
+    /** Hand custody to the exact authorized SSH run, or retain revocation responsibility. */
+    async transfer(accept: (payload: string) => Promise<boolean>) {
+      if (!token || !refresh || now() >= expiresAt) return false
+      const payload = JSON.stringify({ accessToken: token, refreshToken: refresh, idToken })
+      token = undefined
+      if (!(await accept(payload))) return false
+      refresh = undefined
+      return true
+    },
 
     /** Only a trusted provider process gets the token. This adapter has no fallback. */
     async start(launch: LaunchCodexPlan, signal: AbortSignal) {
@@ -219,11 +249,8 @@ function codexGrant(
     disconnect() {
       token = undefined
       abort.abort()
-      if (refresh) {
-        const credential = refresh
-        refresh = undefined
-        revocation = revoke(send, clientId, credential)
-      }
+      if (refresh) revocation = revoke(send, clientId, refresh)
+      refresh = undefined
       return revocation ?? Promise.resolve('revocation-unconfirmed' as const)
     },
   }
@@ -262,7 +289,12 @@ async function exchangeGrant(
     if (!nonemptyString(tokens.refresh_token)) throw new Error('Renewable sign-in unavailable')
     refreshToken = tokens.refresh_token
     const { accessToken, idToken, seconds } = readPlanTokens(tokens)
-    const subject = await verifyIdentity(exchange, idToken, clientId, signal)
+    const subject = await verifyIdentity(
+      exchange,
+      idToken,
+      clientId,
+      await identityKeys(send, signal),
+    )
     const expiresAt = issuedAt + seconds * 1000
     if (signal.aborted || now() >= deadline || now() >= expiresAt)
       throw new Error('ChatGPT sign-in expired')
@@ -270,7 +302,7 @@ async function exchangeGrant(
       send,
       now,
       { clientId, accountId: subject },
-      { expiresAt, accessToken, refreshToken },
+      { expiresAt, accessToken, refreshToken, idToken },
     )
   } catch {
     if (refreshToken && (await revoke(send, clientId, refreshToken)) !== 'revoked')
@@ -284,7 +316,7 @@ function loopbackRedirect(callbackUri: string, hostId: string) {
   if (
     !/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/.test(callbackUri) ||
     redirect.href !== callbackUri ||
-    !/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(hostId)
+    !codexHostId(hostId)
   )
     throw new Error('Expected a private loopback callback and an opaque host ID')
   return redirect
@@ -320,6 +352,7 @@ export function beginCodexSignIn({
   fetch: send,
   now = Date.now,
   returning,
+  nonce = randomBytes(32).toString('base64url'),
 }: SignInOptions) {
   const redirect = loopbackRedirect(callbackUri, hostId)
   const knownClient = returning?.clientId
@@ -334,7 +367,7 @@ export function beginCodexSignIn({
     deadline,
     redirect,
     knownAccount,
-    nonce: randomBytes(32).toString('base64url'),
+    nonce,
     verifier: randomBytes(32).toString('base64url'),
   }
   let spent = false
@@ -353,5 +386,76 @@ export function beginCodexSignIn({
       const grant = callbackGrant(callback.searchParams, knownClient)
       return grant ? await exchangeGrant(exchange, grant, signal) : undefined
     },
+  }
+}
+
+function readTransfer(raw: string): Transfer {
+  const parsed = JSON.parse(raw) as Partial<Transfer>
+  if (
+    !parsed ||
+    Object.keys(parsed).length !== 3 ||
+    ![parsed.idToken, parsed.accessToken, parsed.refreshToken].every(nonemptyString)
+  )
+    throw Error('ChatGPT credential transfer refused')
+  return parsed as Transfer
+}
+
+async function planExpiry(
+  token: string,
+  registration: CodexRegistration,
+  keys: Awaited<ReturnType<typeof identityKeys>>,
+  now: () => number,
+) {
+  const { payload } = await jwtVerify(token, keys, {
+    issuer,
+    audience: resource,
+    algorithms: ['RS256'],
+    requiredClaims: ['exp', 'iat', 'sub', 'scope', 'client_id'],
+    maxTokenAge: '5 minutes',
+    currentDate: new Date(now()),
+  })
+  const granted = typeof payload['scope'] === 'string' ? payload['scope'].split(/\s+/) : []
+  if (
+    payload.sub !== registration.accountId ||
+    payload['client_id'] !== registration.clientId ||
+    !planScopes.every(scope => granted.includes(scope))
+  )
+    return undefined
+  return payload.exp! * 1000
+}
+
+/** Re-verify the transferred credentials against this run's nonce and provisioned registration. */
+export async function verifyCodexTransfer(
+  raw: string,
+  {
+    registration,
+    nonce,
+    fetch: send,
+    signal,
+    now = Date.now,
+  }: {
+    readonly registration: CodexRegistration
+    readonly nonce: string
+    readonly fetch: typeof fetch
+    readonly signal: AbortSignal
+    readonly now?: () => number
+  },
+) {
+  if (signal.aborted || raw.length > 65536 || !issuedClientId(registration.clientId))
+    return undefined
+  try {
+    const tokens = readTransfer(raw)
+    const keys = await identityKeys(send, signal)
+    await verifyIdentity(
+      { nonce, knownAccount: registration.accountId, now },
+      tokens.idToken,
+      registration.clientId,
+      keys,
+    )
+    const expiresAt = await planExpiry(tokens.accessToken, registration, keys, now)
+    if (signal.aborted || !expiresAt || now() >= expiresAt) return undefined
+    return codexGrant(send, now, registration, { ...tokens, expiresAt })
+  } catch {
+    return undefined
   }
 }

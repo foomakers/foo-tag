@@ -34,7 +34,7 @@ interface ClaudeRoute extends ApprovedRoute {
 }
 interface CodexRoute extends ApprovedRoute {
   readonly appVersion: string
-  /** Only an approved hosted SIWC flow. App-server device-code auth and transferred OSS tokens are not a substitute. */
+  /** Provider-approved SIWC grant bound to the member and the exact run. */
   signIn(binding: BoundMember): BrokeredCodexHost['signIn']
 }
 export interface SharedProviderConfig {

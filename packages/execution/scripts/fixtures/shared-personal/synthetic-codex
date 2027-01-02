@@ -15,7 +15,8 @@ async function readShared(){
 async function run(){
  if(!confined())process.exit(99);
  if(args[0]==='--version'){console.log('codex-cli 0.180.0');return}
- if(process.env.ACCESS_TOKEN!=='synthetic-bob-only')process.exit(98);
+ const access=JSON.parse(Buffer.from(process.env.ACCESS_TOKEN?.split('.')[1]??'','base64url'));
+ if(access.sub!=='synthetic-bob'||access.iss!=='https://auth.openai.com'||!args.includes('model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"'))process.exit(98);
  const lines=readline.createInterface({input:process.stdin});
  for await(const raw of lines){
   const q=JSON.parse(raw);if(q.id===0)send({id:0,result:{}});

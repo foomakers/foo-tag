@@ -1,11 +1,20 @@
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { memberLocalDockerLifecycle, nativeProviderEgress } from '@learnn/execution'
+import {
+  memberLocalDockerLifecycle,
+  nativeProviderEgress,
+  type SharedProviderConfig,
+} from '@learnn/execution'
 import { readTrustedPolicyFile } from '../member-session-policy.js'
 import { composeSharedPersonalBroker } from './personal-broker.js'
 import { personalBrokerPolicyFile, personalBrokerSocket } from './personal-broker-paths.js'
 import { parsePersonalBrokerPolicy } from './personal-broker-policy.js'
-import { memberTerminalIdentity, sharedMemberTerminal } from './personal-member-terminal.js'
+import {
+  memberTerminalIdentity,
+  registeredPersonalMember,
+  sharedCodexSignIn,
+  sharedMemberTerminal,
+} from './personal-member-terminal.js'
 
 function inheritedControllerFd() {
   if (
@@ -17,40 +26,75 @@ function inheritedControllerFd() {
   return 3
 }
 
+type Policy = ReturnType<typeof parsePersonalBrokerPolicy>
+
+function claudeRoute(claude: Policy['claude']) {
+  const member = memberTerminalIdentity(claude?.members ?? [])
+  if (!claude) return undefined
+  const { binary, model, approvalReference, hosts } = claude
+  return {
+    route: { binary, model, approvalReference },
+    hosts,
+    member,
+    terminal: sharedMemberTerminal(member),
+  }
+}
+
+function codexRoute(codex: Policy['codex']) {
+  if (!codex) return undefined
+  const member = registeredPersonalMember(codex.members, 'codex')
+  const { binary, model, approvalReference, appVersion, hostId } = codex
+  const signIn = sharedCodexSignIn(member, hostId)
+  return { route: { binary, model, approvalReference, appVersion, signIn: () => signIn }, member }
+}
+
+function routes(policy: Policy) {
+  const claude = policy.enabled ? claudeRoute(policy.claude) : undefined
+  const codex = policy.enabled ? codexRoute(policy.codex) : undefined
+  const hosts = {
+    ...(claude && { 'claude-code': claude.hosts }),
+    ...(codex && { codex: ['api.openai.com'] }),
+  }
+  const boundary: SharedProviderConfig['boundary'] =
+    claude || codex
+      ? {
+          image: policy.nativeImage,
+          egress: 'unix-egress',
+          openEgress: nativeProviderEgress(hosts),
+          ...(claude && { sharedClaudeTerminal: claude.terminal }),
+        }
+      : { image: policy.nativeImage, egress: 'none' }
+  return {
+    configuration: {
+      boundary,
+      ...(claude && { claude: claude.route }),
+      ...(codex && { codex: codex.route }),
+    },
+    memberAllowed: (owner: Parameters<SharedProviderConfig['approved']>[0]) =>
+      owner.provider === 'codex' ? !!codex?.member(owner) : claude?.member(owner) !== undefined,
+  }
+}
+
 async function serve() {
   const fd = inheritedControllerFd()
   const raw = await readTrustedPolicyFile(personalBrokerPolicyFile)
   const policy = parsePersonalBrokerPolicy(JSON.parse(raw))
   const server = createServer()
-  const claude = policy.enabled ? policy.claude : undefined
-  const uidFor = memberTerminalIdentity(claude?.members ?? [])
+  const { configuration, memberAllowed } = routes(policy)
+  const { privateRoot, channelStateRoot, channels } = policy
   const broker = await composeSharedPersonalBroker(
     {
-      privateRoot: policy.privateRoot,
-      channelStateRoot: policy.channelStateRoot,
-      channels: policy.channels,
-      boundary: {
-        image: policy.nativeImage,
-        egress: claude ? 'unix-egress' : 'none',
-        ...(claude && {
-          sharedClaudeTerminal: sharedMemberTerminal(uidFor),
-          openEgress: nativeProviderEgress({ 'claude-code': claude.hosts }),
-        }),
-      },
+      ...configuration,
+      privateRoot,
+      channelStateRoot,
+      channels,
       lifecycle: await memberLocalDockerLifecycle(personalBrokerPolicyFile),
-      ...(claude && {
-        claude: {
-          binary: claude.binary,
-          model: claude.model,
-          approvalReference: claude.approvalReference,
-        },
-      }),
     },
     server,
     { inherited: { path: personalBrokerSocket, fd } },
     {
       enabled: policy.enabled,
-      memberAllowed: owner => uidFor(owner) !== undefined,
+      memberAllowed,
       currentPolicy: async () =>
         (await readTrustedPolicyFile(personalBrokerPolicyFile).catch(() => undefined)) === raw,
     },

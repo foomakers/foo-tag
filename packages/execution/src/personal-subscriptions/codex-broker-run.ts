@@ -174,7 +174,7 @@ async function settleProvider(
   return revoked && disposed && tracker.confirmed
 }
 
-/** Disabled candidate. Eligibility and verified per-member credential custody must precede driver registration. */
+/** Verify eligibility and per-member credential custody before opening the driver. */
 export async function openCodexBrokeredRun(request: CodexRunOptions) {
   const options = { ...request, owner: { ...request.owner }, workspace: { ...request.workspace } }
   const now = options.now ?? Date.now

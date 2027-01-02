@@ -14,6 +14,7 @@ interface LoopbackOptions {
   readonly fetch: typeof fetch
   readonly signal: AbortSignal
   readonly returning?: CodexRegistration
+  readonly nonce?: string
 }
 
 function reply(response: ServerResponse, success: boolean) {
@@ -102,6 +103,7 @@ export async function codexLoopbackSignIn({
   fetch: send,
   signal: abort,
   returning,
+  nonce,
 }: LoopbackOptions): Promise<Grant> {
   if (abort.aborted) return undefined
   const browser = new AbortController()
@@ -119,6 +121,7 @@ export async function codexLoopbackSignIn({
       hostId,
       fetch: send,
       ...(returning ? { returning } : {}),
+      ...(nonce === undefined ? {} : { nonce }),
     })
     listener.configure(address, login)
     void openBrowser(new URL(login.authorizationUrl)).catch(() => browser.abort())

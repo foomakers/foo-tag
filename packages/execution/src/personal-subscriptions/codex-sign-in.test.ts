@@ -59,6 +59,8 @@ function fixture(options: FixtureOptions = {}) {
           return Response.json({
             keys: [{ ...(await exportJWK(publicKey)), kid: 'fixture', alg: 'RS256' }],
           })
+        case endpoint + '/.well-known/openid-configuration':
+          return Response.json({ revocation_endpoint: endpoint + '/api/accounts/oauth/revoke' })
         case endpoint + '/api/accounts/oauth/revoke':
           return new Response(null, { status: options.revokeStatus ?? 200 })
         default:
@@ -104,13 +106,13 @@ it('uses the OSS registration protocol and returns a single-run grant only after
   )
   await expect(login.complete(cb)).resolves.toBeUndefined()
   await expect(grant?.disconnect()).resolves.toBe('revoked')
-  expect(Object.fromEntries(new URLSearchParams(String(requests[2]?.init?.body)))).toEqual({
+  expect(Object.fromEntries(new URLSearchParams(String(requests[3]?.init?.body)))).toEqual({
     client_id: clientId,
     token: 'fake-refresh-token',
     token_type_hint: 'refresh_token',
   })
   await expect(grant?.disconnect()).resolves.toBe('revoked')
-  expect(requests).toHaveLength(3)
+  expect(requests).toHaveLength(4)
 })
 
 it.each([

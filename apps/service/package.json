@@ -11,6 +11,7 @@
     "stop": "node dist/daemon-cli.js stop",
     "status": "node dist/daemon-cli.js status",
     "member-session": "node dist/member-session-cli.js",
+    "shared-codex": "node dist/shared-codex-cli.js",
     "clean": "rm -rf dist coverage .turbo",
     "lint": "eslint .",
     "lint:fix": "lint-fix"

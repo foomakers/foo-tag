@@ -1,4 +1,9 @@
-import type { LocalMemberIdentity, SharedChannelWorkspace } from '@learnn/execution'
+import {
+  codexHostId,
+  type CodexRegistration,
+  type LocalMemberIdentity,
+  type SharedChannelWorkspace,
+} from '@learnn/execution'
 import { isAbsolute, normalize } from 'node:path'
 
 type Json = Record<string, unknown>
@@ -9,6 +14,18 @@ interface ClaudePolicy {
   readonly hosts: readonly string[]
   readonly members: readonly LocalMemberIdentity[]
 }
+interface CodexMember extends LocalMemberIdentity {
+  readonly registration: CodexRegistration
+}
+interface CodexPolicy {
+  readonly flow: 'siwc-open-source-vm'
+  readonly binary: string
+  readonly model: string
+  readonly approvalReference: string
+  readonly hostId: string
+  readonly appVersion: string
+  readonly members: readonly CodexMember[]
+}
 interface BrokerPolicy {
   readonly version: 1
   readonly enabled: boolean
@@ -17,6 +34,7 @@ interface BrokerPolicy {
   readonly nativeImage: string
   readonly channels: readonly SharedChannelWorkspace[]
   readonly claude?: ClaudePolicy
+  readonly codex?: CodexPolicy
 }
 const refused = () => Error('Personal broker policy refused')
 const record = (value: unknown): value is Json =>
@@ -71,13 +89,71 @@ function claude(value: unknown): value is ClaudePolicy {
   )
 }
 
+function codexMember(value: unknown): value is CodexMember {
+  if (!record(value)) return false
+  const { registration, ...identity } = value
+  return (
+    member(identity) &&
+    record(registration) &&
+    exact(registration, ['clientId', 'accountId']) &&
+    text(registration['accountId']) &&
+    text(registration['clientId']) &&
+    /^oaiapp_[a-z0-9_-]+$/i.test(registration['clientId'])
+  )
+}
+
+function uniqueRegistrations(value: unknown): value is CodexMember[] {
+  return (
+    nonempty(value, codexMember) &&
+    new Set(value.map(m => m.registration.accountId)).size === value.length &&
+    new Set(value.map(m => m.registration.clientId)).size === value.length
+  )
+}
+
+function codex(value: unknown): value is CodexPolicy {
+  return (
+    record(value) &&
+    exact(value, [
+      'flow',
+      'binary',
+      'model',
+      'approvalReference',
+      'hostId',
+      'appVersion',
+      'members',
+    ]) &&
+    value['flow'] === 'siwc-open-source-vm' &&
+    path(value['binary']) &&
+    [value['model'], value['approvalReference']].every(text) &&
+    codexHostId(value['hostId']) &&
+    text(value['appVersion']) &&
+    /^\d+\.\d+\.\d+$/.test(value['appVersion']) &&
+    uniqueRegistrations(value['members'])
+  )
+}
+
 function enabledFlag(value: Json) {
   const enabled = Object.hasOwn(value, 'enabled') ? value['enabled'] : false
   if (typeof enabled !== 'boolean') throw refused()
   return enabled
 }
 
-export function parsePersonalBrokerPolicy(value: unknown): BrokerPolicy {
+function verifySharedMembers(members: readonly LocalMemberIdentity[]) {
+  const uids = new Map<number, string>()
+  const identities = new Map<string, number>()
+  for (const { uid, teamId, userId, accountId } of members) {
+    const key = JSON.stringify([teamId, userId, accountId])
+    if (
+      (uids.has(uid) && uids.get(uid) !== key) ||
+      (identities.has(key) && identities.get(key) !== uid)
+    )
+      throw refused()
+    uids.set(uid, key)
+    identities.set(key, uid)
+  }
+}
+
+function validatePolicyHeader(value: unknown): asserts value is Json {
   if (
     !record(value) ||
     !Object.keys(value).every(key =>
@@ -89,6 +165,7 @@ export function parsePersonalBrokerPolicy(value: unknown): BrokerPolicy {
         'nativeImage',
         'channels',
         'claude',
+        'codex',
       ].includes(key),
     ) ||
     value['version'] !== 1 ||
@@ -98,6 +175,13 @@ export function parsePersonalBrokerPolicy(value: unknown): BrokerPolicy {
     !nonempty(value['channels'], channel)
   )
     throw refused()
+}
+
+export function parsePersonalBrokerPolicy(value: unknown): BrokerPolicy {
+  validatePolicyHeader(value)
   if (Object.hasOwn(value, 'claude') && !claude(value['claude'])) throw refused()
-  return { ...value, enabled: enabledFlag(value) } as unknown as BrokerPolicy
+  if (Object.hasOwn(value, 'codex') && !codex(value['codex'])) throw refused()
+  const result = { ...value, enabled: enabledFlag(value) } as unknown as BrokerPolicy
+  verifySharedMembers([...(result.claude?.members ?? []), ...(result.codex?.members ?? [])])
+  return result
 }

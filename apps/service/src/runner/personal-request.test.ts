@@ -126,6 +126,7 @@ it('refuses new and queued personal work after disablement and still authorizes 
       { teamId: 'team', channelId: 'channel', providers: ['claude-code', 'codex'] },
     ]),
     PERSONAL_SUBSCRIPTIONS_ENABLED: 'true',
+    PERSONAL_SUBSCRIPTION_CODEX_APPROVAL: 'offline-synthetic-only',
   }
   const claude = { type: 'run', provider: 'claude-code', prompt: 'hello' } as const
   const codex = { ...claude, provider: 'codex' } as const
@@ -134,25 +135,25 @@ it('refuses new and queued personal work after disablement and still authorizes 
     approved: async (...args) => personalChannelPolicy(settings).approved(...args),
   }
   expect(await dispatchPersonal(enabled, event, claude)).toBe('queued')
-  expect(await dispatchPersonal(enabled, event, codex)).toBe('unavailable')
-  const [request] = requests
+  expect(await dispatchPersonal(enabled, { ...event, eventId: 'codex' }, codex)).toBe('queued')
   settings.PERSONAL_SUBSCRIPTIONS_ENABLED = 'false'
   expect(await dispatchPersonal(enabled, event, claude)).toBe('unavailable')
   expect(await dispatchPersonal(enabled, event, codex)).toBe('unavailable')
-  expect(
-    await admitPersonalRequest(
-      {
-        ...deps,
-        approved: ({ teamId, personal }) =>
-          enabled.approved(personal.provider, teamId, personal.channelId),
-      },
-      request!,
-    ),
-  ).toBe(false)
+  expect(requests).toHaveLength(2)
+  for (const request of requests)
+    expect(
+      await admitPersonalRequest(
+        {
+          ...deps,
+          approved: ({ teamId, personal }) =>
+            enabled.approved(personal.provider, teamId, personal.channelId),
+        },
+        request,
+      ),
+    ).toBe(false)
   expect(await dispatchPersonal(enabled, event, { type: 'revoke', provider: 'claude-code' })).toBe(
     'revoked',
   )
-  expect(requests).toHaveLength(1)
 })
 
 it('durable thread stop invalidates queued turns before runner receipt but not later or unrelated turns', async () => {

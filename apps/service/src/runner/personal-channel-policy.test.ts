@@ -56,10 +56,16 @@ it.each([
   )
 })
 
-it('refuses hosted Codex before queueing even if the channel policy lists it', () => {
-  const policy = personalChannelPolicy(
-    settings(JSON.stringify([{ ...channel, providers: ['codex'] }]), 'true'),
-  )
+it('admits only explicitly approved hosted Codex on the exact configured channel', () => {
+  const env = settings(JSON.stringify([{ ...channel, providers: ['codex'] }]), 'true')
+  const policy = personalChannelPolicy(env)
   expect(policy.exclusive('T1', 'C1')).toBe(true)
   expect(policy.approved('codex', 'T1', 'C1')).toBe(false)
+  const approved = personalChannelPolicy({
+    ...env,
+    PERSONAL_SUBSCRIPTION_CODEX_APPROVAL: 'reviewed-open-source-vm',
+  })
+  expect(approved.approved('codex', 'T1', 'C1')).toBe(true)
+  expect(approved.approved('codex', 'T1', 'C2')).toBe(false)
+  expect(approved.approved('claude-code', 'T1', 'C1')).toBe(false)
 })

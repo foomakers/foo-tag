@@ -57,6 +57,9 @@ it('consumes disabled personal commands and protects exclusive personal channels
     await routePersonalMessage(deps, command, ack)
     await routePersonalMessage(deps, command, ack)
     expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(publisher.publishInThread.mock.lastCall?.[0]).toMatchObject({
+      text: expect.stringContaining(`T C ${enqueue.mock.lastCall?.[0].id}`),
+    })
     const revoke = { ...event, eventId: 'E5', text: 'personal revoke codex' }
     await routePersonalMessage(deps, revoke, ack)
     const epoch = await revocations.epoch({ user: { teamId: 'T', userId: 'U' }, provider: 'codex' })

@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { link, writeFile, readFile, readdir, unlink } from 'node:fs/promises'
+import { link, writeFile, readFile, readdir, unlink, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { memberLocalDockerLifecycle, sharedPersonalDeployment } from '@learnn/execution'
 import { composeSharedPersonalBroker } from '../dist/runner/personal-broker.js'
 import { personalBrokerClient } from '../dist/runner/personal-broker-wire.js'
@@ -19,6 +20,16 @@ import { handoffPersonal } from '../dist/runner/handoff.js'
 import { InMemoryRunQueue } from '../dist/runner/queue.js'
 import { executeRequest } from '../dist/runner/execute.js'
 import { encodeRequest, decodeRequest } from '../dist/runner/request.js'
+import { sharedCodexSignIn } from '../dist/runner/personal-member-terminal.js'
+import { personalChannelPolicy } from '../dist/runner/personal-channel-policy.js'
+import { authorizeSharedCodex } from '../dist/shared-codex-login.js'
+import {
+  memberRegistration,
+  memberUid,
+  vmHostId,
+  syntheticIssuer,
+  syntheticMemberLogin,
+} from './offline-codex-oauth.mjs'
 const [mode, root, socket, nativeImage, workspaceImage] = process.argv.slice(2)
 const workspace = join(root, 'repo'),
   state = join(root, 'state'),
@@ -57,29 +68,25 @@ function claudeFixture() {
     }),
   }
 }
-function codexFixture() {
+async function codexFixture(enabled) {
+  const send = enabled && (await syntheticIssuer(root))
   return {
     binary: '/usr/local/bin/synthetic-codex',
     model: 'synthetic',
     appVersion: '0.1.0',
     approvalReference: 'offline-synthetic-only',
-    signIn: binding => async (owner, signal) => {
-      assert.equal(owner.userId, 'bob')
-      assert.deepEqual(owner, binding.owner)
-      if (signal.aborted) return
-      return {
-        accountId: 'synthetic-bob',
-        registration: { accountId: 'synthetic-bob', clientId: 'synthetic-only' },
-        expiresAt: Date.now() + 60_000,
-        start: async (launch, active) =>
-          (await launch(
-            ['app-server', '--listen', 'stdio://'],
-            { ACCESS_TOKEN: 'synthetic-bob-only' },
-            active,
-          )) === 'completed',
-        disconnect: async () => 'revoked',
-      }
-    },
+    signIn: () =>
+      sharedCodexSignIn(
+        owner =>
+          owner.userId === 'bob'
+            ? { ...owner, uid: memberUid, registration: memberRegistration }
+            : undefined,
+        vmHostId,
+        send ||
+          (() => {
+            throw Error('Disabled provider reached OAuth')
+          }),
+      ),
   }
 }
 async function broker(enabled) {
@@ -103,7 +110,7 @@ async function broker(enabled) {
       boundary: { image: nativeImage, egress: 'none' },
       lifecycle: await memberLocalDockerLifecycle(canary),
       claude: claudeFixture(),
-      codex: codexFixture(),
+      codex: await codexFixture(enabled),
     },
     server,
     { uid: 0, inherited: { path: socket, fd: 3 } },
@@ -148,7 +155,67 @@ function fixtureStores() {
     },
   }
 }
-function setupControl() {
+async function connectCodex(request, signal) {
+  const helper = fileURLToPath(new URL('../src/runner/personal-terminal.py', import.meta.url))
+  const options = await syntheticMemberLogin(root, signal)
+  const { uid } = await stat(homes)
+  const channel = spawn(
+    '/usr/bin/setpriv',
+    [
+      '--reuid',
+      String(memberUid),
+      '--regid',
+      String(memberUid),
+      '--clear-groups',
+      '/usr/bin/python3',
+      '-I',
+      helper,
+      'member',
+      String(uid),
+    ],
+    {
+      env: {
+        SSH_ORIGINAL_COMMAND: `codex ${request.teamId} ${request.personal.channelId} ${request.id}`,
+      },
+      stdio: ['pipe', 'pipe', 'ignore'],
+      signal,
+    },
+  )
+  channel.stdin.on('error', () => {})
+  const accepted = once(channel, 'close').then(
+    ([code]) => code === 0,
+    () => false,
+  )
+  try {
+    return await authorizeSharedCodex(
+      { input: channel.stdout, output: channel.stdin, accepted },
+      options,
+    )
+  } finally {
+    channel.kill()
+  }
+}
+
+async function runQueuedTurn(item, enabled, dependencies) {
+  const abort = new AbortController()
+  const personal = item.request.personal
+  const signing =
+    enabled && personal.provider === 'codex' && personal.userId === 'bob'
+      ? connectCodex(
+          item.request,
+          AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)]),
+        ).catch(() => false)
+      : undefined
+  try {
+    await executeRequest(dependencies, decodeRequest(encodeRequest(item.request)))
+    if (signing) assert.equal(await signing, true)
+  } finally {
+    abort.abort()
+    await signing
+  }
+}
+
+function setupControl(enabled = false) {
   assert.equal(process.getuid(), 0)
   const stores = fixtureStores()
   const revocations = new MemoryPersonalRevocations(),
@@ -160,9 +227,17 @@ function setupControl() {
     endThreadRun: async id => records.delete(id),
   }
   const repositories = async () => ({ allowed: ['org/repo'], defaultRepo: 'org/repo' })
-  const approved = async () => true
+  const approved = async (...args) => channelPolicy.approved(...args)
   const client = personalBrokerClient(socket, 0, request =>
-    admitPersonalRequest({ stores, revocations, repositories, approved }, request),
+    admitPersonalRequest(
+      {
+        stores,
+        revocations,
+        repositories,
+        approved: ({ teamId, personal }) => approved(personal.provider, teamId, personal.channelId),
+      },
+      request,
+    ),
   )
   const ingress = {
     stores,
@@ -176,23 +251,28 @@ function setupControl() {
     return dispatchPersonal(ingress, e, parsePersonalCommand(text))
   }
   async function executeOne(item) {
-    await executeRequest(
-      {
-        personal: client,
-        runs,
-        publisher: {
-          publishInThread: async reply => {
-            replies.push(reply)
-            console.log(reply.text)
-          },
+    await runQueuedTurn(item, enabled, {
+      personal: client,
+      runs,
+      publisher: {
+        publishInThread: async reply => {
+          replies.push(reply)
+          console.log(reply.text)
         },
       },
-      decodeRequest(encodeRequest(item.request)),
-    )
+    })
     await queue.delete(item.receipt)
   }
   return { submit, executeOne, queue, replies, records, client, revocations }
 }
+
+const channelPolicy = personalChannelPolicy({
+  PERSONAL_SUBSCRIPTIONS_ENABLED: 'true',
+  PERSONAL_SUBSCRIPTION_CODEX_APPROVAL: 'offline-synthetic-only',
+  PERSONAL_SUBSCRIPTION_CHANNELS: JSON.stringify([
+    { teamId: 'team', channelId: 'channel', providers: ['claude-code', 'codex'] },
+  ]),
+})
 async function waitForLease() {
   for (let attempt = 0; attempt < 100; attempt++) {
     const folders = await readdir(state)
@@ -246,7 +326,7 @@ async function revokeTurns({ submit, executeOne, queue, replies, records }) {
   assert.equal(shared.turns.length, 4)
   assert.equal(shared.turns[2].completed, false)
   assert.ok(
-    !JSON.stringify(shared).includes('synthetic-bob-only') &&
+    !JSON.stringify(shared).includes('synthetic-renewable') &&
       !JSON.stringify(shared).includes('synthetic-private-thread-bob'),
   )
   assert.equal(records.size, 0)
@@ -274,14 +354,18 @@ async function stopTurns({ submit, executeOne, queue, replies, client }) {
   const [bob] = await queue.receive(1)
   // A delayed stop for Alice's exact reservation must not cancel Bob.
   await client.stop({
-    teamId: request.teamId, channelId: request.personal.channelId,
-    threadTs: request.threadTs, runId: request.id,
+    teamId: request.teamId,
+    channelId: request.personal.channelId,
+    threadTs: request.threadTs,
+    runId: request.id,
   })
   await executeOne(bob)
   assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
   assert.equal(await outputIds(), '')
   assert.deepEqual(await readdir(homes), [])
-  console.log('PASS: exact root IPC stop terminates active native work; subsequent member continues')
+  console.log(
+    'PASS: exact root IPC stop terminates active native work; subsequent member continues',
+  )
 }
 async function durableStop({ submit, executeOne, queue, replies, revocations }) {
   assert.equal(await submit('alice', 'personal claude-code PENDING-A', 8), 'queued')
@@ -297,7 +381,9 @@ async function durableStop({ submit, executeOne, queue, replies, revocations }) 
   assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
   assert.equal(await outputIds(), '')
   assert.deepEqual(await readdir(homes), [])
-  console.log('PASS: durable stop seal before queue receipt refuses old turn; new shared-thread turn continues')
+  console.log(
+    'PASS: durable stop seal before queue receipt refuses old turn; new shared-thread turn continues',
+  )
 }
 async function workspaceEntries({ submit, executeOne, queue, replies }) {
   const externalLink = join(workspace, 'external-link')
@@ -330,7 +416,9 @@ async function workspaceEntries({ submit, executeOne, queue, replies }) {
   assert.equal(await submit('bob', 'personal codex CONTINUE-B', 13), 'queued')
   await executeOne((await queue.receive(1))[0])
   assert.equal(replies.at(-1).text, 'Bob read Alice’s shared file.')
-  console.log('PASS: workspace hard link and host socket refused, both private homes cleaned, clean workspace readmitted')
+  console.log(
+    'PASS: workspace hard link and host socket refused, both private homes cleaned, clean workspace readmitted',
+  )
 }
 async function verifyRefusedRuns(setup, requests) {
   for (const [member, provider, seq] of requests) {
@@ -350,7 +438,7 @@ async function disabledControl() {
   console.log('PASS: default-off broker refused both configured providers before custody or work')
 }
 async function control() {
-  const setup = setupControl()
+  const setup = setupControl(true)
   await verifyRefusedRuns(setup, [
     ['bob', 'claude-code', 91],
     ['alice', 'codex', 92],
@@ -371,7 +459,13 @@ async function aliasProbe() {
     channelStateRoot: state,
     channels: [
       { teamId: 'team', channelId: 'a', repo: 'org/repo', workspaceDir: workspace, workspaceImage },
-      { teamId: 'team', channelId: 'b', repo: 'org/repo', workspaceDir: join(root, 'alias'), workspaceImage },
+      {
+        teamId: 'team',
+        channelId: 'b',
+        repo: 'org/repo',
+        workspaceDir: join(root, 'alias'),
+        workspaceImage,
+      },
     ],
     boundary: { image: nativeImage, egress: 'none' },
     lifecycle: await memberLocalDockerLifecycle(canary),

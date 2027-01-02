@@ -276,6 +276,8 @@ export {
 } from './personal-subscriptions/claude-sign-in.js'
 export { codexLoopbackSignIn } from './personal-subscriptions/codex-loopback.js'
 export {
+  codexHostId,
+  verifyCodexTransfer,
   type CodexRegistration,
   type LaunchCodexPlan,
 } from './personal-subscriptions/codex-sign-in.js'

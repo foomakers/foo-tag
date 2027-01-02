@@ -30,6 +30,14 @@ const messages = {
   unauthorized: presentUnauthorized(),
   invalid: 'Usage: personal claude-code|codex <request>; personal revoke claude-code|codex.',
 }
+
+function queuedReceipt(event: ChannelMessage, provider: 'claude-code' | 'codex') {
+  const coordinates = `${event.teamId} ${event.channelId} ${personalRunId(event)}`
+  return provider === 'claude-code'
+    ? `Personal turn queued. Open your private runner terminal with \`claude ${coordinates}\`.`
+    : `Personal turn queued. Continue in your private Codex sign-in client with run coordinates \`${coordinates}\`.`
+}
+
 /** Always consumes explicit personal commands, even when deployment is unavailable. */
 export async function routePersonalMessage(
   deps: ChatDeps,
@@ -60,8 +68,8 @@ export async function routePersonalMessage(
         channelId: event.channelId,
         threadTs: replyThreadTs(event),
         text:
-          result === 'queued' && command.type === 'run' && command.provider === 'claude-code'
-            ? `Personal turn queued. Open your private runner terminal with \`claude ${event.teamId} ${event.channelId} ${personalRunId(event)}\`.`
+          result === 'queued' && command.type === 'run'
+            ? queuedReceipt(event, command.provider)
             : messages[result],
       })
     },
