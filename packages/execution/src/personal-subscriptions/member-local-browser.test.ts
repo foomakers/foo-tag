@@ -2,7 +2,12 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openLocalCodexBrowser } from './member-local-browser.js'
 
-const fake = vi.hoisted(() => ({ spawn: vi.fn(), terminal: vi.fn(), stat: vi.fn() }))
+const fake = vi.hoisted(() => ({
+  spawn: vi.fn(),
+  terminal: vi.fn(),
+  stat: vi.fn(),
+  unref: vi.fn(),
+}))
 vi.mock('./member-local-terminal.js', () => ({ ownedLocalTerminal: fake.terminal }))
 vi.mock('node:child_process', async () => ({
   ...(await vi.importActual('node:child_process')),
@@ -24,6 +29,7 @@ beforeEach(() => {
   vi.stubEnv('BROWSER', 'malicious')
   vi.stubEnv('OPENAI_API_KEY', 'synthetic-must-not-pass')
   fake.terminal.mockReset().mockReturnValue(true)
+  fake.unref.mockClear()
   fake.stat
     .mockReset()
     .mockImplementation(async path =>
@@ -32,7 +38,7 @@ beforeEach(() => {
         : { isDirectory: () => true, uid: 501, mode: 0o700 },
     )
   fake.spawn.mockReset().mockImplementation(() => {
-    const child = new EventEmitter()
+    const child = Object.assign(new EventEmitter(), { unref: fake.unref })
     queueMicrotask(() => child.emit('close', 0))
     return child
   })
@@ -77,4 +83,9 @@ it('does not launch a browser after cancellation', async () => {
   abort.abort()
   await expect(openLocalCodexBrowser(member, authorization, abort.signal)).rejects.toThrow()
   expect(fake.spawn).not.toHaveBeenCalled()
+})
+
+it('allows the member session to exit independently of the browser process', async () => {
+  await openLocalCodexBrowser(member, authorization, signal)
+  expect(fake.unref).toHaveBeenCalledOnce()
 })

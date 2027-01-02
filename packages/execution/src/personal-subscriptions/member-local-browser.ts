@@ -70,6 +70,7 @@ export async function openLocalCodexBrowser(
   // The authorization URL carries PKCE challenge/state, not a credential. Never print it or capture output.
   await new Promise<void>((resolve, reject) => {
     const child = spawn(browser, [url.href], { env, stdio: 'ignore', shell: false })
+    child.unref()
     child.once('error', () => reject(Error('Private browser unavailable')))
     child.once('close', code =>
       code === 0 ? resolve() : reject(Error('Private browser unavailable')),
