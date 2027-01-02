@@ -2,6 +2,9 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openLocalCodexBrowser } from './member-local-browser.js'
 
+// Vitest mock exception: test the fixed OS bindings without a member PTY, root-owned
+// desktop files or a real browser. The synthetic child records unref() directly
+// so the lifecycle assertion needs neither a GUI nor process-exit timing.
 const fake = vi.hoisted(() => ({
   spawn: vi.fn(),
   terminal: vi.fn(),
